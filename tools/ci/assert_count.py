@@ -31,7 +31,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from fetch_tokenizers import CRITICAL  # noqa: E402  the critical targets, SPEC §1.1 (d): one list, test.yml's
 
 CRITICAL_PARITY = ("glm53", "kimik3", "o200k", "qwen38", "gemma4", "llama3")        # rc_host.sh's target names
-CRITICAL_LEDGER = tuple(t for t in CRITICAL if t != "kimi-k3")  # python/tests skips kimi (tiktoken's: parity job)
+CRITICAL_TIKTOKEN = {"kimi-k3": "kimik3", "kimi-k3.1": "kimik31"}  # test_parity skips; test_surface checks vs tiktoken
+CRITICAL_LEDGER = tuple(t for t in CRITICAL if t not in CRITICAL_TIKTOKEN)
 PY_NAMES = ("gpt2", "llama3", "glm53", "qwen38", "gemma4", "o200k")
 LINE = re.compile(r"^(PASS|FAIL) (\d+) compared (.+)$", re.M)
 
@@ -125,6 +126,15 @@ def wheels(path):
     for t in CRITICAL_LEDGER:
         if f"target/{t}" not in r:
             note(False, 0, f"wheel target/{t}", "absent: a critical target skipped")
+    for t, name in CRITICAL_TIKTOKEN.items():
+        c = r.get(f"surface/{name}")
+        if c is None:
+            note(False, 0, f"wheel surface/{name}", f"absent: critical target {t} skipped")
+            continue
+        n = sum(d["cases"] for d in c.values())
+        ok = sum(d["equal"] for d in c.values()) == n
+        note(ok, n, f"wheel surface/{name}", f"vs tiktoken 0.14.0 ({t}): " +
+             ", ".join(f"{op} {d['cases']}" for op, d in sorted(c.items())))
 
 
 def main():

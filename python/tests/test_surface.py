@@ -15,7 +15,7 @@ hf tokenizers 0.23.2, on every tokenizer.json under tests/data and in $TOKS_TOKE
                         off is tiktoken's split (the text between allowed specials encoded alone, ordinary);
                         decode_bytes (python/toks_oracle/primitives.py's raw reference); token_byte_values on ByteLevel
                         files (the byte table over the model's strings)
-tiktoken 0.14.0 on the tiktoken models, every tiktoken name: kimik3 (tests/parity/oracle_tiktoken.py: the bare
+tiktoken 0.14.0 on the tiktoken models, every tiktoken name: kimik3, kimik31 (tests/parity/oracle_tiktoken.py: the bare
 engine; it needs transformers 5.18.0) and qwen1-72b (tests/parity/qwen1_check.py: the wrapper's own constants; the
 wrapper encodes NFC(text), and so does toks).
 
@@ -392,17 +392,25 @@ def _tiktoken_checks(t, enc, prep, name, rnd):
     return tl.check(f"surface/{name}")
 
 
-def test_tiktoken_kimik3():
+def _check_tiktoken_kimi(name: str, env: str, default: str, seed: int) -> None:
     pytest.importorskip("tiktoken")
     pytest.importorskip("transformers")
-    d = os.path.expanduser(os.environ.get("TOKS_KIMI_DIR", "~/.cache/toks/kimik3"))
+    d = os.path.expanduser(os.environ.get(env, default))
     if not os.path.isdir(d):
         pytest.skip(f"{d} is missing (tests/parity/oracle_tiktoken.py --fetch)")
     sys.path.insert(0, os.path.join(ROOT, "tests", "parity"))
     import oracle_tiktoken as OT
     k = OT.Kimi(d)
     # short texts: the bare engine and Kimi's own tokenizer (toks) part only at its 25,000-character chunks
-    _tiktoken_checks(toks.Tokenizer.from_file(d), k.enc, lambda x: x, "kimik3", random.Random(3))
+    _tiktoken_checks(toks.Tokenizer.from_file(d), k.enc, lambda x: x, name, random.Random(seed))
+
+
+def test_tiktoken_kimik3():
+    _check_tiktoken_kimi("kimik3", "TOKS_KIMI_DIR", "~/.cache/toks/kimik3", 3)
+
+
+def test_tiktoken_kimik31():
+    _check_tiktoken_kimi("kimik31", "TOKS_KIMI31_DIR", "~/.cache/toks/kimik31", 5)
 
 
 def test_tiktoken_qwen1(tmp_path):
