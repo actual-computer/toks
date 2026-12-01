@@ -1,16 +1,32 @@
+![toks](https://raw.githubusercontent.com/actual-computer/toks/master/docs/img/toks-cover.jpg)
+
 # toks for Python (`libtoks`)
 
-The Python package of [toks](https://github.com/actual-computer/toks): a CPython extension module over the C ABI
-([`include/toks.h`](https://github.com/actual-computer/toks/blob/master/include/toks.h)), with the library linked in
-statically. Ids are exactly hf `tokenizers` 0.23.2's; the API follows hf's `tokenizers.Tokenizer` so it drops in, and
-the same object answers tiktoken's `Encoding` calls.
+[![PyPI](https://img.shields.io/pypi/v/libtoks)](https://pypi.org/project/libtoks/) [![license](https://img.shields.io/badge/license-Apache--2.0-blue)](https://github.com/actual-computer/toks/blob/master/LICENSING.md) [![python](https://img.shields.io/badge/python-3.10%E2%80%933.14-blue)](https://pypi.org/project/libtoks/) [![GitHub](https://img.shields.io/badge/github-actual--computer%2Ftoks-24292f)](https://github.com/actual-computer/toks)
 
-Install from PyPI (CPython 3.10-3.14; Linux x86-64 and arm64 as manylinux2014, macOS arm64; the import name is `toks`):
+**The tokenizer that keeps up with your memory bus.**
+
+The Python package of [toks](https://github.com/actual-computer/toks): a CPython extension module over the C ABI
+([`include/toks.h`](https://github.com/actual-computer/toks/blob/master/include/toks.h)), with the C core and
+hand-written arm64 (NEON) / x86-64 (AVX2) assembly kernels linked in statically.
+
+- **Exact.** Same ids as Hugging Face `tokenizers` 0.23.2 (and `tiktoken` 0.14.0 on tiktoken models), refusing
+  unsupported configs at load rather than quietly differing.
+- **Fast.** 13-151x faster than hf `tokenizers` 0.23.2 and 4-23x faster than `tiktoken` on fresh text; releases the
+  GIL for batches and texts >= 2 KiB.
+- **Zero runtime dependencies.** Self-contained native wheel, no allocations after load, thread-safe `Tokenizer`.
+
+## Install
+
+CPython 3.10-3.14 on Linux x86-64 / arm64 (manylinux2014) and macOS arm64. The PyPI distribution name is `libtoks`;
+the Python import name is `toks`:
 
 ```sh
 pip install libtoks
 # or: uv pip install libtoks
 ```
+
+## Quickstart
 
 ```python
 import toks
@@ -39,6 +55,15 @@ tok.encode(text, allowed_special="all")                    # tiktoken's Encoding
 tok.encode_ordinary(text), tok.decode_bytes(ids)           # tiktoken's
 tok.n_vocab, tok.eot_token, tok.special_tokens_set, tok.token_byte_values()
 ```
+
+## How fast
+
+Single-thread cold throughput on 4 KiB chunks (full receipts and hardware tables in
+[`docs/bench/e2e.md`](https://github.com/actual-computer/toks/blob/master/docs/bench/e2e.md), commit `245cc5c`):
+
+![GLM 5.3 and Kimi K3 throughput on GB10 (Cortex-X925, NEON), cold, 4 KiB chunks: toks vs gigatoken, tiktoken and hf tokenizers](https://raw.githubusercontent.com/actual-computer/toks/master/docs/img/modern-models-light.svg)
+
+![Ratio heatmap: toks cold MB/s divided by hf tokenizers 0.23.2 MB/s across 11 models and 4 corpora on GB10 and Threadripper 9970X](https://raw.githubusercontent.com/actual-computer/toks/master/docs/img/vs-hf-light.svg)
 
 ## The API and what each call equals
 
