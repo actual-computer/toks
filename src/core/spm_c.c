@@ -356,7 +356,7 @@ static __attribute__((noinline)) uint64_t window_batch(const toks_tables *t, con
 
 /* K7's c twin (spm_bpe.md §5.5 "the compiled rule", kernels.md §8): a window's word starts as a bit mask (8 ASCII
  * bytes per step through cut_ab, any other char by the per-char rule); the unit's first char gets one too */
-__attribute__((always_inline)) uint64_t toks_k7_spm_c(const toks_spm *s, toks_k7_args *a)
+static inline __attribute__((always_inline)) uint64_t k7_spm_c_in(const toks_spm *s, toks_k7_args *a)
 {
     const uint8_t *text = a->text;
     uint64_t len = a->len, i = a->pos, base = i, m = 0, cuts = a->flags & 1u;
@@ -386,6 +386,8 @@ __attribute__((always_inline)) uint64_t toks_k7_spm_c(const toks_spm *s, toks_k7
     return m;
 }
 
+uint64_t toks_k7_spm_c(const toks_spm *s, toks_k7_args *a) { return k7_spm_c_in(s, a); }
+
 #if TOKS_HAVE_K7_SPM_NEON
 #define K7_PART(s, a) ((flags >> 8) == TOKS_TIER_NEON ? toks_k7_spm_neon(s, a) : 0u)
 #elif TOKS_HAVE_K7_SPM_AVX2
@@ -413,7 +415,7 @@ uint64_t toks_spm_encode(const toks_tables *t, const toks_spm *s, const uint8_t 
                         0u };
     while (ka.pos < len) {                                  /* bound: len / 57 + 1 windows (each but the last >= 57 bytes) */
         uint64_t base = ka.pos, m = K7_PART(s, &ka), x;
-        if (ka.pos == base) { m = toks_k7_spm_c(s, &ka); }  /* the scalar tier, or a window the asm part leaves */
+        if (ka.pos == base) { m = k7_spm_c_in(s, &ka); }    /* the scalar tier, or a window the asm part leaves */
         if (base == 0u && !pre) { m &= ~UINT64_C(1); }      /* the unit's first char starts its first word */
         x = ka.mb;
         if (miss >= 3u && c != NULL) {                      /* the last window had static-table answers: batched */

@@ -403,7 +403,7 @@ int64_t toks_spm_build(toks_tables *t, const toks_spm_config *cfg, uint8_t **mem
     uint64_t o_holes = o_pairs + up64((ps + 1u) * 8u);
     uint64_t o_pf    = o_holes + (holes_any ? up64(bits) : 0u);
     uint64_t n_words = 0u;                                  /* the static word table: K5's sizing (bpe_build.c) */
-    uint8_t form[15];
+    uint8_t form[16];
     for (uint32_t id = 0; id < nv; id++) { n_words += cfg->vocab[id] != NULL && input_form(&f, cfg->vocab[id], cfg->vocab_len[id], form) != 0u; }   /* bound: nv */
     uint64_t wb = n_words != 0u ? bpe_pow2(n_words / 2u + 1u) : 0u;
     uint64_t o_words = up64(o_pf + mb * 4u);
