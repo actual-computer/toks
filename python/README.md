@@ -1,9 +1,16 @@
-# toks for Python
+# toks for Python (`libtoks`)
 
-The Python package of [toks](../README.md): a CPython extension module over the C ABI
-([`include/toks.h`](../include/toks.h)), with the library linked in statically. Ids are exactly hf
-`tokenizers` 0.23.2's; the API follows hf's `tokenizers.Tokenizer` so it drops in, and the same object answers
-tiktoken's `Encoding` calls.
+The Python package of [toks](https://github.com/actual-computer/toks): a CPython extension module over the C ABI
+([`include/toks.h`](https://github.com/actual-computer/toks/blob/master/include/toks.h)), with the library linked in
+statically. Ids are exactly hf `tokenizers` 0.23.2's; the API follows hf's `tokenizers.Tokenizer` so it drops in, and
+the same object answers tiktoken's `Encoding` calls.
+
+Install from PyPI (CPython 3.10-3.14; Linux x86-64 and arm64 as manylinux2014, macOS arm64; the import name is `toks`):
+
+```sh
+pip install libtoks
+# or: uv pip install libtoks
+```
 
 ```python
 import toks
@@ -121,10 +128,11 @@ Build (from the repository root; needs clang, make and [uv](https://github.com/a
 ```sh
 python3 tools/ci/fetch_tokenizers.py              # the pinned tokenizer files the tests read (else they SKIP)
 uv build --wheel python --python 3.12 --out-dir build/wheels
-uv run --no-project --python 3.12 --with build/wheels/toks-*-cp312-*.whl --with pytest --with tokenizers==0.23.2 \
+uv run --no-project --python 3.12 --with build/wheels/libtoks-*-cp312-*.whl --with pytest --with tokenizers==0.23.2 \
     --with tiktoken==0.14.0 --with transformers==5.18.0 \
     pytest python/tests                            # one wheel: pick your python's tag
 ```
 
-`python/build.sh` builds and tests the wheels for every CPython on a machine. The wheels are attached to the GitHub
-releases, not on PyPI yet; the license is Apache-2.0 ([LICENSING.md](../LICENSING.md)).
+`python/build.sh` builds and tests the wheels for every CPython on a machine. Wheels are published on PyPI as
+`libtoks` and attached to the GitHub releases; the license is Apache-2.0
+([LICENSING.md](https://github.com/actual-computer/toks/blob/master/LICENSING.md)).

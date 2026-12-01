@@ -212,7 +212,7 @@ def main():
             elif name == "wheels" and log:
                 whl = re.findall(r"^== build/wheels/(\S+)", log, re.M)
                 passed = re.findall(r"(\d+) passed", log)
-                summ = f"{len(whl)} wheels ({', '.join(sorted(set(re.sub(r'toks-[^-]+-', '', x).split('-')[0] for x in whl)))}); pytest passed: {' + '.join(passed)}"
+                summ = f"{len(whl)} wheels ({', '.join(sorted(set(re.sub(r'(?:lib)?toks-[^-]+-', '', x).split('-')[0] for x in whl)))}); pytest passed: {' + '.join(passed)}"
                 tags = sorted(set(x.rsplit("-", 1)[-1].replace(".whl", "") for x in whl))
                 summ += f"; platform tags: {', '.join(tags)}"
             elif name.startswith("parity-") and log:

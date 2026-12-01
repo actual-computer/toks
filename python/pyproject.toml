@@ -3,20 +3,38 @@ requires = ["setuptools>=77"]                 # PEP 639 license / license-files
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "toks"
-dynamic = ["version"]                       # TOKS_VERSION of include/toks.h (setup.py)
+name = "libtoks"                              # PyPI distribution name (Python import stays `toks`)
+dynamic = ["version"]                         # TOKS_VERSION of include/toks.h (setup.py)
 description = "Actual Computer's tokenizer: exactly hf tokenizers 0.23.2's ids, as fast as the hardware allows"
 readme = "README.md"
-license = "Apache-2.0"                     # SPDX expression (PEP 639); the texts are LICENSE, NOTICE and LICENSING.md
+authors = [{ name = "Actual Computer Inc." }]
+license = "Apache-2.0"                        # SPDX expression (PEP 639); the texts are LICENSE, NOTICE and LICENSING.md
 license-files = ["LICENSE", "NOTICE", "LICENSING.md", "THIRD_PARTY_NOTICES.md"]   # setup.py copies them in from the repository root
 requires-python = ">=3.10"
-classifiers = [                             # no "License ::" classifier: setuptools >= 77 refuses one next to the expression
+keywords = ["tokenizer", "bpe", "sentencepiece", "wordpiece", "unigram", "llm", "simd"]
+classifiers = [                               # no "License ::" classifier: setuptools >= 77 refuses one next to the expression
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
     "Programming Language :: C",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Programming Language :: Python :: Implementation :: CPython",
     "Operating System :: MacOS",
     "Operating System :: POSIX :: Linux",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Text Processing",
 ]
+
+[project.urls]
+Homepage = "https://github.com/actual-computer/toks"
+Repository = "https://github.com/actual-computer/toks"
+Documentation = "https://github.com/actual-computer/toks/blob/master/python/README.md"
+Issues = "https://github.com/actual-computer/toks/issues"
 
 [tool.setuptools]
 packages = ["toks"]

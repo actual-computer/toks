@@ -56,10 +56,12 @@ claims a compatibility it no longer has (`toks_par_get_info` sat under ABI 0.2 u
    them to the GitHub release, its notes carrying the consumer's lock lines (the bundles' sha256s, below) and the
    integration flags:
 
-       gh release create v<version> --title "toks <version>" --notes-file <notes> toks-<version>-*.tar.gz toks-<version>-*.whl
+       gh release create v<version> --title "toks <version>" --notes-file <notes> toks-<version>-*.tar.gz libtoks-<version>-*.whl
 
-   The wheels are not on PyPI yet, and nothing in the package stops an upload: do not publish them (`uv publish`,
-   `twine`) until that decision is taken.
+   Publishing to PyPI (`libtoks`, import name `toks`): `.github/workflows/pypi.yml` builds and tests the 15 wheels
+   (linux x86-64, linux arm64, macOS arm64; CPython 3.10-3.14), checks metadata with `twine check --strict`, and
+   publishes via PyPI Trusted Publishing (OIDC, `pypi` environment) on GitHub release publication or manual dispatch
+   against a release tag.
 
 ## How a consumer pins toks
 

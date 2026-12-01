@@ -1,0 +1,122 @@
+# .github/workflows/pypi.yml: build, test, validate and publish the `libtoks` Python wheels to PyPI via
+# Trusted Publishing (OIDC, `pypi` environment). Runs automatically when a GitHub Release is published, or
+# manually via workflow_dispatch (set publish=false for a dry-run build/test/twine-check without uploading).
+# Actions are pinned by commit SHA.
+name: pypi
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: upload the built wheels to PyPI (false = build + test + twine check only)
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  wheels:
+    name: wheels-${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: linux-x86_64
+            runner: blacksmith-4vcpu-ubuntu-2404
+            llvm: true
+          - os: linux-arm64
+            runner: blacksmith-4vcpu-ubuntu-2404-arm
+            llvm: true
+          - os: macos-arm64
+            runner: blacksmith-6vcpu-macos-26
+            llvm: false
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    env:
+      UV_PYTHON_PREFERENCE: only-managed
+      UV_PYTHON_INSTALL_DIR: ${{ github.workspace }}/build/uv-python
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: llvm 21.1.8 (cache)
+        if: matrix.llvm
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25  # v5.1.0
+        with:
+          path: ~/.cache/toks-llvm/21.1.8
+          key: llvm-21.1.8-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/ci/llvm.sh') }}
+      - name: llvm 21.1.8
+        if: matrix.llvm
+        run: tools/ci/llvm.sh && echo "$HOME/.cache/toks-llvm/21.1.8/bin" >> "$GITHUB_PATH"
+      - name: uv
+        uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7  # v10.2.0
+      - name: tokenizers (key)
+        id: tokkey
+        run: echo "key=tokenizers-v1-${{ runner.os }}-$(python3 tools/ci/fetch_tokenizers.py --key)" >> "$GITHUB_OUTPUT"
+      - name: tokenizers (cache)
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25  # v5.1.0
+        with:
+          path: |
+            ~/.cache/toks/tokenizers
+            ~/.cache/toks/kimik3
+            ~/.cache/toks/kimik31
+          key: ${{ steps.tokkey.outputs.key }}
+      - name: tokenizers
+        run: mkdir -p build/ci && python3 tools/ci/fetch_tokenizers.py | tee build/ci/fetch.log
+      - name: build and test wheels (CPython 3.10-3.14)
+        env:
+          PARITY_PY: "3.13"
+          TOKS_PY_N: "200"
+        run: sh python/build.sh 3.10 3.11 3.12 3.13 3.14
+      - name: smoke install every wheel
+        run: |
+          for whl in build/wheels/libtoks-*.whl; do
+            tag=$(basename "$whl" | cut -d- -f3) && v=3.${tag#cp3} && d=build/smoke/$tag
+            uv venv -q --python "$v" "$d"
+            uv pip install -q --python "$d/bin/python" "$whl"
+            "$d/bin/python" -c 'import importlib.metadata, platform, sys, toks; assert importlib.metadata.version("libtoks") == toks.__version__; t = toks.Tokenizer.from_file(sys.argv[1]); ids = t.encode("hello world"); assert ids == [31373, 995], ids; print("smoke", sys.argv[2], platform.python_version(), platform.machine(), "libtoks", toks.__version__, "->", ids)' "$HOME/.cache/toks/tokenizers/gpt2" "$(basename "$whl")"
+          done
+      - name: validate wheel metadata (twine check)
+        run: uvx --from twine twine check --strict build/wheels/libtoks-*.whl
+      - name: upload wheels
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+        with:
+          name: wheels-${{ matrix.os }}
+          path: build/wheels/libtoks-*.whl
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    name: publish to PyPI
+    needs: wheels
+    if: github.event_name == 'release' || inputs.publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: pypi
+      url: https://pypi.org/p/libtoks
+    permissions:
+      id-token: write
+    steps:
+      - name: download all wheels
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          pattern: wheels-*
+          merge-multiple: true
+          path: dist
+      - name: verify wheel set
+        run: |
+          ls -la dist
+          n=$(ls -1 dist/libtoks-*.whl | wc -l | tr -d ' ')
+          [ "$n" -eq 15 ] || { echo "expected 15 wheels (5 CPython x 3 platforms), got $n" >&2; exit 1; }
+      - name: publish to PyPI
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3
+        with:
+          packages-dir: dist

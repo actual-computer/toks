@@ -4,7 +4,7 @@
 #   build/release/toks-<version>-<os>-<isa>.tar.gz   include/{toks.h, toks.inc, toks_asm.h}, lib/libtoks.{a,so|dylib},
 #                                                    LICENSE, NOTICE, LICENSING.md, THIRD_PARTY_NOTICES.md,
 #                                                    MANIFEST (version, commit, compiler, kernels, sha256 of each file)
-#   build/wheels/toks-<version>-cp3XX-*.whl          python/build.sh (every CPython, tested)
+#   build/wheels/libtoks-<version>-cp3XX-*.whl       python/build.sh (every CPython, tested)
 #
 # The library in the tarball is the one `make test` just tested (same BUILD_DIR). On a lab host the tree has no
 # .git (tools/remote.sh): pass TOKS_COMMIT=$(git rev-parse HEAD). At a tag, the tag must be v<TOKS_VERSION>.

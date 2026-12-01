@@ -258,7 +258,7 @@ jobs:
             units: 1.25
             parity: ""
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 15
+    timeout-minutes: 30
     env: &wheel-env
       UV_PYTHON_PREFERENCE: only-managed
       UV_PYTHON_INSTALL_DIR: ${{ github.workspace }}/build/uv-python
@@ -289,7 +289,7 @@ jobs:
         run: TOKS_CASES=$PWD/build/cases TOKS_PY_REPORT=$PWD/build/wheels/py-report.json sh python/build.sh 3.10 3.11 3.12 3.13 3.14
       - name: smoke (every wheel into a fresh venv, then the stock interpreter's pip)
         run: |
-          for whl in build/wheels/toks-*.whl; do
+          for whl in build/wheels/libtoks-*.whl; do
             tag=$(basename "$whl" | cut -d- -f3) && v=3.${tag#cp3} && d=build/smoke/$tag
             uv venv -q --python "$v" "$d"
             uv pip install -q --python "$d/bin/python" "$whl"
@@ -297,7 +297,7 @@ jobs:
           done
           py=$(python3 -c 'import sys; print("cp%d%d" % sys.version_info[:2])')
           python3 -m venv build/smoke/stock
-          build/smoke/stock/bin/pip install -q build/wheels/toks-*-"$py-$py"-*.whl
+          build/smoke/stock/bin/pip install -q build/wheels/libtoks-*-"$py-$py"-*.whl
           build/smoke/stock/bin/python -c 'import sys, toks; print("smoke stock", sys.executable, sys.version.split()[0], "pip-installed toks", toks.__version__)'
       - name: counts
         if: ${{ !cancelled() && matrix.parity != '' }}
@@ -327,6 +327,6 @@ jobs:
             units: 20
             parity: "3.13"
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 15
+    timeout-minutes: 30
     env: *wheel-env
     steps: *wheel-steps
