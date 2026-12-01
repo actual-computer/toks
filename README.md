@@ -23,12 +23,12 @@ Python package with an hf-style `Tokenizer` API.
 compiled to WebAssembly, right in the tab: the same ids as the native library, timed on the scalar tier instead of
 the asm kernels ([How fast](#how-fast) has those).
 
-> **toks 0.3.3 is released** (tag `v0.3.3`): C bundles for linux arm64, linux x86-64 and macOS arm64, and Python
-> wheels for CPython 3.10-3.14, under the [Apache License, Version 2.0](LICENSE). 0.3.3 adds SPEC §3.6's certificate.
-> `toks_info.control_isolation` is now proven per tokenizer at load: no added token's id comes out of a
-> `TOKS_ADDED_NONE` encode of any bytes. Every byte-level bpe file in the census is certified but one, and the
-> [proof](docs/algorithms/reach.md) names it. The release also fixes the generic engine's byte domain, which had the
-> wrong alphabet chars for bytes 7F..A0 in a Split after a ByteLevel. ABI 0.4, as 0.3.2. Its exactness receipts are
+> **toks 0.3.4 is released** (tag `v0.3.4`): Python wheels on PyPI as `libtoks` (import name `toks`; CPython
+> 3.10-3.14 for linux x86-64, linux arm64 and macOS arm64) and C bundles on GitHub Releases, under the
+> [Apache License, Version 2.0](LICENSE). 0.3.4 adds Kimi K3.1 support (certified under SPEC §3.6), fixes
+> `post_processor` serde edge cases in `config.c`, makes `toks_par` respect Linux cgroup CPU quotas and Windows
+> process affinity masks, adds the Frama-C Eva proof package for `json.c` (`tests/proof/`), and fixes MinGW, musl
+> Linux, older glibc and GCC 13 builds. ABI 0.4, as 0.3.2-0.3.3. Its exactness receipts are
 > the release commit's CI (both tiers on linux x86-64 and arm64, macOS, Windows) and the
 > nightly full-parity run on it, named in the release notes. The 0.3.0 release report,
 > [`docs/release/0.3.md`](docs/release/0.3.md), carries every gate of the 0.3 goal with its receipt and an UNMET
@@ -176,24 +176,25 @@ listed there by name, together with what's missing.
 
 ## Getting it
 
-Releases are on GitHub, not on PyPI yet: the wheels and the C bundles are attached to each tagged release of
-[actual-computer/toks](https://github.com/actual-computer/toks/releases).
-
-**Python wheel** (CPython 3.10-3.14; linux x86-64 and arm64 as manylinux2014, macOS arm64):
+**Python** (`libtoks` on PyPI, import name `toks`; CPython 3.10-3.14 for linux x86-64 and arm64 as manylinux2014,
+macOS arm64):
 
 ```sh
-gh release download v0.3.3 --repo actual-computer/toks --pattern 'toks-0.3.3-cp312-*'   # your python's tag
-uv pip install ./toks-0.3.3-cp312-cp312-<your platform>.whl
+pip install libtoks
+# or: uv pip install libtoks
 ```
+
+Wheels and C bundles are also attached to each tagged release of
+[actual-computer/toks](https://github.com/actual-computer/toks/releases).
 
 **C library** (`include/toks.h`, `lib/libtoks.a`, `lib/libtoks.so` / `.dylib`, plus asm headers and a `MANIFEST`
 with every file's sha-256):
 
 ```sh
-gh release download v0.3.3 --repo actual-computer/toks --pattern 'toks-0.3.3-linux-x86_64.tar.gz'
-#   also: toks-0.3.3-linux-arm64.tar.gz, toks-0.3.3-macos-arm64.tar.gz
-tar xzf toks-0.3.3-linux-x86_64.tar.gz
-cc -O2 app.c -Itoks-0.3.3-linux-x86_64/include toks-0.3.3-linux-x86_64/lib/libtoks.a -pthread
+gh release download v0.3.4 --repo actual-computer/toks --pattern 'toks-0.3.4-linux-x86_64.tar.gz'
+#   also: toks-0.3.4-linux-arm64.tar.gz, toks-0.3.4-macos-arm64.tar.gz
+tar xzf toks-0.3.4-linux-x86_64.tar.gz
+cc -O2 app.c -Itoks-0.3.4-linux-x86_64/include toks-0.3.4-linux-x86_64/lib/libtoks.a -pthread
 ```
 
 **From source** (needs clang 21, LLVM's or Apple's, and make; the Python side uses
@@ -203,8 +204,8 @@ cc -O2 app.c -Itoks-0.3.3-linux-x86_64/include toks-0.3.3-linux-x86_64/lib/libto
 make                                              # libtoks (static + shared) for this machine
 python3 tools/ci/fetch_tokenizers.py              # the pinned tokenizer files the tests read (~640 MB, sha256-checked)
 make test                                         # build and run the unit tests
-uv build --wheel python --out-dir build/wheels    # the Python wheel
-uv pip install build/wheels/toks-*.whl            # into the active environment
+uv build --wheel python --out-dir build/wheels    # the Python wheel (libtoks)
+uv pip install build/wheels/libtoks-*.whl         # into the active environment
 ```
 
 The fetch puts the files in `~/.cache/toks` (`TOKS_TOKENIZER_CACHE` moves it). Without them `make test` still
