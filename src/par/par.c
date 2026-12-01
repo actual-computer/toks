@@ -63,7 +63,9 @@
 
 #if defined(_WIN32)
 #  include <windows.h>
-#  pragma comment(lib, "synchronization.lib")
+#  if defined(_MSC_VER)
+#    pragma comment(lib, "synchronization.lib")
+#  endif
 #else
 #  include <pthread.h>
 #  include <sched.h>
@@ -425,7 +427,7 @@ static int thr_start(thr_t *t, slot *s, const topo *tp, int fast)
 {
     pthread_attr_t at;
     if (pthread_attr_init(&at) != 0) { return -1; }
-#if defined(__linux__)
+#if defined(__linux__) && defined(__GLIBC__)
     if (fast && tp->classes) { pthread_attr_setaffinity_np(&at, sizeof tp->fast, &tp->fast); }
 #elif defined(__APPLE__)
     (void)tp; (void)fast;

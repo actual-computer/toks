@@ -63,7 +63,10 @@ else ifeq ($(OS),windows)
 endif
 # threads exist only in src/par (toks_par, SPEC §2.4); the core is compiled without them
 ifneq ($(OS),windows)
-  PTHREAD := -pthread
+  PTHREAD  := -pthread
+  PAR_LIBS := -pthread
+else ifneq ($(findstring mingw,$(TARGET)),)
+  PAR_LIBS := -lsynchronization
 endif
 $(BUILD_DIR)/obj/src/par/%.o: XFLAGS := $(PTHREAD)
 
@@ -89,6 +92,9 @@ LIB       := $(BUILD_DIR)/libtoks.a
 ifeq ($(OS),macos)
   SHLIB   := $(BUILD_DIR)/libtoks.dylib
   SHFLAGS := -dynamiclib
+else ifeq ($(OS),windows)
+  SHLIB   := $(BUILD_DIR)/libtoks.dll
+  SHFLAGS := -shared
 else
   SHLIB   := $(BUILD_DIR)/libtoks.so
   SHFLAGS := -shared
@@ -129,18 +135,18 @@ $(LIB): $(OBJS) $(HAVE_FILE)
 	$(AR) rcs $@ $(OBJS)
 
 $(SHLIB): $(OBJS) $(HAVE_FILE)
-	$(CC) $(TFLAGS) $(SHFLAGS) $(HARDEN) -o $@ $(OBJS) $(PTHREAD)
+	$(CC) $(TFLAGS) $(SHFLAGS) $(HARDEN) -o $@ $(OBJS) $(PAR_LIBS)
 
 $(BUILD_DIR)/tests/%: tests/c/%.c $(TEST_COMMON) $(LIB) $(wildcard tests/c/*.inc)
 	@mkdir -p $(dir $@)
-	$(CC) $(TFLAGS) $(CTEST) $(HARDEN) $(CPPFLAGS) $(HAVE) '-DTOKS_ASM_SOURCES="$(ASM_LIST)"' -Itests/common -o $@ $< $(TEST_COMMON) $(LIB) $(PTHREAD)
+	$(CC) $(TFLAGS) $(CTEST) $(HARDEN) $(CPPFLAGS) $(HAVE) '-DTOKS_ASM_SOURCES="$(ASM_LIST)"' -Itests/common -o $@ $< $(TEST_COMMON) $(LIB) $(PAR_LIBS)
 
 $(BPE_BINS): $(BUILD_DIR)/tests/test_bpe_%: tests/c/test_bpe.c $(TEST_COMMON) $(LIB) $(wildcard tests/c/*.inc)
 	@mkdir -p $(dir $@)
 	$(CC) $(TFLAGS) $(CTEST) $(HARDEN) $(CPPFLAGS) $(HAVE) '-DTOKS_ASM_SOURCES="$(ASM_LIST)"' \
 	    $(if $(filter k6_$*.S,$(ASM_LIST)),-DK6_BPE=toks_k6_bpe_$*) $(if $(filter k5_$*.S,$(ASM_LIST)),-DK5_ENCODE=toks_k5_encode_$*) \
 	    '-DTEST_BPE_TIER="$*"' -DTEST_BPE_FEAT=TOKS_FEAT_$(shell echo $* | tr a-z A-Z)_TIER \
-	    -Itests/common -o $@ $< $(TEST_COMMON) $(LIB) $(PTHREAD)
+	    -Itests/common -o $@ $< $(TEST_COMMON) $(LIB) $(PAR_LIBS)
 
 # test: each test binary runs as its own target, side by side under make -j, its output and exit status kept
 # beside it, one pair per tier (TOKS_TIER unset is auto), so two tiers can run at once in one build dir; then

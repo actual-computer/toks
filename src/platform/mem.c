@@ -2,6 +2,9 @@
 #if !defined(_WIN32)
 #  define _DEFAULT_SOURCE 1     /* madvise, MAP_ANONYMOUS: glibc hides them under -std=c17 */
 #  define _DARWIN_C_SOURCE 1
+#  if defined(__linux__)
+#    define _GNU_SOURCE 1       /* glibc < 2.19 (manylinux2014) does not know _DEFAULT_SOURCE */
+#  endif
 #endif
 #include "core.h"
 
