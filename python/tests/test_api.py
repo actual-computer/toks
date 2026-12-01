@@ -40,7 +40,7 @@ def test_version():
 
     with open(os.path.join(os.path.dirname(__file__), "..", "..", "include", "toks.h")) as f:
         want = re.search(r'#define TOKS_VERSION +"(.*)"', f.read()).group(1)
-    assert toks.__version__ == want == importlib.metadata.version("toks")      # library == header == wheel
+    assert toks.__version__ == want == importlib.metadata.version("libtoks")   # library == header == wheel
 
 
 # ---- loading --------------------------------------------------------------------------------------------------

@@ -22,7 +22,7 @@ all the same.
   and the size budgets (`size`). Fetch the pinned tokenizer files first (`python3 tools/ci/fetch_tokenizers.py`,
   into `~/.cache/toks`): without them the tests that read a real tokenizer file print SKIP, and CI runs them all
   ([docs/ci.md](docs/ci.md)). Changes to the Python binding also run `python/build.sh` (or
-  `uv build --wheel python --out-dir build/wheels` and `uv run --no-project --with build/wheels/toks-*-cp312-*.whl
+  `uv build --wheel python --out-dir build/wheels` and `uv run --no-project --with build/wheels/libtoks-*-cp312-*.whl
   --with pytest --with tokenizers==0.23.2 pytest python/tests`, as [python/README.md](python/README.md) shows). Say
   in the PR which commands you ran and on what.
 - A change that grows or changes the C ABI (`include/toks.h`) bumps `TOKS_ABI_MINOR` in the same PR

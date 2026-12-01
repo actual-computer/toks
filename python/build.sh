@@ -25,13 +25,13 @@ if command -v sha256sum >/dev/null 2>&1; then sum=sha256sum; else sum="shasum -a
 uv python install $vers >/dev/null
 for v in $vers; do
     tag=cp$(echo "$v" | tr -d .)
-    rm -f "$out"/toks-*-"$tag"-"$tag"-*.whl
+    rm -f "$out"/libtoks-*-"$tag"-"$tag"-*.whl
     $run uv build -q --wheel python --python "$v" --out-dir "$out"
     if [ "$(uname -s)" = Linux ]; then
         # pip installs only manylinux / musllinux tags: auditwheel reads the module's symbol versions and libraries
         # and retags it with the lowest manylinux policy they allow (nothing is grafted: the module links libc only;
         # the glibc floor is the build host's pthread_* / stat symbols, docs/release.md)
-        raw=$(ls "$out"/toks-*-"$tag"-"$tag"-linux_*.whl)
+        raw=$(ls "$out"/libtoks-*-"$tag"-"$tag"-linux_*.whl)
         aw="uvx -q --from auditwheel==6.1.0 --with patchelf==0.17.2.1 auditwheel"
         plat=$($run $aw show "$raw" | tr -d '\n' | sed -n 's/.*platform tag: *"\([a-z0-9_]*\)".*/\1/p')
         [ -n "$plat" ] || { echo "build.sh: auditwheel show found no manylinux tag for $raw" >&2; exit 1; }
@@ -41,7 +41,7 @@ for v in $vers; do
 done
 for v in $vers; do
     tag=cp$(echo "$v" | tr -d .)
-    whl=$(ls "$out"/toks-*-"$tag"-"$tag"-*.whl)
+    whl=$(ls "$out"/libtoks-*-"$tag"-"$tag"-*.whl)
     tests="python/tests/test_api.py python/tests/test_threads.py"
     with=""
     [ "$v" != "$parity" ] || { tests="python/tests"; with="--with tiktoken==0.14.0 --with transformers==5.18.0"; }

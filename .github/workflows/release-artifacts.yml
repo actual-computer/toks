@@ -62,6 +62,6 @@ jobs:
           path: |
             build/release/toks-*.tar.gz
             build/release/toks-*/MANIFEST
-            build/wheels/toks-*.whl
+            build/wheels/libtoks-*.whl
             build/ci/release.log
           if-no-files-found: error
