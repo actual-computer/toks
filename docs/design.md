@@ -4,9 +4,10 @@ toks design
 This file records how toks is built and the decisions taken on the way. Section numbers such as SPEC §2.7 refer
 to the project's internal contract, which is not in this tree.
 
-1. shape
+1\. shape
 --------
 
+```
   python (uv)      tooling only: parity vs hf, benches, census, table generators, poking at the library
        |
   include/toks.h   the abi (source of truth)
@@ -19,6 +20,7 @@ to the project's internal contract, which is not in this tree.
   kernels          K1 added-token find, K3 scan (one per template), K5 encode pieces, K6 bpe
   (src/asm/<isa>)  arm64: neon. x86-64: avx2 (avx-512 is detected; no avx-512 kernel is built). two
                    independent implementations, same contract.
+```
 
 The maintainer's direction for this repo: the core loops are hand-written asm, maintained as two parallel
 implementations (arm64, x86-64); a little c (clang) manages the loops and makes the attachment surfaces easy;
@@ -30,14 +32,17 @@ oracle the asm is diffed against (T5), and the baseline of the rent rule (§10.5
 gets asm on both isas; each asm kernel must beat its twin by the rent rule's margin. A kernel that does not is
 reported to the maintainer with its numbers, not silently swapped.
 
-2. contracts
+2\. contracts
 ------------
 
+```
   include/toks.h      public abi
   src/core/layout.h   tables, argument structs, offsets, entry/hash formats (c + asm)
   docs/kernels.md     kernel semantics, geometry rules, the driver around them
+```
 
 Properties worth knowing before touching them:
+```
   - every table format is isa-independent. the hashes are crc32c steps; the portable definition, arm64
     crc32cx and x86 sse4.2 crc32 were checked equal over 100k random words. one compiled table set serves
     every tier.
@@ -47,10 +52,12 @@ Properties worth knowing before touching them:
     copy on its stack). no caller padding, no over-read "because it is the same page".
   - shortcut entries (static table + dynamic cache) carry the exact output of the reference algorithm for
     their key (SPEC §2.7): a hit is never "the token whose string this is".
+```
 
-3. decisions
+3\. decisions
 ------------
 
+```
   d1  toks_load takes an options struct (forced tier, cache flag, diagnostics) and returns the context
       through an out pointer; the blocking feature of TOKS_E_UNSUPPORTED is reported in toks_diag.what.
   d2  error codes TOKS_E_ARG (checkable precondition failures) and TOKS_E_NOMEM (load-time allocation) are
@@ -111,18 +118,23 @@ Properties worth knowing before touching them:
       workers + a load balancer, only where it beats one core); the consumer does not exist yet, so toks's usage
       and abi may change for speed, documented in docs/usage.md; slow-tokenizer sources are converted at load in c
       like transformers' converters.
+```
 
-4. milestones
+4\. milestones
 -------------
 
+```
   m1 (byte-level bpe on the cl100k template, nfc, tiktoken inputs), m2 (the templates the census ranks next,
   lstrip / rstrip / single_word, stream decode, the segment memo, split planning, toks_par) and m3
   (sentencepiece-style bpe, unigram, wordpiece) have shipped; docs/release/ has the release reports. the .toks
   image (d4) and tekken inputs have not.
+```
 
-5. ownership
+5\. ownership
 ------------
 
+```
   the maintainer owns the contract (internal), include/toks.h, src/core/layout.h, docs/kernels.md, this file, the
   Makefile and tools/remote.sh. struct toks_ctx in core.h is append-only (new fields at the end, commented).
   changes land as pull requests that list the commands they ran and on which machines (CONTRIBUTING.md).
+```
