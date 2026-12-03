@@ -158,12 +158,9 @@ those rows are a half replay where gigatoken's 512 MiB cache counts. They are no
 
 `libtoks_img` applies the same doctrine to multimodal image preprocessing ("patch tokenization"): raw compressed
 bytes (PNG, JPEG, GIF, WebP) in, exact resized RGB8 or normalized fp32/bf16 patch tensors out, driven straight
-from the model's `preprocessor_config.json` or `processor_config.json`. It builds as a separate companion archive
-(`libtoks_img.a` / `.so` / `.dylib`, ~144 KiB of code on arm64) so `libtoks.a` stays completely untouched.
-
-PNG (built-in streaming RFC 1950/1951 inflate + SIMD row unfilters, all 15 color-type/bit-depth modes, Adam7,
-`PLTE`/`tRNS`) and GIF (LZW frame 0) are pure C17 with zero external dependencies; `libjpeg-turbo` and `libwebp`
-are bound optionally via `dlopen` once into the immutable `toks_img_ctx` at load.
+from the model's `preprocessor_config.json` or `processor_config.json`. It ships as a separate companion archive
+(`libtoks_img.a` / `.so` / `.dylib`, ~144 KiB of code on arm64) so `libtoks.a` stays untouched, with pure-C17 PNG
+(built-in inflate) and GIF built in and `libjpeg-turbo` / `libwebp` bound optionally at load.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/img-speed-dark.svg">
@@ -179,22 +176,6 @@ in 13.4 ms vs 139.3 ms (10.4x, 618 MP/s), Qwen3-VL 2160p in 17.9 ms vs 148.6 ms 
 1.9-6.2x faster across all 11 workloads, up to 543 MP/s. `toks_img_encode_bf16` writes half the output bytes
 (23.0 ms Qwen3-VL 2160p on GB10; 18.5 ms on Threadripper 9970X).*
 
-Rather than allocating full decoded RGB frames (~25-90 MB on 2160p inputs), `toks_img_encode_f32` / `_bf16` streams
-JPEG/PNG scanlines through an L2-resident resize ring using native `int16` / 22-bit SIMD kernels, normalizes in
-registers, and writes large tensors with 64-byte-aligned non-temporal stores (`_mm256_stream_ps` / `stnp`). On
-small- and medium-output workloads, more than half the wall time is now just `libjpeg-turbo` decoding the JPEG:
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/img/img-breakdown-dark.svg">
-  <img alt="Horizontal bar chart comparing separate decode + resize + normalize/patch stages against fused streaming libtoks_img latency in milliseconds on GB10 (NEON) and Threadripper 9970X (AVX2). A white vertical tick inside each blue fused bar marks libjpeg-turbo decode time: on Threadripper 9970X, decode alone accounts for 50% of Qwen3-VL 2160p (17.9 ms), 67% of Kimi K3.1 2160p (13.4 ms), 69% of Gemma 4 2160p (12.8 ms), and 68% of SigLIP-384 1080p (3.3 ms)." src="docs/img/img-breakdown-light.svg">
-</picture>
-
-*Separate stages (`toks_img_decode` + `toks_img_resize_rgb` + `toks_img_patchify_f32`) vs fused streaming
-(`toks_img_encode_f32`), one pinned core, commit `68c7c24` ([`docs/bench/img.md`](docs/bench/img.md)). On 2160p
-workloads, fusing removes 0.8-2.3 ms of intermediate frame traffic and pushes Gemma 4 2160p (69% decode), SigLIP-384
-1080p (68% decode), Kimi K3.1 2160p (67% decode), and Qwen3-VL 2160p (50% decode) right up against `libjpeg-turbo`'s
-entropy-decode floor.*
-
 | family (`TOKS_IMG_FAMILY_*`) | resizer | output layout | example checkpoints |
 |---|---|---|---|
 | `NAVIT` | Pillow 22-bit cubic (original PIL mode + alpha fill) | `[N][3][P][P]` | Kimi K3 / K3.1 |
@@ -203,7 +184,8 @@ entropy-decode floor.*
 | `TARGET_PATCHES` | Torch float32 bicubic AA | `[3][H][W]` | Nemotron-VL |
 | `FIXED` | Torch v2 / Pillow bicubic or bilinear | `[3][H][W]` or `[max_patches][P*P*3]` | Gemma 4 (with 2D pos IDs), SigLIP, CLIP, ViT, Gemma 3 |
 
-Full ABI, codec, and exactness details are in [`docs/image.md`](docs/image.md).
+Full ABI, codec, and exactness details (plus per-stage latency breakdowns) are in [`docs/image.md`](docs/image.md)
+and [`docs/bench/img.md`](docs/bench/img.md).
 
 ## What it speaks, exactly
 

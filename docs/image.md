@@ -63,6 +63,23 @@ directory containing one.
   returns the exact required byte or element count. Smaller non-NULL buffers return
   `TOKS_IMG_E_CAP` without writing output.
 
+## Streaming pipeline and stage breakdown
+
+Rather than materializing full decoded RGB frames (~25-90 MB on 2160p inputs), `toks_img_encode_f32` and
+`toks_img_encode_bf16` stream JPEG/PNG scanlines through an L2-resident resize ring using native `int16` / 22-bit
+SIMD kernels, normalize in registers, and write large tensors with 64-byte-aligned non-temporal stores
+(`_mm256_stream_ps` / `stnp`).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="img/img-breakdown-dark.svg">
+  <img alt="Separate decode + resize + normalize/patch stages vs fused streaming libtoks_img latency in milliseconds on GB10 (NEON) and Threadripper 9970X (AVX2)." src="img/img-breakdown-light.svg">
+</picture>
+
+*Separate stages (`toks_img_decode` + `toks_img_resize_rgb` + `toks_img_patchify_f32`) vs fused streaming
+(`toks_img_encode_f32`), one pinned core, commit `68c7c24` ([`docs/bench/img.md`](bench/img.md)). On Threadripper
+9970X (AVX2), `libjpeg-turbo` entropy decode alone accounts for 50% of Qwen3-VL 2160p (17.9 ms), 67% of Kimi K3.1
+2160p (13.4 ms), 69% of Gemma 4 2160p (12.8 ms), and 68% of SigLIP-384 1080p (3.3 ms).*
+
 ## Tiers, building, and testing
 
 - SIMD dispatch is selected at `toks_img_load()` (`SCALAR`, `NEON`, `AVX2`) and overridable via
