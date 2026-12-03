@@ -23,7 +23,7 @@ export UV_PYTHON_PREFERENCE=only-managed            # python only through uv, ke
 export UV_PYTHON_INSTALL_DIR="${UV_PYTHON_INSTALL_DIR:-$PWD/build/uv-python}"
 export UV_CACHE_DIR="${UV_CACHE_DIR:-$PWD/build/uv-cache}"
 if command -v sha256sum >/dev/null 2>&1; then sum=sha256sum; else sum="shasum -a 256"; fi
-case "$(uname -s)" in Darwin) os=macos; so=libtoks.dylib ;; *) os=linux; so=libtoks.so ;; esac
+case "$(uname -s)" in Darwin) os=macos; so=libtoks.dylib; img_so=libtoks_img.dylib ;; *) os=linux; so=libtoks.so; img_so=libtoks_img.so ;; esac
 case "$(uname -m)" in arm64|aarch64) isa=arm64 ;; *) isa=x86_64 ;; esac
 name=toks-$v-$os-$isa
 obj=build/release/obj-$os-$isa
@@ -32,8 +32,10 @@ rm -rf "$out" "$out.tar.gz"
 ${TASKSET:-} make -j "${JOBS:-8}" BUILD_DIR="$obj" lib test
 mkdir -p "$out/include" "$out/lib"
 cp include/toks.h "$out/include/"
+[ ! -f include/toks_img.h ] || cp include/toks_img.h "$out/include/"
 uv run -q --no-project --python 3.13 python tools/gen/asm_inc.py "$out/include" "$cc" >/dev/null
 cp "$obj/libtoks.a" "$obj/$so" "$out/lib/"
+[ ! -f "$obj/libtoks_img.a" ] || cp "$obj/libtoks_img.a" "$obj/$img_so" "$out/lib/"
 cp LICENSE NOTICE LICENSING.md THIRD_PARTY_NOTICES.md "$out/"
 {
     echo "toks $v"

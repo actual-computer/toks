@@ -23,6 +23,9 @@ row "toks_par (src/par)" "$(lines src/par/*)" 1500 lines
 for isa in arm64 x86_64; do
     row "asm $isa (src/asm/$isa)" "$(lines src/asm/$isa/*)" 5000 lines
 done
+if [ -d src/img ]; then
+    row "toks_img (src/img)" "$(lines src/img/*)" 15000 lines
+fi
 
 if [ -n "$B" ] && [ -d "$B/obj" ]; then
     SZ=$(command -v llvm-size 2>/dev/null || xcrun --find llvm-size 2>/dev/null || true)
@@ -32,5 +35,9 @@ if [ -n "$B" ] && [ -d "$B/obj" ]; then
         | awk '$1 ~ /^(__const|__data|__cstring|\.rodata|\.data)/ { s += $2 } END { print s + 0 }')
     row "code bytes ($B)" "$code" 1048576 bytes
     row "generated tables ($B, src/gen)" "$tabs" 2097152 bytes
+    if [ -d "$B/img_obj" ]; then
+        icode=$(find "$B/img_obj" -name '*.o' -exec "$SZ" -A {} + | awk '$1 ~ /^(__text|\.text)/ { s += $2 } END { print s + 0 }')
+        row "img code bytes ($B, libtoks_img)" "$icode" 524288 bytes
+    fi
 fi
 exit $fail
