@@ -1,0 +1,240 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/*
+ * img.h: internal shared declarations for libtoks_img (src/img/).
+ *
+ * libtoks_img is standalone: zero link dependency on libtoks.a, zero writable globals.
+ * All internal symbols use the timg_ prefix and hidden visibility.
+ */
+#ifndef TOKS_IMG_INTERNAL_H
+#define TOKS_IMG_INTERNAL_H
+
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+
+#include "toks_img.h"
+
+/* ---- architecture & CPU feature bits (matching src/platform/cpu.h layout) ---------------------------- */
+
+#define TIMG_X86_SSE42        (1ull << 0)
+#define TIMG_X86_POPCNT       (1ull << 1)
+#define TIMG_X86_AVX2         (1ull << 2)
+#define TIMG_X86_BMI1         (1ull << 3)
+#define TIMG_X86_BMI2         (1ull << 4)
+#define TIMG_X86_LZCNT        (1ull << 5)
+#define TIMG_ARM64_NEON       (1ull << 16)
+#define TIMG_ARM64_CRC32      (1ull << 17)
+
+#if defined(__x86_64__) || defined(_M_X64)
+#  define TIMG_ARCH_X86_64 1
+#elif defined(__aarch64__) || defined(_M_ARM64)
+#  define TIMG_ARCH_ARM64 1
+#else
+#  define TIMG_ARCH_GENERIC 1
+#endif
+
+/* ---- unaligned endian helpers ------------------------------------------------------------------------ */
+
+static inline uint16_t timg_be16(const uint8_t *p)
+{
+    return (uint16_t)(((uint16_t)p[0] << 8) | (uint16_t)p[1]);
+}
+
+static inline uint32_t timg_be32(const uint8_t *p)
+{
+    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) |
+           ((uint32_t)p[2] << 8)  | (uint32_t)p[3];
+}
+
+static inline uint16_t timg_le16(const uint8_t *p)
+{
+    return (uint16_t)((uint16_t)p[0] | ((uint16_t)p[1] << 8));
+}
+
+static inline uint32_t timg_le32(const uint8_t *p)
+{
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
+           ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+static inline uint32_t timg_mode_bpp(uint32_t mode)
+{
+    switch (mode) {
+    case TOKS_IMG_MODE_1:
+    case TOKS_IMG_MODE_L:
+    case TOKS_IMG_MODE_P:    return 1u;
+    case TOKS_IMG_MODE_LA:
+    case TOKS_IMG_MODE_I16:  return 2u;
+    case TOKS_IMG_MODE_RGB:  return 3u;
+    case TOKS_IMG_MODE_RGBA:
+    case TOKS_IMG_MODE_CMYK: return 4u;
+    default:                 return 0u;
+    }
+}
+
+static inline void timg_set_diag(toks_img_diag *diag, int64_t code, const char *what)
+{
+    if (diag == NULL) { return; }
+    diag->code = code;
+    if (what == NULL) {
+        diag->what[0] = '\0';
+        return;
+    }
+    size_t n = strlen(what);
+    if (n >= sizeof(diag->what)) { n = sizeof(diag->what) - 1u; }
+    memcpy(diag->what, what, n);
+    diag->what[n] = '\0';
+}
+
+/* ---- runtime-bound optional codec tables (stored inside toks_img_ctx; zero globals) ------------------ */
+
+typedef struct timg_jpeg_vt {
+    void    *handle;
+    int      abi_ver;       /* 80 (libjpeg.so.8 / .8.dylib) or 62 (libjpeg.so.62) */
+    size_t   cinfo_size;    /* 656 for v80, 632 for v62 (LP64 / LLP64 checked at runtime) */
+    void    *(*std_error)(void *err);
+    void     (*create_decompress)(void *cinfo, int version, size_t structsize);
+    void     (*mem_src)(void *cinfo, const unsigned char *inbuffer, unsigned long insize);
+    int      (*read_header)(void *cinfo, int require_image);
+    int      (*start_decompress)(void *cinfo);
+    unsigned int (*read_scanlines)(void *cinfo, unsigned char **scanlines, unsigned int max_lines);
+    int      (*finish_decompress)(void *cinfo);
+    void     (*destroy_decompress)(void *cinfo);
+    int      ready;
+} timg_jpeg_vt;
+
+typedef struct timg_webp_vt {
+    void    *handle;
+    int      (*get_features)(const uint8_t *data, size_t data_size, void *features, int abi_version);
+    uint8_t *(*decode_rgba_into)(const uint8_t *data, size_t data_size,
+                                 uint8_t *output_buffer, size_t output_buffer_size, int output_stride);
+    int      ready;
+} timg_webp_vt;
+
+/* ---- immutable context ------------------------------------------------------------------------------- */
+
+#define TIMG_NORM_DIV255    0u  /* (float)(((double)(float)((double)v / 255.0) - mean) * (1.0 / std)) */
+#define TIMG_NORM_TORCH     1u  /* ((float)v - mean') / std' where mean'=mean*(1/rf), std'=std*(1/rf) */
+
+/* Load-time-verified bit-exact SIMD float32 normalize formulas (checked across all 3x256 entries). */
+#define TIMG_SIMD_NORM_NONE          0u  /* fallback to ctx->norm_f32 LUT */
+#define TIMG_SIMD_NORM_TORCH_DIV     1u  /* ((float)v - simd_m[c]) / simd_s[c] */
+#define TIMG_SIMD_NORM_MUL           2u  /* (float)v * simd_s[c] */
+#define TIMG_SIMD_NORM_DIV255_SUB_MUL 3u /* (((float)v / 255.0f) - simd_m[c]) * simd_s[c] */
+
+/* Fused streaming output kinds */
+#define TIMG_OUT_RGB8  0
+#define TIMG_OUT_F32   1
+#define TIMG_OUT_BF16  2
+
+/* Sentinel returned by format streaming hooks when caller should fall back to full decode. */
+#define TIMG_STREAM_FALLBACK (-100)
+
+typedef struct timg_stream_src {
+    uint32_t w;
+    uint32_t h;
+    uint32_t mode;      /* TOKS_IMG_MODE_* */
+    uint32_t has_trns;
+    uint32_t trns_v;
+    uint32_t pcore;
+    uint32_t is_rgbx;   /* 1 if next_rows writes 4-byte RGBX directly (R,G,B,X) */
+    const uint8_t *pal; /* optional 1024-byte palette for MODE_P */
+    /* Pull up to max_rows sequential scanlines into dst (row pitch = w * (is_rgbx ? 4 : bpp(mode))).
+     * Returns 0 on success (with *got_rows in [1, max_rows]), or negative TOKS_IMG_E_* on error. */
+    int64_t (*next_rows)(void *ud, uint8_t *dst, uint32_t max_rows, uint32_t *got_rows);
+    void    *ud;
+} timg_stream_src;
+
+struct toks_img_ctx {
+    uint32_t     family;
+    uint32_t     layout;
+    uint32_t     resample;
+    uint32_t     tier;
+    uint32_t     codecs;
+    uint32_t     patch_size;
+    uint32_t     merge_size;
+    uint32_t     temporal_patch_size;
+    uint32_t     max_patches;
+    uint32_t     max_side;
+    uint32_t     fixed_tokens;
+    uint32_t     bg_pattern;
+    uint32_t     bg_stage;
+    uint32_t     bg_square;
+    uint32_t     bg_top_left;
+    uint32_t     bg_white;
+    uint32_t     bg_gray;
+    /* General multi-family parameters (SMART_RESIZE, SMART_RESIZE_PAD, TARGET_PATCHES, FIXED / Gemma 4) */
+    uint32_t     fixed_w;             /* FIXED: explicit target width (0 if aspect-preserving / shortest_edge) */
+    uint32_t     fixed_h;             /* FIXED: explicit target height */
+    uint32_t     shortest_edge;       /* FIXED (CLIP/LLaVA): target shortest edge before optional crop */
+    uint32_t     crop_w;              /* FIXED (CLIP): center crop width (0 if no center crop) */
+    uint32_t     crop_h;              /* FIXED (CLIP): center crop height */
+    uint32_t     do_center_crop;      /* 1 if center crop enabled */
+    uint32_t     do_rescale;          /* 1 if rescale by rescale_factor */
+    uint32_t     do_normalize;        /* 1 if normalize by mean/std */
+    uint32_t     norm_mode;           /* TIMG_NORM_DIV255 or TIMG_NORM_TORCH */
+    uint32_t     simd_norm_mode;      /* TIMG_SIMD_NORM_* (proven bit-exact at load) */
+    uint32_t     smart_temporal_mult; /* temporal multiplier in min/max_pixels (1 or temporal_patch_size) */
+    uint32_t     min_num_patches;     /* TARGET_PATCHES lower patch bound */
+    uint32_t     max_num_patches;     /* TARGET_PATCHES upper patch bound */
+    uint32_t     gemma_aspect_budget; /* 1 for aspect-ratio-preserving max_patches mode */
+    uint64_t     min_pixels;          /* SMART_RESIZE / SMART_RESIZE_PAD */
+    uint64_t     max_pixels;          /* SMART_RESIZE / SMART_RESIZE_PAD */
+    uint64_t     cpu_features;
+    double       rescale_factor;      /* default 1.0 / 255.0 */
+    double       mean_d[3];
+    double       std_d[3];
+    float        mean_f[3];
+    float        std_f[3];
+    float        simd_m[3];           /* load-verified SIMD normalize parameters */
+    float        simd_s[3];
+    float        norm_f32[3][256];
+    uint16_t     norm_bf16[3][256];
+    timg_jpeg_vt jpeg;
+    timg_webp_vt webp;
+};
+
+/* ---- cross-module internal prototypes ---------------------------------------------------------------- */
+
+/* config.c */
+uint64_t timg_cpu_features(void);
+uint16_t timg_f32_to_bf16_rne(float f);
+
+/* sniff.c */
+uint32_t timg_sniff_magic(const uint8_t *buf, uint64_t len);
+
+/* pix.c (internal helpers used by api.c and streaming decoders) */
+int64_t timg_center_crop_rgb(const uint8_t *src, uint32_t sw, uint32_t sh, uint64_t src_stride,
+                             uint32_t cw, uint32_t ch, uint8_t *dst, uint64_t dst_stride);
+int64_t timg_resize_norm_chw_f32(const toks_img_ctx *ctx, const toks_img_raw *raw,
+                                 uint32_t nw, uint32_t nh, float *out, uint64_t cap_elems);
+int64_t timg_resize_norm_chw_bf16(const toks_img_ctx *ctx, const toks_img_raw *raw,
+                                  uint32_t nw, uint32_t nh, uint16_t *out, uint64_t cap_elems);
+
+/* Fused zero-frame-alloc streaming pipeline: pulls rows from src -> L2-ring resize -> L2 strip ->
+ * direct RGB8 or SIMD-normalized patchified f32/bf16 (with non-temporal streaming stores for large outputs).
+ * Returns written bytes/elems, or TIMG_STREAM_FALLBACK if this mode/config needs full-frame fallback, or < 0. */
+int64_t timg_stream_encode(const toks_img_ctx *ctx, const timg_stream_src *src,
+                           const toks_img_geo *geo, int out_kind, void *out, uint64_t cap);
+
+/* dec_png.c */
+int64_t timg_dec_png(const toks_img_ctx *ctx, const uint8_t *buf, uint64_t len, toks_img_raw *out);
+int64_t timg_png_encode_stream(const toks_img_ctx *ctx, const uint8_t *buf, uint64_t len,
+                               int out_kind, void *out, uint64_t cap, toks_img_geo *geo);
+
+/* dec_gif.c */
+int64_t timg_dec_gif(const toks_img_ctx *ctx, const uint8_t *buf, uint64_t len, toks_img_raw *out);
+
+/* dec_jpeg.c */
+void    timg_jpeg_bind(timg_jpeg_vt *vt);
+void    timg_jpeg_unbind(timg_jpeg_vt *vt);
+int64_t timg_dec_jpeg(const toks_img_ctx *ctx, const uint8_t *buf, uint64_t len, toks_img_raw *out);
+int64_t timg_jpeg_encode_stream(const toks_img_ctx *ctx, const uint8_t *buf, uint64_t len,
+                                int out_kind, void *out, uint64_t cap, toks_img_geo *geo);
+
+/* dec_webp.c */
+void    timg_webp_bind(timg_webp_vt *vt);
+void    timg_webp_unbind(timg_webp_vt *vt);
+int64_t timg_dec_webp(const toks_img_ctx *ctx, const uint8_t *buf, uint64_t len, toks_img_raw *out);
+
+#endif /* TOKS_IMG_INTERNAL_H */

@@ -89,16 +89,31 @@ ifneq ($(shell cat $(HAVE_FILE) 2>/dev/null),$(strip $(HAVE) $(ASM_LIST)))
 endif
 
 LIB       := $(BUILD_DIR)/libtoks.a
+IMG_LIB   := $(BUILD_DIR)/libtoks_img.a
 ifeq ($(OS),macos)
-  SHLIB   := $(BUILD_DIR)/libtoks.dylib
-  SHFLAGS := -dynamiclib
+  SHLIB     := $(BUILD_DIR)/libtoks.dylib
+  IMG_SHLIB := $(BUILD_DIR)/libtoks_img.dylib
+  SHFLAGS   := -dynamiclib
+  IMG_LIBS  := -lm
 else ifeq ($(OS),windows)
-  SHLIB   := $(BUILD_DIR)/libtoks.dll
-  SHFLAGS := -shared
+  SHLIB     := $(BUILD_DIR)/libtoks.dll
+  IMG_SHLIB := $(BUILD_DIR)/libtoks_img.dll
+  SHFLAGS   := -shared
+  IMG_LIBS  :=
 else
-  SHLIB   := $(BUILD_DIR)/libtoks.so
-  SHFLAGS := -shared
+  SHLIB     := $(BUILD_DIR)/libtoks.so
+  IMG_SHLIB := $(BUILD_DIR)/libtoks_img.so
+  SHFLAGS   := -shared
+  IMG_LIBS  := -lm -ldl
 endif
+
+# libtoks_img: separate companion library built into $(BUILD_DIR)/img_obj/ so libtoks.a's objects,
+# size budgets and control-flow audit stay strictly isolated.
+IMG_CSTRICT  := -std=c17 -O3 -fno-strict-aliasing -fwrapv -Wall -Wextra -Wconversion -Wsign-conversion -Werror
+IMG_CPPFLAGS := -Iinclude -Isrc/img
+IMG_SRC_C    := $(wildcard src/img/*.c)
+IMG_OBJS     := $(patsubst %.c,$(BUILD_DIR)/img_obj/%.o,$(IMG_SRC_C))
+IMG_TEST_BIN := $(BUILD_DIR)/tests/test_img
 
 TEST_COMMON := tests/common/guard.c tests/common/abicheck_$(ISA).S
 TEST_SRCS   := $(wildcard tests/c/*.c)
@@ -108,13 +123,17 @@ TEST_BINS   := $(patsubst tests/c/%.c,$(BUILD_DIR)/tests/%,$(TEST_SRCS))
 BPE_TIERS   := $(sort $(patsubst k5_%,%,$(patsubst k6_%,%,$(basename $(filter k5_%.S k6_%.S,$(ASM_LIST))))))
 BPE_BINS    := $(BPE_TIERS:%=$(BUILD_DIR)/tests/test_bpe_%)
 TEST_BINS   += $(BPE_BINS)
+ifneq ($(IMG_SRC_C),)
+  TEST_BINS += $(IMG_TEST_BIN)
+endif
 
-.PHONY: all lib test test-guard guard-run asm asmcheck size fuzz proof clean
+.PHONY: all lib img test test-img test-guard guard-run asm asmcheck size fuzz proof clean
 all: lib $(TEST_BINS)
-lib: $(LIB) $(SHLIB)
+lib: $(LIB) $(SHLIB) $(if $(IMG_SRC_C),$(IMG_LIB) $(IMG_SHLIB))
+img: $(IMG_LIB) $(IMG_SHLIB)
 
 # size: SPEC T10's budgets (tools/size.sh): source lines per budget, code and generated-table bytes of this build
-size: $(OBJS)
+size: $(OBJS) $(IMG_OBJS)
 	@tools/size.sh $(BUILD_DIR)
 
 $(HAVE_FILE):
@@ -136,6 +155,26 @@ $(LIB): $(OBJS) $(HAVE_FILE)
 
 $(SHLIB): $(OBJS) $(HAVE_FILE)
 	$(CC) $(TFLAGS) $(SHFLAGS) $(HARDEN) -o $@ $(OBJS) $(PAR_LIBS)
+
+$(BUILD_DIR)/img_obj/%.o: %.c Makefile
+	@mkdir -p $(dir $@)
+	$(CC) $(TFLAGS) $(IMG_CSTRICT) $(PIC) $(HARDEN) -fvisibility=hidden $(IMG_CPPFLAGS) -MMD -MP -c $< -o $@
+
+$(IMG_LIB): $(IMG_OBJS)
+	@mkdir -p $(dir $@)
+	rm -f $@
+	$(AR) rcs $@ $(IMG_OBJS)
+
+$(IMG_SHLIB): $(IMG_OBJS)
+	$(CC) $(TFLAGS) $(SHFLAGS) $(HARDEN) -o $@ $(IMG_OBJS) $(IMG_LIBS)
+
+$(IMG_TEST_BIN): tests/img/test_img.c $(IMG_LIB)
+	@mkdir -p $(dir $@)
+	$(CC) $(TFLAGS) $(CTEST) $(HARDEN) $(IMG_CPPFLAGS) -o $@ $< $(IMG_LIB) $(IMG_LIBS) $(PAR_LIBS)
+
+test-img: $(IMG_TEST_BIN)
+	@echo "== $(IMG_TEST_BIN)"
+	@$(IMG_TEST_BIN)
 
 $(BUILD_DIR)/tests/%: tests/c/%.c $(TEST_COMMON) $(LIB) $(wildcard tests/c/*.inc)
 	@mkdir -p $(dir $@)
@@ -218,4 +257,4 @@ asmcheck: $(ASMCHECK) $(OBJS)
 clean:
 	rm -rf build
 
--include $(OBJS:.o=.d) $(ASMCHECK:.o=.d)
+-include $(OBJS:.o=.d) $(IMG_OBJS:.o=.d) $(ASMCHECK:.o=.d)

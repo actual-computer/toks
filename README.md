@@ -6,20 +6,27 @@
 
 **The tokenizer that keeps up with your memory bus.** (ﾉ◕ヮ◕)ﾉ*:・ﾟ✧
 
-toks is Actual Computer's tokenizer. Give it the `tokenizer.json` your model ships with and it returns exactly the
-ids [Hugging Face tokenizers](https://github.com/huggingface/tokenizers) would, 13-151x faster. It's a small C
-library with hand-written asm kernels for arm64 (NEON) and x86-64 (AVX2), no runtime and no dependencies, plus a
-Python package with an hf-style `Tokenizer` API.
+toks is Actual Computer's tokenizer for text (`libtoks`) and images (`libtoks_img`). Give `libtoks` the
+`tokenizer.json` your model ships with and it returns exactly the ids
+[Hugging Face tokenizers](https://github.com/huggingface/tokenizers) would, 13-151x faster; give `libtoks_img`
+the model's `preprocessor_config.json` (or `processor_config.json`) and raw PNG/JPEG/GIF/WebP bytes and it
+returns the exact normalized patch tensor [Hugging Face transformers](https://github.com/huggingface/transformers)
+and Pillow would, 1.6-10.4x faster with 0 differing bits. Both are small C libraries with NEON (arm64) and AVX2
+(x86-64) kernels, no runtime and zero writable globals, plus a Python package with an hf-style `Tokenizer` API.
 
-- **Exact.** Same ids as hf tokenizers 0.23.2, checked over hundreds of thousands of cases per model on every
-  CPU tier. A tokenizer toks can't reproduce exactly gets refused at load, with the missing feature named. You
-  never get quietly different ids.
-- **Fast.** On one core with fresh text, toks is 13-151x faster than hf tokenizers in every cell of the speed
-  table, 4-23x faster than tiktoken in every cell tiktoken can run, and ahead of gigatoken, the fastest tokenizer
-  we know of, in 252 of 255 cold cells ([receipts below](#how-fast)).
-- **Tiny and embeddable.** A plain C ABI ([`include/toks.h`](include/toks.h)) with caller-owned buffers. Nothing
-  is allocated after load, the core has no threads and no callbacks, and the input is read where it sits without
-  being copied. It's built to live inside inference engines.
+- **Exact.** Text matches hf tokenizers 0.23.2 over hundreds of thousands of cases per model; image preprocessing
+  matches hf transformers 5.25.1 (`torchvision.v2`) and Pillow 13.0 to **0 differing IEEE-754 bits** across every
+  CPU tier (scalar, NEON, AVX2). Anything toks can't reproduce exactly is refused at load, with the missing feature
+  named. You never get quietly different ids or pixels.
+- **Fast.** On one core with fresh text, `libtoks` is 13-151x faster than hf tokenizers in every cell of the speed
+  table, 4-23x faster than tiktoken in every cell tiktoken can run, and ahead of gigatoken in 252 of 255 cold cells
+  ([receipts below](#how-fast)). On one core with raw images, `libtoks_img` streams bytes straight to normalized
+  fp32/bf16 patch tensors at up to **646 MP/s** (1.6-10.4x faster than hf transformers / Pillow,
+  [receipts below](#image-tokenization-libtoks_img)).
+- **Tiny and embeddable.** Plain C ABIs ([`include/toks.h`](include/toks.h), [`include/toks_img.h`](include/toks_img.h))
+  with caller-owned buffers and generated NASM/GAS headers. `libtoks.a` and `libtoks_img.a` are strictly isolated
+  companion archives — link either or both. Nothing is allocated after load in `libtoks`, neither library has
+  threads or callbacks in its core, and both are built to live inside inference engines.
 
 **Try it in your browser at [toks.actual.inc](https://toks.actual.inc).** The page runs toks's portable C core,
 compiled to WebAssembly, right in the tab: the same ids as the native library, timed on the scalar tier instead of
@@ -147,6 +154,57 @@ also measures tiktoken's and hf's own `encode_batch` on the same machines and po
 those rows are a half replay where gigatoken's 512 MiB cache counts. They are not a pass row. Receipts:
 [`docs/bench/par.md`](docs/bench/par.md).*
 
+## Image tokenization: `libtoks_img`
+
+`libtoks_img` applies the same doctrine to multimodal image preprocessing ("patch tokenization"): raw compressed
+bytes (PNG, JPEG, GIF, WebP) in, exact resized RGB8 or normalized fp32/bf16 patch tensors out, driven straight
+from the model's `preprocessor_config.json` or `processor_config.json`. It builds as a separate companion archive
+(`libtoks_img.a` / `.so` / `.dylib`, ~144 KiB of code on arm64) so `libtoks.a` stays completely untouched.
+
+PNG (built-in streaming RFC 1950/1951 inflate + SIMD row unfilters, all 15 color-type/bit-depth modes, Adam7,
+`PLTE`/`tRNS`) and GIF (LZW frame 0) are pure C17 with zero external dependencies; `libjpeg-turbo` and `libwebp`
+are bound optionally via `dlopen` once into the immutable `toks_img_ctx` at load.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/img-speed-dark.svg">
+  <img alt="Horizontal paired bar chart comparing libtoks_img SIMD throughput (MP/s) against Hugging Face transformers 5.25 / Pillow on one pinned core across 11 VLM workloads on GB10 (Cortex-X925, NEON) and Threadripper 9970X (Zen 5, AVX2). Every row has 0 differing IEEE-754 bits. libtoks_img is 1.9x to 6.2x faster on GB10 and 1.6x to 10.4x faster on Threadripper 9970X, reaching up to 646 MP/s." src="docs/img/img-speed-light.svg">
+</picture>
+
+*Pinned single core, median of 11-21 reps, raw bytes -> normalized fp32 tensor, commit `68c7c24`
+([`docs/bench/img.md`](docs/bench/img.md)). Every row is checked outside the timer for **0 differing IEEE-754
+bits** against Hugging Face `transformers 5.25.1` (`torchvision.v2` fast backend, `torch.set_num_threads(1)`) or
+Pillow + checkpoint processor (Kimi K3.1), and between SIMD and scalar tiers. On `tr9970x-avx2`: Kimi K3.1 2160p runs
+in 13.4 ms vs 139.3 ms (10.4x, 618 MP/s), Qwen3-VL 2160p in 17.9 ms vs 148.6 ms (8.3x, 464 MP/s), Qwen2.5-VL 2160p in
+22.4 ms vs 157.2 ms (7.0x, 370 MP/s), and Gemma 4 2160p in 12.8 ms vs 46.7 ms (3.6x, 646 MP/s). On `gb10c-neon`:
+1.9-6.2x faster across all 11 workloads, up to 543 MP/s. `toks_img_encode_bf16` writes half the output bytes
+(23.0 ms Qwen3-VL 2160p on GB10; 18.5 ms on Threadripper 9970X).*
+
+Rather than allocating full decoded RGB frames (~25-90 MB on 2160p inputs), `toks_img_encode_f32` / `_bf16` streams
+JPEG/PNG scanlines through an L2-resident resize ring using native `int16` / 22-bit SIMD kernels, normalizes in
+registers, and writes large tensors with 64-byte-aligned non-temporal stores (`_mm256_stream_ps` / `stnp`). On
+small- and medium-output workloads, more than half the wall time is now just `libjpeg-turbo` decoding the JPEG:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/img-breakdown-dark.svg">
+  <img alt="Horizontal bar chart comparing separate decode + resize + normalize/patch stages against fused streaming libtoks_img latency in milliseconds on GB10 (NEON) and Threadripper 9970X (AVX2). A white vertical tick inside each blue fused bar marks libjpeg-turbo decode time: on Threadripper 9970X, decode alone accounts for 50% of Qwen3-VL 2160p (17.9 ms), 67% of Kimi K3.1 2160p (13.4 ms), 69% of Gemma 4 2160p (12.8 ms), and 68% of SigLIP-384 1080p (3.3 ms)." src="docs/img/img-breakdown-light.svg">
+</picture>
+
+*Separate stages (`toks_img_decode` + `toks_img_resize_rgb` + `toks_img_patchify_f32`) vs fused streaming
+(`toks_img_encode_f32`), one pinned core, commit `68c7c24` ([`docs/bench/img.md`](docs/bench/img.md)). On 2160p
+workloads, fusing removes 0.8-2.3 ms of intermediate frame traffic and pushes Gemma 4 2160p (69% decode), SigLIP-384
+1080p (68% decode), Kimi K3.1 2160p (67% decode), and Qwen3-VL 2160p (50% decode) right up against `libjpeg-turbo`'s
+entropy-decode floor.*
+
+| family (`TOKS_IMG_FAMILY_*`) | resizer | output layout | example checkpoints |
+|---|---|---|---|
+| `NAVIT` | Pillow 22-bit cubic (original PIL mode + alpha fill) | `[N][3][P][P]` | Kimi K3 / K3.1 |
+| `SMART_RESIZE` | Torch v2 uint8 bicubic / bilinear AA | `[N][3*T*P*P]` (2x2 merge order) | Qwen2-VL, Qwen2.5-VL, Qwen3-VL, GLM-4.5V |
+| `SMART_RESIZE_PAD` | Torch v2 uint8 bicubic AA | `[N][3*T*P*P]` (2x2 merge + pad) | GLM-5.3 (`resize_mode: "pad"`) |
+| `TARGET_PATCHES` | Torch float32 bicubic AA | `[3][H][W]` | Nemotron-VL |
+| `FIXED` | Torch v2 / Pillow bicubic or bilinear | `[3][H][W]` or `[max_patches][P*P*3]` | Gemma 4 (with 2D pos IDs), SigLIP, CLIP, ViT, Gemma 3 |
+
+Full ABI, codec, and exactness details are in [`docs/image.md`](docs/image.md).
+
 ## What it speaks, exactly
 
 toks implements the pieces every hf tokenizer is built from: added tokens, normalizers, pre-tokenizers, the four
@@ -189,23 +247,26 @@ pip install libtoks
 Wheels and C bundles are also attached to each tagged release of
 [actual-computer/toks](https://github.com/actual-computer/toks/releases).
 
-**C library** (`include/toks.h`, `lib/libtoks.a`, `lib/libtoks.so` / `.dylib`, plus asm headers and a `MANIFEST`
-with every file's sha-256):
+**C library** (`include/{toks,toks_img}.h`, `lib/{libtoks,libtoks_img}.a` and `.so` / `.dylib`, plus generated
+NASM/GAS headers and a `MANIFEST` with every file's sha-256):
 
 ```sh
 gh release download v0.3.4 --repo actual-computer/toks --pattern 'toks-0.3.4-linux-x86_64.tar.gz'
 #   also: toks-0.3.4-linux-arm64.tar.gz, toks-0.3.4-macos-arm64.tar.gz
 tar xzf toks-0.3.4-linux-x86_64.tar.gz
 cc -O2 app.c -Itoks-0.3.4-linux-x86_64/include toks-0.3.4-linux-x86_64/lib/libtoks.a -pthread
+# image preprocessing (optional companion archive):
+cc -O2 img_app.c -Itoks-0.3.4-linux-x86_64/include toks-0.3.4-linux-x86_64/lib/libtoks_img.a -lm -ldl
 ```
 
 **From source** (needs clang 21, LLVM's or Apple's, and make; the Python side uses
 [uv](https://github.com/astral-sh/uv)):
 
 ```sh
-make                                              # libtoks (static + shared) for this machine
+make                                              # libtoks + libtoks_img (static + shared) for this machine
 python3 tools/ci/fetch_tokenizers.py              # the pinned tokenizer files the tests read (~640 MB, sha256-checked)
-make test                                         # build and run the unit tests
+make test                                         # build and run all C unit tests (including test-img)
+make img test-img                                 # build and test libtoks_img alone
 uv build --wheel python --out-dir build/wheels    # the Python wheel (libtoks)
 uv pip install build/wheels/libtoks-*.whl         # into the active environment
 ```
@@ -259,6 +320,22 @@ toks_unload(ctx);
 
 A loaded context is read-only and any number of threads can share it. Each thread brings its own scratch and
 reuses it across calls, which is where the piece caches and the segment memo pay off.
+
+For image preprocessing (`libtoks_img`, [`docs/image.md`](docs/image.md)):
+
+```c
+#include "toks_img.h"
+
+toks_img_ctx *ictx;
+toks_img_load(&ictx, "path/to/model_dir", NULL);               /* reads preprocessor_config.json / processor_config.json */
+
+toks_img_geo geo;
+int64_t n = toks_img_encode_f32(ictx, jpg, jpg_len, NULL, 0, &geo);  /* exact element count + grid/token geometry */
+float *patches = malloc((size_t)n * sizeof(float));
+toks_img_encode_f32(ictx, jpg, jpg_len, patches, (uint64_t)n, &geo); /* streaming bytes -> exact fp32 patches (or _bf16 / _rgb) */
+
+toks_img_unload(ictx);
+```
 
 ## What you get back
 
@@ -343,6 +420,8 @@ speed claim needs, the sign-off) is in [`CONTRIBUTING.md`](CONTRIBUTING.md). The
 the project's internal contract as SPEC §n; the contract itself is not in this tree.
 
 - [`docs/`](docs): kernel semantics, design decisions, the census, the speed tables and release reports
+- [`docs/image.md`](docs/image.md) and [`docs/bench/img.md`](docs/bench/img.md): `libtoks_img` API, supported
+  processor families, exactness guarantees, and pinned image benchmark receipts
 - [`docs/machines.md`](docs/machines.md): the benchmark machines behind every receipt, by chipset, and the keys
   that name them in tables and logs
 - [`tools/readme_charts.py`](tools/readme_charts.py): redraws this README's charts from the generated tables
@@ -358,9 +437,11 @@ with your copies; the plain-language summary is [LICENSING.md](LICENSING.md).
 
 toks is made by [Actual Computer](https://actual.inc), standing on the shoulders of (´｡• ᵕ •｡`)
 
-- **[Hugging Face tokenizers](https://github.com/huggingface/tokenizers).** It defines what every toks result
-  must be. toks implements its pipeline (normalizer, pre-tokenizer, model, post-processor, decoder) and checks
-  every result against it.
+- **[Hugging Face tokenizers](https://github.com/huggingface/tokenizers)** and
+  **[transformers](https://github.com/huggingface/transformers)** + **[Pillow](https://python-pillow.org/)**.
+  They define what every text and image result must be. toks checks every output against them to the bit.
+- **[libjpeg-turbo](https://libjpeg-turbo.org/)** and **[libwebp](https://developers.google.com/speed/webp)**.
+  Bound optionally at load time by `libtoks_img` for JPEG and WebP decoding.
 - **[gigatoken](https://github.com/marcelroed/gigatoken)** by [@marcelroed](https://github.com/marcelroed). Its
   SIMD pre-tokenizer scanners and pretoken cache showed how fast this problem can go, inspired toks's scanner and
   cache designs, and are still the bar on warm replays of more text than toks's memo holds.
