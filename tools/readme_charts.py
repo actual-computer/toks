@@ -28,6 +28,7 @@ from matplotlib.colors import LinearSegmentedColormap, LogNorm  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 E2E = ROOT / "docs/bench/e2e.md"
 PAR = ROOT / "docs/bench/par.md"
+IMG = ROOT / "docs/bench/img.md"
 OUT = ROOT / "docs/img"
 
 NAMES = {
@@ -359,15 +360,203 @@ def chart_models(tables, commits, label, models, name, theme):
     save(fig, name, theme)
 
 
+# ---- chart 6/7: libtoks_img speed and stage breakdown ----------------------------------------------------------------
+
+def parse_img():
+    """{host_key: {"headline": [row], "stages": {id: row}, "commit": sha}} from docs/bench/img.md."""
+    if not IMG.is_file():
+        return {}
+    text = IMG.read_text(encoding="utf-8")
+    out = {}
+    head_sec = text.split("## Headline: bytes to normalized fp32 tensor", 1)[1].split("\n## ", 1)[0]
+    host, cols = None, None
+    for line in head_sec.splitlines():
+        m = re.match(r"\*\*([\w.-]+)\*\*", line)
+        if m:
+            host, cols = m.group(1), None
+            out.setdefault(host, {"headline": [], "stages": {}, "commit": "?"})
+            continue
+        if not line.startswith("|") or host is None or line.startswith("|---"):
+            continue
+        cells = [c.strip() for c in line.strip("|").split("|")]
+        if cells[0] == "id":
+            cols = cells
+            continue
+        if cols is None:
+            continue
+        row = dict(zip(cols, cells))
+        out[host]["headline"].append({
+            "id": row["id"], "model": row["model"], "input": row["input"],
+            "out_mb": num(row["out MB"]), "simd_ms": num(row["toks SIMD ms"]),
+            "hf_ms": num(row["hf ms"]), "speedup": num(row["toks / hf"]),
+            "mps": num(row["MP/s"]), "hf_mps": num(row["hf MP/s"]),
+            "scalar_ms": num(row["toks scalar ms"]), "bf16_ms": num(row["toks bf16 ms"]),
+            "rgb_ms": num(row["toks RGB8 ms"]),
+        })
+    stage_sec = text.split("## Fused streaming vs separate stages", 1)[1].split("\n## ", 1)[0]
+    host, cols = None, None
+    for line in stage_sec.splitlines():
+        m = re.match(r"\*\*([\w.-]+)\*\*", line)
+        if m:
+            host, cols = m.group(1), None
+            continue
+        if not line.startswith("|") or host is None or line.startswith("|---"):
+            continue
+        cells = [c.strip() for c in line.strip("|").split("|")]
+        if cells[0] == "id":
+            cols = cells
+            continue
+        if cols is None:
+            continue
+        row = dict(zip(cols, cells))
+        out[host]["stages"][row["id"]] = {
+            "decode_ms": num(row["decode ms"]), "resize_ms": num(row["resize ms"]),
+            "patch_ms": num(row["patch ms"]), "sum_ms": num(row["sum stages ms"]),
+            "fused_ms": num(row["fused ms"]), "saved_ms": float(row["saved ms"]),
+            "write_floor_ms": num(row["write floor ms"]),
+        }
+    for m in re.finditer(r"### ([\w.-]+): `[^`]+`\n\n(?:- [^\n]*\n)*?- git: `([0-9a-f]+)`", text):
+        if m.group(1) in out:
+            out[m.group(1)]["commit"] = m.group(2)[:7]
+    return out
+
+
+IMG_HOST_TITLE = {
+    "gb10c-neon": "gb10c · GB10 Cortex-X925 · NEON",
+    "tr9970x-avx2": "tr9970x · Threadripper 9970X (Zen 5) · AVX2",
+}
+
+
+def _img_label(row):
+    inp = row["input"].replace("3840x2160 JPEG", "2160p").replace("1920x1080 JPEG", "1080p").replace("512x512 PNG", "512 PNG")
+    return f"{row['model']} · {inp}"
+
+
+def chart_img_speed(img, name, theme):
+    """Paired horizontal throughput bars (MP/s) on gb10c-neon and tr9970x-avx2, toks vs hf/ref."""
+    t = THEMES[theme]
+    hosts = [h for h in ("gb10c-neon", "tr9970x-avx2") if h in img]
+    if not hosts:
+        return
+    rows0 = img[hosts[0]]["headline"]
+    n = len(rows0)
+    h = 0.37 * n + 1.45
+    fig, axes = plt.subplots(1, len(hosts), figsize=(8.4, h), sharey=True)
+    if len(hosts) == 1:
+        axes = [axes]
+    fig.subplots_adjust(left=0.195, right=0.985, top=1 - 0.80 / h, bottom=0.45 / h, wspace=0.11)
+    xmax = max(r["mps"] for hk in hosts for r in img[hk]["headline"]) * 1.44
+    bar_h = 0.36
+    for ax, hk in zip(axes, hosts):
+        style_axes(ax, t, grid_axis="x")
+        ax.set_xlim(0, xmax)
+        ax.set_ylim(-0.65, n - 0.35)
+        ax.xaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: f"{v:,.0f}"))
+        for i, r in enumerate(img[hk]["headline"]):
+            y = n - 1 - i
+            ax.barh(y + bar_h / 2, r["mps"], height=bar_h, color=t["toks"], linewidth=0, zorder=3)
+            ax.barh(y - bar_h / 2, r["hf_mps"], height=bar_h, color=t["hf"], linewidth=0, zorder=3)
+            spd = f"{r['speedup']:.1f}x"
+            ax.text(r["mps"] + xmax * 0.014, y + bar_h / 2, f"{spd} · {r['simd_ms']:.1f} ms",
+                    va="center", ha="left", fontsize=7.8, color=t["ink"], fontweight="bold")
+            ax.text(r["hf_mps"] + xmax * 0.014, y - bar_h / 2, f"{r['hf_ms']:.1f} ms",
+                    va="center", ha="left", fontsize=7.0, color=t["muted"])
+        ax.set_title(IMG_HOST_TITLE.get(hk, hk), fontsize=9.1, color=t["ink"], loc="left", pad=5)
+    axes[0].set_yticks(range(n))
+    axes[0].set_yticklabels([_img_label(r) for r in reversed(rows0)], fontsize=8.8, color=t["ink"])
+    handles = [
+        plt.Rectangle((0, 0), 1, 1, color=t["toks"], linewidth=0),
+        plt.Rectangle((0, 0), 1, 1, color=t["hf"], linewidth=0),
+    ]
+    fig.legend(handles, ["libtoks_img (SIMD, fused streaming)", "hf transformers 5.25 / Pillow ref (1 thread)"],
+               loc="upper left", ncol=2, frameon=False, bbox_to_anchor=(0.185, 1.005), fontsize=9.0,
+               labelcolor=t["ink"], handlelength=1.2, handleheight=0.9, columnspacing=1.6)
+    fig.text(0.195, 1 - 0.50 / h, "input MP/s (higher is faster) · raw bytes -> normalized fp32 tensor · 0 differing bits on every row",
+             fontsize=8.6, color=t["ink2"])
+    commit = img[hosts[0]]["commit"]
+    fig.text(0.985, 0.014, f"pinned single core · median of 11-21 reps · commit {commit} · docs/bench/img.md",
+             fontsize=8.2, color=t["muted"], ha="right")
+    save(fig, name, theme)
+
+
+def chart_img_breakdown(img, name, theme):
+    """Where time goes inside libtoks_img (ms): decode vs resize vs normalize+patchify, plus fused total."""
+    t = THEMES[theme]
+    hosts = [h for h in ("gb10c-neon", "tr9970x-avx2") if h in img]
+    if not hosts:
+        return
+    pick = ("qwen25vl-2160p", "qwen3vl-2160p", "kimik31-2160p", "gemma4-2160p", "glm45v-1080", "siglip-1080")
+    by_id = {hk: {r["id"]: r for r in img[hk]["headline"]} for hk in hosts}
+    ids = [wid for wid in pick if wid in by_id[hosts[0]]]
+    n = len(ids)
+    h = 0.52 * n + 1.50
+    fig, axes = plt.subplots(1, len(hosts), figsize=(8.4, h), sharey=True)
+    if len(hosts) == 1:
+        axes = [axes]
+    fig.subplots_adjust(left=0.195, right=0.985, top=1 - 0.84 / h, bottom=0.45 / h, wspace=0.12)
+    xmax = max(max(img[hk]["stages"][wid]["sum_ms"], img[hk]["stages"][wid]["fused_ms"])
+               for hk in hosts for wid in ids) * 1.62
+    c_dec = "#6b7b8f" if theme == "light" else "#7a8ba0"
+    c_res = t["giga"]
+    c_pat = t["tik"]
+    bar_h = 0.34
+    for ax, hk in zip(axes, hosts):
+        style_axes(ax, t, grid_axis="x")
+        ax.set_xlim(0, xmax)
+        ax.set_ylim(-0.65, n - 0.35)
+        for i, wid in enumerate(ids):
+            y = n - 1 - i
+            st = img[hk]["stages"][wid]
+            # top bar: separate stages (decode + resize + patch)
+            ax.barh(y + bar_h / 2 + 0.02, st["decode_ms"], height=bar_h, color=c_dec, linewidth=0, zorder=3)
+            ax.barh(y + bar_h / 2 + 0.02, st["resize_ms"], left=st["decode_ms"], height=bar_h,
+                    color=c_res, linewidth=0, zorder=3)
+            ax.barh(y + bar_h / 2 + 0.02, st["patch_ms"], left=st["decode_ms"] + st["resize_ms"],
+                    height=bar_h, color=c_pat, linewidth=0, zorder=3)
+            # bottom bar: fused streaming libtoks_img
+            ax.barh(y - bar_h / 2 - 0.02, st["fused_ms"], height=bar_h, color=t["toks"], linewidth=0, zorder=3)
+            # white tick inside fused bar marking the libjpeg-turbo decode floor
+            ax.plot([st["decode_ms"], st["decode_ms"]], [y - bar_h - 0.02, y - 0.02],
+                    color="#ffffff", linewidth=1.4, zorder=4)
+            dec_pct = 100.0 * st["decode_ms"] / st["fused_ms"]
+            ax.text(st["sum_ms"] + xmax * 0.014, y + bar_h / 2 + 0.02,
+                    f"{st['sum_ms']:.1f} ms stages", va="center", ha="left", fontsize=7.1, color=t["muted"])
+            ax.text(st["fused_ms"] + xmax * 0.014, y - bar_h / 2 - 0.02,
+                    f"{st['fused_ms']:.1f} ms ({dec_pct:.0f}% decode)",
+                    va="center", ha="left", fontsize=7.7, color=t["ink"], fontweight="bold")
+        ax.set_title(IMG_HOST_TITLE.get(hk, hk), fontsize=9.1, color=t["ink"], loc="left", pad=5)
+    axes[0].set_yticks(range(n))
+    axes[0].set_yticklabels([_img_label(by_id[hosts[0]][wid]) for wid in reversed(ids)], fontsize=8.8, color=t["ink"])
+    handles = [
+        plt.Rectangle((0, 0), 1, 1, color=c_dec, linewidth=0),
+        plt.Rectangle((0, 0), 1, 1, color=c_res, linewidth=0),
+        plt.Rectangle((0, 0), 1, 1, color=c_pat, linewidth=0),
+        plt.Rectangle((0, 0), 1, 1, color=t["toks"], linewidth=0),
+    ]
+    fig.legend(handles, ["decode (libjpeg-turbo)", "resize (SIMD)", "normalize + patch", "fused streaming total"],
+               loc="upper left", ncol=4, frameon=False, bbox_to_anchor=(0.185, 1.005), fontsize=8.5,
+               labelcolor=t["ink"], handlelength=1.1, handleheight=0.9, columnspacing=1.15)
+    fig.text(0.195, 1 - 0.52 / h, "milliseconds per image (lower is faster) · white tick inside blue bar marks libjpeg-turbo decode time",
+             fontsize=8.5, color=t["ink2"])
+    commit = img[hosts[0]]["commit"]
+    fig.text(0.985, 0.014, f"one pinned core · separate stages vs zero-frame-alloc streaming · commit {commit}",
+             fontsize=8.2, color=t["muted"], ha="right")
+    save(fig, name, theme)
+
+
 def main():
     tables, commits = parse_e2e()
     par = parse_par()
+    img = parse_img()
     for theme in THEMES:
         chart_throughput(tables, commits, "gb10c-neon", "speed-gb10c", theme)
         chart_throughput(tables, commits, "tr9970x-avx2", "speed-tr9970x", theme)
         chart_models(tables, commits, "gb10c-neon", ["glm53", "kimik3"], "modern-models", theme)
         chart_vs_hf(tables, commits, ["gb10c-neon", "tr9970x-avx2"], "vs-hf", theme)
         chart_par(par, tables, commits, "par-scaling", theme)
+        if img:
+            chart_img_speed(img, "img-speed", theme)
+            chart_img_breakdown(img, "img-breakdown", theme)
 
 
 if __name__ == "__main__":
