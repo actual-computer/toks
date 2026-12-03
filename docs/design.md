@@ -137,18 +137,14 @@ Properties worth knowing before touching them:
 4\. milestones
 -------------
 
-```
   m1 (byte-level bpe on the cl100k template, nfc, tiktoken inputs), m2 (the templates the census ranks next,
   lstrip / rstrip / single_word, stream decode, the segment memo, split planning, toks_par) and m3
   (sentencepiece-style bpe, unigram, wordpiece) have shipped; docs/release/ has the release reports. the .toks
   image (d4) and tekken inputs have not.
-```
 
 5\. ownership
 ------------
 
-```
   the maintainer owns the contract (internal), include/toks.h, src/core/layout.h, docs/kernels.md, this file, the
   Makefile and tools/remote.sh. struct toks_ctx in core.h is append-only (new fields at the end, commented).
   changes land as pull requests that list the commands they ran and on which machines (CONTRIBUTING.md).
-```
