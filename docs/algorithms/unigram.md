@@ -7,15 +7,17 @@ FLAN-T5, ALBERT, XLNet, DeBERTa-v3, llm-jp, ruri). tests/model/unigram_model.py 
 and tests/unigram/run_diff.py measures it against hf (§11 has the counts). Style and vocabulary follow
 docs/kernels.md: an atom is a well-formed utf-8 sequence or one ill-formed byte (kernels.md §2).
 
+```
   §1  scope: the census rows, the pins                    §7  added tokens, post-processing, truncation
   §2  reading the file (vocab, scores, ids)                §8  decode
   §3  Precompiled: the charsmap walked by grapheme         §9  invalid utf-8 (the byte-input spec)
   §4  the other normalizers of the chains                  §10 the c twin: tables, not text
   §5  pre-tokenizers: WhitespaceSplit, Metaspace           §11 evidence
   §6  the model: lattice, Viterbi, unk, byte fallback      §12 what toks refuses, named
+```
 
 
-1. scope: the census rows
+1\. scope: the census rows
 --------------------------
 
 census/coverage.json (b) holds 15 distinct Unigram tokenizers behind 24 models: 140.2M of the slice's 1,125.9M
@@ -24,6 +26,7 @@ and sha-256 (tests/unigram/fetch.py downloads it; every pinned file's sha-256 eq
 "(spm only)" rows ship only a sentencepiece .model that transformers converts (input:slow-sentencepiece, census
 package 10). Charsmap 0942789e is sentencepiece's nmt_nfkc (237,539 bytes; every pinned charsmap is this blob).
 
+```
   #  tokenizer     pin           dl/30d  share  model (first of n)                      vocab / unk / byte_fb
   1  649fe51ccdb9  uni_pmminilm  62.51M  44.6%  paraphrase-multilingual-MiniLM-L12-v2 (3)  250002 / 3 / -
   2  7cd74b54072d  uni_bgem3     34.78M  24.8%  BAAI/bge-m3                                250002 / 3 / -
@@ -43,9 +46,11 @@ package 10). Charsmap 0942789e is sentencepiece's nmt_nfkc (237,539 bytes; every
      outside (b)   uni_t5base     -       -     google-t5/t5-base (same hf-normalized model, normalizer,
                                                 pre-tokenizer, decoder as row 13; added tokens differ)
      outside (b)   uni_flant5     -       -     google/flan-t5-base
+```
 
 The chains (hf's re-serialization; "M(always, split)" = Metaspace replacement U+2581, prepend_scheme, split):
 
+```
   rows  normalizer                                            pre-tokenizer                decoder
   1 3   Precompiled                                           WhitespaceSplit > M(always,  Metaspace
   11 13 (row 10: its own charsmap 51d36847)                   split)
@@ -63,9 +68,10 @@ The chains (hf's re-serialization; "M(always, split)" = Metaspace replacement U+
         Replace(regex ' ' -> '▁')                                                          Replace('▁'->' ') >
                                                                                            Fuse > Replace(regex
                                                                                            '(?<!\n)^ ' -> '')
+```
 
-Post-processors are TemplateProcessing everywhere (<s> $A </s>, [CLS] $A [SEP], $A </s>, $A <sep> <cls>, $A).
-Added-token options: lstrip on the mask token (rows 1-3, 5, 6, 8; normalized=true on row 5's <mask> and row 7's
+Post-processors are TemplateProcessing everywhere (`<s> $A </s>`, [CLS] $A [SEP], `$A </s>`, `$A <sep> <cls>`, $A).
+Added-token options: lstrip on the mask token (rows 1-3, 5, 6, 8; normalized=true on row 5's `<mask>` and row 7's
 [UNK]), lstrip + rstrip on the 100 <extra_id_N> of row 13. truncation in the file: rows 1 (128), 6 (512), 7 (500),
 8 (100); padding BatchLongest (a no-op for one sequence) on 1, 6, 7, 8. No Unigram tokenizer in the census uses
 single_word, prepend_scheme first, dropout-like sampling (alpha / nbest are not serialized), or a post-processor
@@ -77,11 +83,12 @@ the Unigram model without byte fallback. Rows 9, 12, 15 add byte fallback and th
 add Replace(String), NFKD, StripAccents and Lowercase (§2: the steps before the charsmap).
 
 
-2. reading the file
+2\. reading the file
 --------------------
 
 model: {"type": "Unigram" (or absent: hf tries the model types in order and the Unigram shape matches), "unk_id":
 int or null, "vocab": [[piece, score], ...], "byte_fallback": bool (default false)}. hf (Unigram::from):
+
   - unk_id must be < len(vocab) when present (else the file is refused: "Unable to load vocab").
   - token_to_ids: piece -> index, inserted in file order, so a duplicated piece maps to its LAST index; the
     Viterbi reads the score through that index (the last duplicate's score). The trie holds the piece once.
@@ -106,7 +113,7 @@ content when the content is a piece, else the next id counting up from len(vocab
 are dropped. The pins are consistent (json id == hf id).
 
 
-3. Precompiled: the charsmap walked grapheme by grapheme
+3\. Precompiled: the charsmap walked grapheme by grapheme
 ---------------------------------------------------------
 
 3.1 the blob (spm_precompiled 0.1.4). base64 of: u32 le T (trie bytes), then T / 4 little-endian u32 units (the
@@ -130,16 +137,20 @@ controls and DEL -> ''. NUL is never a key (the walk stops), so NUL maps to itse
 into extended grapheme clusters (UAX #29 as unicode-segmentation 1.13.3 implements it: Unicode 17.0.0, rules
 GB3-GB13 + GB999 including GB9c's Indic conjunct rule; tables in tests/data/unigram/grapheme17.txt, generated
 from the crate pinned by hf's Cargo.lock). For each grapheme G, in order:
+
   - if G is shorter than 6 bytes and transform(G) finds a key: emit its replacement for the WHOLE of G;
   - otherwise, for each char c of G: emit transform(c)'s replacement if it finds a key, else c itself.
+
 Consequences, all observed in hf 0.23.2 (normalizer output; in the pinned chains WhitespaceSplit or the ' {2,}'
 collapse then makes "a b" and "a  b" the same pieces, so the CR LF rule never reaches an id there):
+
   - "a\r\nb" -> "a b": CR LF is one grapheme, its shortest key prefix is "\r" -> " ", and the LF goes with it.
   - "Ａ\u0301x" -> "Ax": fullwidth A + combining acute is one 5-byte grapheme; "Ａ" -> "A" replaces it, the
     accent is gone. With a 6-byte grapheme (two marks after a 2-byte letter, ...) every char maps alone.
   - U+2581 -> " ", U+3000 / NBSP / U+2000-200F / U+2028-2029 / U+202F / U+205F / U+1680 / U+FEFF / U+FFFD ->
     " " (30 one-char keys map to exactly " ", 30 to "", 52 to strings that contain a space, like U+00A8 -> " ̈").
   - Hangul jamo L V (T) are never composed (two jamo are already 6 bytes): "\u1100\u1161\u11a8" stays.
+
 Which grapheme rules can change the output: only graphemes of 2+ chars and < 6 bytes take the whole-grapheme
 path, so GB3 (CR LF), GB9 / GB9a (a char followed by Extend / ZWJ / SpacingMark within 5 bytes), GB9b (a 2- or
 3-byte Prepend before a short char) and GB4 / GB5 (controls never join) decide outputs directly; GB9c and GB11
@@ -151,10 +162,11 @@ Offsets (alignments) are rebuilt by hf with odd rules here (a dropped LF is char
 ids, and toks reports normalized offsets only (SPEC §3.5).
 
 
-4. the other normalizers of the chains
+4\. the other normalizers of the chains
 ---------------------------------------
 
 Sequence applies its normalizers in order, each to the whole segment.
+
   - Replace String s -> t (onig on the escaped literal): leftmost, non-overlapping occurrences, left to right.
     '``' -> '"' and "''" -> '"' (rows 8, 14).
   - Replace Regex: the census spells three patterns, each with fixed semantics (any other pattern is refused,
@@ -171,13 +183,15 @@ Sequence applies its normalizers in order, each to the whole segment.
     They run per segment into the scratch (uni_api.c uni_pre: the text is materialized only for these files), the
     walk reads the result in place; the work areas grow by the steps' factor (TOKS_NORM_X: 11 with a
     compatibility decomposition, else 3). NFC / NFKC followed by StripAccents or Lowercase is refused.
+
 A segment that normalizes to "" produces nothing (hf drops empty splits).
 
 
-5. pre-tokenizers
+5\. pre-tokenizers
 ------------------
 
 Sequence applies each pre-tokenizer to every split the previous one produced; empty splits are dropped.
+```
   - WhitespaceSplit: split on White_Space chars (§4's 25), which are removed.
   - Metaspace(replacement r, prepend_scheme, split), per split:
       1. every U+0020 becomes r (only U+0020; no other whitespace);
@@ -188,16 +202,19 @@ Sequence applies each pre-tokenizer to every split the previous one produced; em
          split = false: the split is one piece.
     Deserialization: prepend_scheme defaults to "always"; add_prefix_space=false forces "never" (and is refused
     with any other explicit scheme); split defaults to true.
+```
 Pieces of the census chains, on the normalized segment s:
+```
   - WhitespaceSplit > M(always, split): r + w for each maximal run w of non-White_Space chars (a literal r inside
     w would cut it, but the charsmap maps U+2581 to a space first).
   - M(always, split) after the ' {2,}' collapse: r + w for each U+0020-separated field w (w may be empty: "a "
     gives "▁a", "▁"); a leading U+0020 is the first piece's r (no prepend), so " a" gives one piece "▁a".
   - M(never, no split) (ruri): the whole segment with U+0020 -> r, no prefix.
   - none (llm-jp): the whole segment; its normalizer already prefixed r and replaced every U+0020.
+```
 
 
-6. the model: lattice, Viterbi, unk, byte fallback
+6\. the model: lattice, Viterbi, unk, byte fallback
 ---------------------------------------------------
 
 hf Unigram::encode_optimized on one piece p (bytes, valid utf-8), then Unigram::tokenize:
@@ -234,13 +251,13 @@ string becomes one unk_id. Without byte fallback an unknown string is one unk_id
 6.5 hf caches results per piece (pieces < 256 bytes); the cache never changes ids.
 
 
-7. added tokens, post-processing, truncation
+7\. added tokens, post-processing, truncation
 ---------------------------------------------
 
 Extraction is docs/kernels.md §4's (two phases; daachorse leftmost-longest; resume at the raw match end; a match
 dropped for NONSPECIAL is not rescanned). lstrip moves the token's start left over the White_Space run before it,
 never before the previous split's end; rstrip moves its end right over the run after it. Phase 1 (normalized=true
-tokens) matches the token's content as normalized by the whole normalizer (hf's normalized_cache; "<mask>" and
+tokens) matches the token's content as normalized by the whole normalizer (hf's normalized_cache; "`<mask>`" and
 "[UNK]" normalize to themselves here) on each normalized gap. Each gap is normalized on its own, so a grapheme
 never spans an added token and "(?<!\n)^" prefixes every gap.
 Post-processing (TemplateProcessing, single): the special tokens' ids from post_processor.special_tokens[name].ids
@@ -253,12 +270,13 @@ template, Right or Left (core.h toks_pad, as wordpiece; no census file has them:
 checks them against hf). TOKS_NO_TRUNCATE / TOKS_NO_PAD turn either off for one call.
 
 
-8. decode
+8\. decode
 ----------
 
 ids -> strings: an added token's content (its normalized form when it has one), else the vocab piece; ids past
 both are skipped. skip_special_tokens (hf's default true) drops strings equal to a special token's content. Then
 the decoder chain, joined with "":
+
   - Metaspace: in every token, each r becomes ' ', except in token 0 when the scheme is not never, where every r
     is dropped (all of them, not only a leading one).
   - Replace String / Regex (r -> ' '; '(?<!\n)^ ' -> '' removes a leading space of each token): per token.
@@ -279,7 +297,7 @@ run's output is decided by its end: its chars, or one U+FFFD per byte), up to th
 part. The batch decode is the same step from the initial state with every run decided at the end of the ids.
 
 
-9. invalid utf-8 (SPEC §3.3)
+9\. invalid utf-8 (SPEC §3.3)
 --------------------------------
 
 hf cannot be called with ill-formed input; toks defines it, consistently with the other families: every byte of
@@ -290,11 +308,12 @@ the lattice it has exactly one edge: an unk edge of one byte. fuse_unk joins it 
 byte fallback the fused run's bytes become <0xXX> pieces (all present) or one unk_id.
 
 
-10. the c twin: transform the tables, not the text (maintainer doctrine, speed)
+10\. the c twin: transform the tables, not the text (maintainer doctrine, speed)
 ----------------------------------------------------------------------
 
 The input is read in place. Of the steps above, these are absorbed into tables at load and never touch the text:
 
+```
   step                                       absorbed as
   ----------------------------------------   ---------------------------------------------------------------------
   Metaspace r (' ' -> r) and its prepend     the vocab trie is built with every r (E2 96 81) of every piece
@@ -314,6 +333,7 @@ The input is read in place. Of the steps above, these are absorbed into tables a
   Precompiled, chars -> ' ' / -> ''          scanner classes too: a key whose value is exactly ' ' is a separator,
                                              one whose value is '' is skipped (both 30 entries in nmt_nfkc).
   TemplateProcessing, truncation             ids written around / cut from the caller's output.
+```
 
 and these materialize, only the piece they touch, into the scratch (<= 11x of the piece, the family's expansion
 bound from §3.2):
@@ -327,6 +347,7 @@ bound from §3.2):
     ascii Lowercase could be absorbed into the walk's input translation instead).
 
 10.1 tables built at load (src/core/precompiled.c, src/core/unigram.c):
+
   - charsmap: the double array is enumerated once (an explicit stack, bounded by its units), every out-of-range
     unit or off-boundary value refused; the result is a per-code-point entry (identity / separator / delete /
     value offset into a packed string pool) for the 4,837 one-char keys and a small table of the live multi-char
@@ -341,6 +362,7 @@ bound from §3.2):
     per-scratch dynamic cache like K5's for the rest.
 
 10.2 the scan (K7) and the lattice (K8), per segment:
+
   1. the scanner walks the segment: ascii identity runs by table (and simd: classify 64 bytes, find the next
      byte that is a separator, a control, CR, or >= 0x80); a non-ascii char takes its class from the two-stage
      table; the grapheme automaton (GB3-GB999, state = previous class, RI parity, emoji and InCB states) runs only
@@ -351,13 +373,15 @@ bound from §3.2):
      virtual r first: best[] and back-pointers in the scratch (two arrays of len + 2), the trie walk per start
      reading the caller's bytes, candidates in the order of §6.2, strict >; backtrack; fuse unk; byte fallback.
   4. ids go straight into out (the bounce buffer only when cap forces it, kernels.md §7).
+
 Work: scan O(n); Viterbi sum over pieces of len x (longest trie path from a start) <= len x 64 (SPEC §7.1's
 c * m_i * L_max with L_max = the longest piece in bytes).
 
 10.3 the piece cache and the walk's fast paths (unigram.c; spm-speed, 2026-10-04). Measured first (master b02ac89,
 tools/bench/emb_stages.sh, bge-m3, gb10e X925): 43 MB/s en with NO piece cache (cold = pass = warm), half the time in
 the walk (a dozen function calls per char), half in the Viterbi (83 ns a piece; the best[] ring indexed % (max_piece
-+ 1), a divide per probe).
+\+ 1), a divide per probe).
+
   - exactness: a piece's ids are hf's model.tokenize of the piece alone, the lattice starting from 0.0 (§6), so they
     are a function of (the virtual U+2581 or not, the remapped bytes) and nothing else. The key is exactly that:
     the bytes (<= 15, read in place or from the copy) and len in byte 15, bit 7 there the virtual symbol; a remapped
@@ -388,6 +412,7 @@ the walk (a dozen function calls per char), half in the Viterbi (83 ns a piece; 
     cells sit close), scores and ids in node-indexed arrays, padded by 256 cells so a step needs no bounds check;
     the Viterbi keeps each end's id (pieces < 512 bytes) so the backtrack walks nothing again; best[] is a ring of
     128 (& 127). The builder is da.h (shared with wordpiece.md §12.7).
+
   Speed (master fc5808a -> uni-speed, tools/bench spm_stages.c's ship variant A B B A, best of 3, MB/s cold / pass /
   warm), bge-m3, gb10e X925 cpu 9, 4 KiB chunks: en 43 -> 84 / 125 / 159, code 50 -> 111 / 128 / 152, ml 45 -> 73 /
   87 / 91, zh 81 -> 108 / 109 / 110; whole files: en 43 -> 124, code 50 -> 128, ml 45 -> 86, zh 81 -> 109 (cold).
@@ -402,12 +427,13 @@ the walk (a dozen function calls per char), half in the Viterbi (83 ns a piece; 
   - a table from a 2-3 byte char to the trie node after its bytes (U+0080..U+FFFF, 256 KiB, exact by construction:
     walked at load, "walk the bytes" where a piece ends inside them): zh 1.04x, ml / en / code 1.00x: the first
     steps of a start are not the cost either. Not worth 256 KiB a model.
+
   What is left in the Viterbi is per start: the char's length, the exit branch of each walk and the lattice's
   compare (both data-dependent), about 80 cycles a char on zh. The lever for ml / en cold is fewer Viterbi runs:
   more pieces answered at load (a trained word list valued by the Viterbi, as for spm in spm_bpe.md 6.6).
 
 
-11. evidence
+11\. evidence
 -------------
 
 Through toks.h (2026-10-04, with the c twin of §10): the twelve loading pins vs hf 0.23.2 on the
@@ -417,7 +443,7 @@ random byte-token runs cut into random pushes) on ruri3, llmjp3, llmjp4, bgem3, 
 cases per byte-fallback file, as the reference). make test runs uni_pmminilm and uni_llmjp4 in test_e2e.
 
 
-12. what toks refuses, named
+12\. what toks refuses, named
 -----------------------------
 
   - NFC / NFKC then StripAccents or Lowercase ("normalizer NFC / NFKC then StripAccents or Lowercase (Unigram)": none

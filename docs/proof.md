@@ -7,9 +7,10 @@ and the table compiler are planned (1). This file says what is analyzed, under w
 what is open and how to run it. The fuzzing campaigns are docs/fuzz.md; the other nets docs/hardening.md.
 
 
-1. what is analyzed
+1\. what is analyzed
 -------------------
 
+```
   job            entry (tests/proof/entries.c)          files                                   placements x models
   json-end       eva_json: toks_json_parse, toks_jv_get  src/core/json.c                         flush end   x lp64, llp64
   json-start     the same                                the same                                flush start x lp64, llp64
@@ -17,6 +18,7 @@ what is open and how to run it. The fuzzing campaigns are docs/fuzz.md; the othe
                                                          segment.c norm.c gen.c api.c and the
                                                          generated tables they read
   config-start   the same                                the same                                flush start x lp64, llp64
+```
 
 make proof runs the gate: the json jobs (eva.sh's ALL), whose every open property the ledger classifies. The config
 jobs run by name and are not in the gate yet (3: Eva stops at the regex compiler's recursion).
@@ -33,7 +35,7 @@ normalizer table builders beyond what toks_config_parse reaches, and load.c's dr
 of eva.sh with its entry in entries.c.
 
 
-2. assumptions (the declared boundary)
+2\. assumptions (the declared boundary)
 -------------------------------------
 
   - Frama-C's libc contracts for memcpy, memset, memcmp, malloc and free (its share/libc, ACSL): Eva checks every call
@@ -56,7 +58,7 @@ of eva.sh with its entry in entries.c.
     kernel: the readers and the compiler are C only).
 
 
-3. what is proven, what is open
+3\. what is proven, what is open
 -------------------------------
 
 Every property of a report is Valid (proven by Eva), Considered valid (an assumption of §2), Dead (unreachable) or
@@ -65,6 +67,7 @@ proof (counted as proven) or accepted by review (an open, unproven obligation, w
 tests/proof/ledger.py fails on any open property the ledger does not classify. The counts of the last run are below;
 the ledger names each class and its argument.
 
+```
   job.model          open  proven  review  unclassified  stale  time (gb10d A725 cores 0 and 10, Frama-C 33.0, the
                                                                         commit that wrote this table, load 8.2 -> 10.5
                                                                         beside the fuzz campaign)
@@ -74,6 +77,7 @@ the ledger names each class and its argument.
   json-start.llp64     79       0      79             0      0  218 s
   config-end.lp64      at bd80b7d: stopped after 2,492 s at gen.c's parse_alt (below); 1,194 alarms reported before
                        it, not classified; not re-run since
+```
 
 Every json job reaches 17 of the 69 functions its files define and 754 of those 17's 759 statements (Eva's summary,
 quoted per job by eva.sh). Each json report's open properties include three
@@ -95,19 +99,21 @@ json reader, each pinned by tests/c/test_proof.c: J1, a json integer past 2^63 -
 that formed a pointer past one-past-the-end (now length comparisons).
 
 
-4. running it
+4\. running it
 -------------
 
 On a lab host (never the control-plane mac), once per host: tests/proof/install.sh puts opam 2.6.0, OCaml 4.14.2 and
 Frama-C 33.0 under ~/toks-ci/opam (no sudo: the gmp headers come from the distribution's libgmp-dev deb, unpacked).
 Then, from the repository root:
 
+```
   tools/remote.sh <gb10> 'nice -n 10 taskset -c 10-13 sh tests/proof/install.sh'
   tools/remote.sh <gb10> 'nice -n 10 taskset -c 10-13 make proof'                       the gate (eva.sh's ALL)
   tools/remote.sh <gb10> 'nice -n 10 taskset -c 10-13 bash tests/proof/eva.sh config-end' one job
   tools/remote.sh <gb10> 'python3 tests/proof/ledger.py build/proof/eva'                the ledger over a directory
+```
 
-Reports land in build/proof/eva/<job>.<model>.{log,csv}; each log starts with the Frama-C command line and EVA_EXTRA,
+Reports land in `build/proof/eva/<job>.<model>.{log,csv}`; each log starts with the Frama-C command line and EVA_EXTRA,
 and eva.sh prints versions.txt (install.sh: the tools, the opam repository, every package of the switch) and, per
 job, Eva's coverage lines. JOBS (default 4) bounds the jobs at once; MODELS picks the data models; EVA_OUT another
 directory; EVA_EXTRA passes Frama-C options (a precision study, never a check removed). A job fails when Frama-C errs,

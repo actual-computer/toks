@@ -8,9 +8,10 @@ what it found, and what stays open. The fuzzing campaigns and their triage are i
 package is docs/proof.md.
 
 
-1. the nets
+1\. the nets
 -----------
 
+```
   net                                what it checks                                           where it runs
   tests/abi/cf_audit.py (§3)         §9 / §4.1 on the built objects: no indirect call, no      make test (asmcheck)
                                      address-taken function, libc = memcpy / memset / memcmp,
@@ -35,9 +36,10 @@ package is docs/proof.md.
   tests/hardening/bcmp_same.sh (§3)  -fno-builtin-bcmp moves no instruction                   by hand
   tests/proof/ (docs/proof.md)       Frama-C Eva over the json reader (the other readers and   make proof (lab hosts)
                                      the table compiler planned)
+```
 
 
-2. the stall policy (SPEC §7.3, T7)
+2\. the stall policy (SPEC §7.3, T7)
 -----------------------------------
 
 Every admitted input encodes exactly and there is no work budget; what bounds the time is the code. Three tools:
@@ -52,11 +54,13 @@ Every admitted input encodes exactly and there is no work budget; what bounds th
     catches a new stall, not noise). The screen fails nothing. A suspect is measured carefully: 5 rounds over its
     sizes, one batch per size a round, each batch >= 5 ms of cold calls, the best batch per size. The verdict rests on
     that measurement:
+    ```
       growth  x8 or more from 128 to 512 KiB, then x12 or more from 512 KiB to 2 MiB, each step its own careful
               measurement, the second taken only after the first read x8. That is a quadratic's curve: a n + b n^2
               whose first step reads x8 has b n = a / 2 at 128 KiB and 2a at 512 KiB, so its second step reads
               (4 + 32) / 3 = x12, and x16 as n grows. Linear is x4.
       bound   the careful 128 KiB ns per byte against the careful en's.
+    ```
     A 2 MiB call of over 5 s is one call, outside the rounds, so its step is taken against the best 512 KiB time of
     both measurements: under load 30-42 the D = 128 mutant's dsv3 lt read 1.34 s at 512 KiB in one measurement and
     2.97 s in the other, and against the second its x19.5 read x8.8. A call alone is only ever slowed by noise, and
@@ -65,6 +69,7 @@ Every admitted input encodes exactly and there is no work budget; what bounds th
 
     Why these steps. A step whose baseline is a 0.04-0.4 ms call reads x8 on linear classes. CI's runners showed it
     on the screen's 8 -> 32 KiB step, which master's rule (x8 at every step from 8 KiB) failed on:
+    ```
       test.yml 37528119547 job 112490421890  linux-x86_64  llama3 letters_rand      0.21 / 2.80 ms  x13.3 then x8.4
       test.yml 37515573406 job 112447714177  linux-x86_64  qwen38 letters_rand      0.26 / 2.42 ms  x9.3
       test.yml 37533097608 job 112507644580  linux-x86_64  llama3 bytes_rand        0.04 / 0.51 ms  x11.8
@@ -73,12 +78,14 @@ Every admitted input encodes exactly and there is no work budget; what bounds th
                                                            ws_lrstrip bytes_rand
       windows  37525182798 job 112480268536  2-vcpu        o200k letters_rand       0.20 / 2.72 ms  x13.6 then x8.5
       windows  37530069908 job 112496863126  2-vcpu        dsv3 letters_rand        0.20 / 1.70 ms  x8.5 (master)
+    ```
     (ms at 8 / 32 KiB; one step shown for a line that printed only its smaller). On the windows runner of 37525182798
     the giant piece cost 973 ns/B at 128 KiB, 38x en, against 94 ns/B on a quiet run.
 
     The verdict's steps start at 128 KiB, where a call takes milliseconds, and a single step there still reads x8 on
     linear classes. Measured by forcing every class through the verdict (scratch branches, not merged; the careful
     steps of all 256 checks, both tiers):
+    ```
       runner                         128 -> 512 KiB          512 KiB -> 2 MiB        both x8   x8 then x12
       linux-arm64, run 37536942755   max x11.6 (gpt2         max x8.8 (gpt2          1 + 4     0
                                      letters_rand, scalar)   digits_rand, scalar)
@@ -90,6 +97,7 @@ Every admitted input encodes exactly and there is no work budget; what bounds th
                                                              past x8)
       macOS arm64 laptop, load 8-11  max x8.9 (en)           max x8.8 (dsv3          0         0
                                                              ws_space, first x7.6)
+    ```
     (both x8: the classes the x8-and-x8 rule would have failed, native + scalar. The closest to x8 then x12: qwen38
     letters x7.7 then x12.1, x86 native, a contended run.)
     K6's long-piece heap keeps 32 B a byte, and its random access loses a cache level per 4x. On the arm64 runner its
@@ -123,9 +131,11 @@ their curve and an absolute ceiling) is NOT met by every class today, and test_s
 stalls, not to enforce it. What is measured (cold, gb10d Cortex-A725 cpu 3, master ac14d02, load 0.1-0.5; en = the
 bench corpus's gut-en-2701.txt tiled to the same size; ids sha not compared: a cost, not a speed claim):
 
+```
   class                                tokenizer  4 KiB          16 KiB         64 KiB         256 KiB        1 MiB
   one piece of random a-z letters      llama3     51.6 (8.8x)    65.2 (10.7x)   84.5 (11.4x)   129.7 (18.3x)  208.1 (31.0x)
   one piece of random a-z letters      dsv3       49.4 (7.0x)    64.2 (9.6x)    81.6 (10.7x)   120.0 (16.9x)  201.8 (30.4x)
+```
   ns per byte (x en); time grows x5.1, x5.2, x6.1, x6.4 per 4x the bytes on llama3 (exponent ~1.25 over 4 KiB .. 1 MiB):
   the long-piece heap's n log n plus a working set that outgrows the core's L2. Under test_stall's exponent rule; over
   §7.3's 10x from 16 KiB. At 1 MiB the call takes 218 ms (llama3) / 212 ms (dsv3): the absolute ceiling §7.3 asks for
@@ -133,10 +143,12 @@ bench corpus's gut-en-2701.txt tiled to the same size; ids sha not compared: a c
   130-198 ns/B (21-27x) on dsv3, llama3, gpt2, o200k.
 
   the fuzz slow units (docs/fuzz.md 5.6), the same rig:
+```
   dsv3, a 10 KB run of e / t letters with marks (gb10a smoke)   53-55 ns/B flat from 11 KB to 710 KB = 7.5-9.2x en
   glm53, the front-accept fuzzer's two units                    7.0-9.9 ns/B flat from 1.8 KB to 635 KB = 1.0-1.9x en
   uni_bgem3, 'trailing ' tiled (par harness)                    2.6 ns/B = 0.6x en
   wp-bert-uncased, '▁▁a▁b' tiled (the F2 file)                  2.8 ns/B = 0.6x en (one word over 100 chars: [UNK])
+```
 
 test_stall's own report on the control-plane mac (pseudo-en, not the bench text, so the ratios run high): worst 44x
 llama3 ws_tab, 42x qwen38 ws_nl, 30x o200k '<', 18x gemma4 ws_tab, 16x gpt2 digits_rand, 10x mistral-v0.3 ws_space;
@@ -145,7 +157,7 @@ worst growth x7.3 per 4x (qwen38 cjk_rand). The giant piece belongs to K6's long
 paths or a measured exception per class in the release report.
 
 
-3. SPEC §9 on the built objects (tests/abi/cf_audit.py)
+3\. SPEC §9 on the built objects (tests/abi/cf_audit.py)
 -------------------------------------------------------
 
 The source can be clean and the object not: clang 21's loop-idiom pass turned `while (key[kl] != 0) kl++`
@@ -155,39 +167,48 @@ frame layout, all load time). On linux the same compiler spells `memcmp(...) == 
 (the run-time c twins among them); -fno-builtin-bcmp keeps memcmp, and tests/hardening/bcmp_same.sh shows the flag
 moves no instruction: the 49 objects built without and with it, disassembled, the first build's bcmp renamed memcmp,
 are the same text (gb10d linux-arm64 and tr9970x linux-x86_64, LLVM 21.1.8; glibc's bcmp is memcmp's alias). Apple
-clang never writes bcmp. So the check reads what links: every object under build/<os>-<isa>/obj (src/core,
+clang never writes bcmp. So the check reads what links: every object under `build/<os>-<isa>/obj` (src/core,
 src/gen, src/platform, src/par, the isa's asm) and the asmcheck objects of both isas in mach-o, elf and coff, through
 llvm-objdump -d -r and llvm-nm -P, and fails make test on:
 
-  R1  a call through a register or memory (no function pointers: §0.5, §9, §10.4). Darwin's stack probe (a frame of a
-      page or more calls ___chkstk_darwin through x16) is the compiler's and is recognised. A jump through a table
-      (a switch) is not a §9 item: counted per object, printed, not gated.
-  R2  a function's address used other than by a branch: a pointer-sized relocation from data, or any relocation from
-      a non-branch instruction, to a function's entry (§11: no address-taken function, no guard-cf table).
-  R3  an external symbol of the c core (src/core, src/gen) other than memcpy, memset, memcmp, Darwin's memset
-      lowerings (bzero, from the backend, which no flag removes; memset_pattern16) and the compiler's runtime (stack
-      probe, stack protector). bcmp is not among them (-fno-builtin-bcmp).
-  R4  a cycle in the c core's static call graph (no recursion; the json reader and the regex compiler use explicit
-      bounded stacks).
-  R5  a stack-pointer move by a register (a vla, alloca), other than a fixed frame's probe.
-  R6  anything reachable from the after-load entry points (toks_encode, toks_pieces, toks_split_points, toks_decode,
-      toks_token, toks_stream_*, toks_scratch_*, toks_get_info, toks_version) reaching an external symbol other than
-      memcpy / memset / memcmp, or the platform layer (§4.1).
-  R7  a byte of writable data in the c core (src/core, src/gen): a data, bss, common or thread-local section with
-      anything in it (toks.h: no global is written; one loaded context serves every thread). Read-only data is not
-      writable data: .rodata, mach-o's __const sections (__DATA,__const only by the loader's relocations) and elf's
-      .data.rel.ro (a const table of pointers under -fPIC). A writable global in api.c is reported as R7 with its
-      symbol and section (COMMON under Apple clang, __data when initialized).
+  **R1**  a call through a register or memory (no function pointers: §0.5, §9, §10.4). Darwin's stack probe (a frame of a
+          page or more calls `___chkstk_darwin` through x16) is the compiler's and is recognised. A jump through a table
+          (a switch) is not a §9 item: counted per object, printed, not gated.
+
+  **R2**  a function's address used other than by a branch: a pointer-sized relocation from data, or any relocation from
+          a non-branch instruction, to a function's entry (§11: no address-taken function, no guard-cf table).
+
+  **R3**  an external symbol of the c core (src/core, src/gen) other than memcpy, memset, memcmp, Darwin's memset
+          lowerings (bzero, from the backend, which no flag removes; memset_pattern16) and the compiler's runtime (stack
+          probe, stack protector). bcmp is not among them (-fno-builtin-bcmp).
+
+  **R4**  a cycle in the c core's static call graph (no recursion; the json reader and the regex compiler use explicit
+          bounded stacks).
+
+  **R5**  a stack-pointer move by a register (a vla, alloca), other than a fixed frame's probe.
+
+  **R6**  anything reachable from the after-load entry points (toks_encode, toks_pieces, toks_split_points, toks_decode,
+          toks_token, `toks_stream_*`, `toks_scratch_*`, toks_get_info, toks_version) reaching an external symbol other than
+          memcpy / memset / memcmp, or the platform layer (§4.1).
+
+  **R7**  a byte of writable data in the c core (src/core, src/gen): a data, bss, common or thread-local section with
+          anything in it (toks.h: no global is written; one loaded context serves every thread). Read-only data is not
+          writable data: .rodata, mach-o's __const sections (__DATA,__const only by the loader's relocations) and elf's
+          .data.rel.ro (a const table of pointers under -fPIC). A writable global in api.c is reported as R7 with its
+          symbol and section (COMMON under Apple clang, __data when initialized).
 
 The allow-list (in the script, each entry dated with its reason; an entry that matches nothing in a build is printed,
 not failed):
-  R2  thr_main (src/par): the thread entry toks_par hands pthread_create / CreateThread; toks_par is outside the proof
-      boundary (§2.4) and the os calls it.
-  R4  rx_node (compile.c, depth <= 255), parse_alt (gen.c, <= 32), cls_items (gen.c, <= 8), add <-> search (gen.c,
-      2: no lookahead inside a lookahead), elem <-> piece (gen.c, <= 16 steps): bounded, and still violations of §9's
-      letter (maintainers' ruling, 2026-10-05): the explicit-stack PR removes all five; until then each is a dated debt.
-  R6  toks_scratch_init -> toks_plat_hint_huge (madvise): the first init of a scratch only, only when
-      TOKS_SCRATCH_CACHE_MIB(n) != 0, never on the default scratch; a syscall after load, tied to decision 8.
+
+  **R2**  thr_main (src/par): the thread entry toks_par hands pthread_create / CreateThread; toks_par is outside the proof
+          boundary (§2.4) and the os calls it.
+
+  **R4**  rx_node (compile.c, depth <= 255), parse_alt (gen.c, <= 32), cls_items (gen.c, <= 8), add <-> search (gen.c,
+          2: no lookahead inside a lookahead), elem <-> piece (gen.c, <= 16 steps): bounded, and still violations of §9's
+          letter (maintainers' ruling, 2026-10-05): the explicit-stack PR removes all five; until then each is a dated debt.
+
+  **R6**  toks_scratch_init -> toks_plat_hint_huge (madvise): the first init of a scratch only, only when
+          TOKS_SCRATCH_CACHE_MIB(n) != 0, never on the default scratch; a syscall after load, tied to decision 8.
 
 Information it prints: jump tables per object (Apple clang 2, LLVM 21.1.8 arm64 2, x86-64 ~16: x86's threshold is
 4 cases), and every frame of 4 KiB or more, marked when it is on the after-load path (§4).
@@ -203,15 +224,15 @@ one fails make test before any tier runs, as master's first run with the audit d
 First run (master ac14d02 + -fno-builtin-strlen): 0 violations, 7 allowed, on macos-arm64 (Apple clang 21), gb10d
 linux-arm64 and tr9970x linux-x86_64 (LLVM 21.1.8); 49 library objects, 274-275 functions, 135 reachable after load;
 48 asmcheck objects (mach-o, elf, coff of both isas). The C objects in coff are built only on Windows
-(tools/win/build.cmd); the script reads build\\windows-x86_64\\obj the same way.
+(tools/win/build.cmd); the script reads `build\\windows-x86_64\\obj` the same way.
 
 
-4. open findings
+4\. open findings
 ----------------
 
   - §7.2 (the run-time chain <= 4 KiB): spm_c.c's model keeps a 5,280-byte frame (5,312 on x86-64) on the
     sentencepiece run path: toks_encode -> run -> run_seg -> run_text -> toks_spm_encode -> word_slow -> model. On
-    macos every call to it goes through ___chkstk_darwin, which touches each page of the frame. No fix in this lane
+    macos every call to it goes through `___chkstk_darwin`, which touches each page of the frame. No fix in this lane
     (families' file; the next spm card). Every other frame over 4 KiB is load time: toks_bpe_build 9.8 KiB,
     toks_pc_build 8.8 KiB, toks_spm_build 5.4 KiB, premerge_build 4.5 KiB, toks_uni_build 4.4 KiB, toks_pc_bytes
     4.4 KiB, toks_uni_load 4.1 KiB.
@@ -224,7 +245,7 @@ linux-arm64 and tr9970x linux-x86_64 (LLVM 21.1.8); 49 library objects, 274-275 
   - §4.1: the madvise after load (decision 8).
 
 
-5. the tests' data readers
+5\. the tests' data readers
 --------------------------
 
 A CRLF checkout (core.autocrlf=true) once made test_tiktoken spin 37 minutes on a CR its strtoul loop could not pass.
@@ -235,7 +256,7 @@ in binary mode: the msvc ucrt's text mode would turn CRLF into LF and stop at 0x
 rewrites each guarded file with CRLF ends and checks that its test fails in about a second, naming the byte 0x0d.
 
 
-6. the arena guard and its probe
+6\. the arena guard and its probe
 --------------------------------
 
 Every load-time arena goes through one allocator, toks_ar_alloc (core.h): the parse arena (toks_plat_alloc'd;
@@ -258,6 +279,7 @@ The least slack per site on gb10d (linux-arm64) over the seeds, the regress repr
 campaign of docs/fuzz.md §5.7 (load and load_json together); tr9970x (linux-x86_64), seeds and repros, gives the
 same bytes wherever it reaches the same inputs. The nine smallest are all in the table arenas:
 
+```
   site              what it allocates                bound     end    slack  the arena is sized by
   wp.c:436          wordpiece tries: terms         125,130  124,652     478  toks_wp_ctx_build: toks_wp_tables_bytes
   wp.c:435          wordpiece tries: cells          68,655   67,648   1,007    (the two hash tables, the keys, the
@@ -268,6 +290,7 @@ same bytes wherever it reaches the same inputs. The nine smallest are all in the
   wp.c:481          wordpiece tables struct         60,380      368  60,012
   bpe_build.c:451   bpe certified words            589,828  589,312     516  toks_bpe_tables_bytes: each table's
   bpe_build.c:208   bpe ascii premerge             551,888  535,040  16,848    bytes + 64 (bpe_build.c:49)
+```
 
 The parse arena's least: 20,976 B at config.c:242 (bound 456,856, end 435,880). Refusals: config.c:242 and :243
 only (load 2, load_json 6), every one the id-hole vocabulary that #110 answers with TOKS_E_LIMIT, as designed
@@ -278,6 +301,7 @@ out and replays the same corpora and every regress repro: all pass (gb10d: both 
 
 The probe reaches 35 of the 51 sites. What it did not see, 16 sites, and why:
 
+```
   tiktoken.c:95-97     toks_tiktoken_ranks: the rank file's bytes, its per-rank pointers and lengths
   tiktoken.c:129-131   toks_tiktoken_ranks: the vocabulary's strings, pointers and lengths
   tiktoken.c:155-157   toks_tiktoken_ranks: the merges' left / right / output arrays
@@ -291,3 +315,4 @@ The probe reaches 35 of the 51 sites. What it did not see, 16 sites, and why:
   precompiled.c:295    toks_pc_build's tables (ar_take: stage1, stage2, the multi-char keys and values, the pool)
       every Precompiled charsmap on record is 316,720 bytes of base64, over the harnesses' 65,536-byte input limit,
       so no seed and no mutation carries one. No harness input reaches that path.
+```
