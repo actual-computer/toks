@@ -1024,6 +1024,59 @@ static void init_simd_norm(toks_img_ctx *ctx)
     }
     ctx->simd_norm_mode = cand;
     for (uint32_t c = 0u; c < 3u; c++) { ctx->simd_m[c] = m[c]; ctx->simd_s[c] = s[c]; }
+#if defined(TIMG_ARCH_ARM64)
+    /* TORCH_DIV -> TORCH_RCP: a vector divide costs several multiplies. Replace (v - m) / s by a reciprocal
+     * multiply plus one fused correction step, but only if it reproduces the divide's bits for every one of
+     * the 3 * 256 inputs (the same exhaustive proof as above; NEON's vfms / vfma are the correctly rounded fmaf
+     * here). arm64 only: on x86-64 (Threadripper 9970X, Zen 5, AVX2) the divide is not the limit (the loop already
+     * retires 5 instructions per cycle), and the 23% more instructions made normalize 8-17% slower. */
+    for (uint32_t c = 0u; c < 3u; c++) { ctx->simd_r[c] = 0.0f; }
+    ctx->simd_norm_rcp_mode = TIMG_SIMD_NORM_NONE;
+    /* It pays only on some cores, and pix.c tells them apart by reading MIDR_EL1, which Linux lets user space
+     * read (emulated) when it sets HWCAP_CPUID. Elsewhere (macOS, Windows, older kernels) keep the divide. */
+#  if defined(__linux__)
+#    ifndef HWCAP_CPUID
+#      define HWCAP_CPUID (1ul << 11)
+#    endif
+    if ((getauxval(AT_HWCAP) & HWCAP_CPUID) == 0ul) { return; }
+#  else
+    return;
+#  endif
+    if (cand == TIMG_SIMD_NORM_TORCH_DIV) {
+        float r[3];
+        for (uint32_t c = 0u; c < 3u; c++) {
+            r[c] = 1.0f / s[c];
+            if (!isfinite(r[c])) { return; }
+            for (uint32_t v = 0u; v < 256u; v++) {
+                float x = (float)v - m[c];
+                float q = x * r[c];
+                float e = fmaf(-q, s[c], x);
+                float got = fmaf(e, r[c], q);
+                uint32_t gb = 0u, rb = 0u;
+                memcpy(&gb, &got, sizeof gb); memcpy(&rb, &ctx->norm_f32[c][v], sizeof rb);
+                if (gb != rb) { return; }
+            }
+        }
+        ctx->simd_norm_rcp_mode = TIMG_SIMD_NORM_TORCH_RCP;
+        for (uint32_t c = 0u; c < 3u; c++) { ctx->simd_r[c] = r[c]; }
+    }
+    /* DIV255_SUB_MUL -> DIV255_RCP_SUB_MUL: the same trick for the v / 255 step, same exhaustive proof. */
+    if (cand == TIMG_SIMD_NORM_DIV255_SUB_MUL) {
+        const float r255 = 1.0f / 255.0f;
+        for (uint32_t c = 0u; c < 3u; c++) {
+            for (uint32_t v = 0u; v < 256u; v++) {
+                float q = (float)v * r255;
+                float e = fmaf(-q, 255.0f, (float)v);
+                float d = fmaf(e, r255, q);
+                float got = (d - m[c]) * s[c];
+                uint32_t gb = 0u, rb = 0u;
+                memcpy(&gb, &got, sizeof gb); memcpy(&rb, &ctx->norm_f32[c][v], sizeof rb);
+                if (gb != rb) { return; }
+            }
+        }
+        ctx->simd_norm_rcp_mode = TIMG_SIMD_NORM_DIV255_RCP_SUB_MUL;
+    }
+#endif
 }
 
 TOKS_IMG_API int64_t toks_img_load_mem(toks_img_ctx **out, const void *data, uint64_t len,

@@ -121,6 +121,12 @@ typedef struct timg_webp_vt {
 #define TIMG_SIMD_NORM_TORCH_DIV     1u  /* ((float)v - simd_m[c]) / simd_s[c] */
 #define TIMG_SIMD_NORM_MUL           2u  /* (float)v * simd_s[c] */
 #define TIMG_SIMD_NORM_DIV255_SUB_MUL 3u /* (((float)v / 255.0f) - simd_m[c]) * simd_s[c] */
+#define TIMG_SIMD_NORM_TORCH_RCP     4u  /* TORCH_DIV without the divide: x = (float)v - simd_m[c],
+                                          * q = x * simd_r[c], q += simd_r[c] * fma(-q, simd_s[c], x)
+                                          * (arm64 only; proven equal to TORCH_DIV for all 768 inputs) */
+#define TIMG_SIMD_NORM_DIV255_RCP_SUB_MUL 5u /* DIV255_SUB_MUL without the divide: d = (float)v * (1/255),
+                                          * d += (1/255) * fma(-d, 255, v), then (d - simd_m[c]) * simd_s[c]
+                                          * (arm64 only; proven equal to DIV255_SUB_MUL for all 768 inputs) */
 
 /* Fused streaming output kinds */
 #define TIMG_OUT_RGB8  0
@@ -173,7 +179,7 @@ struct toks_img_ctx {
     uint32_t     do_rescale;          /* 1 if rescale by rescale_factor */
     uint32_t     do_normalize;        /* 1 if normalize by mean/std */
     uint32_t     norm_mode;           /* TIMG_NORM_DIV255 or TIMG_NORM_TORCH */
-    uint32_t     simd_norm_mode;      /* TIMG_SIMD_NORM_* (proven bit-exact at load) */
+    uint32_t     simd_norm_mode;      /* TIMG_SIMD_NORM_NONE..DIV255_SUB_MUL (proven bit-exact at load) */
     uint32_t     smart_temporal_mult; /* temporal multiplier in min/max_pixels (1 or temporal_patch_size) */
     uint32_t     min_num_patches;     /* TARGET_PATCHES lower patch bound */
     uint32_t     max_num_patches;     /* TARGET_PATCHES upper patch bound */
@@ -188,6 +194,13 @@ struct toks_img_ctx {
     float        std_f[3];
     float        simd_m[3];           /* load-verified SIMD normalize parameters */
     float        simd_s[3];
+#if defined(TIMG_ARCH_ARM64)
+    float        simd_r[3];           /* 1.0f / simd_s[c] (TIMG_SIMD_NORM_TORCH_RCP) */
+    uint32_t     simd_norm_rcp_mode;  /* TORCH_RCP or DIV255_RCP_SUB_MUL if proven equal to simd_norm_mode and
+                                       * the core can be identified (Linux); used instead of it on the cores
+                                       * where it is faster (timg_simd_norm_here in pix.c). arm64 only, so
+                                       * other targets keep master's struct layout and code. */
+#endif
     float        norm_f32[3][256];
     uint16_t     norm_bf16[3][256];
     timg_jpeg_vt jpeg;
