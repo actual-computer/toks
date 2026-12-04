@@ -277,6 +277,37 @@ def main():
             r = tab[lb][("llama3", "en", "4096")]
             say(f"par.flat.{role(lb)}", f"tiktoken {r['tiktoken']}, hf {r['hf']:.2f}", f"{lb} llama3 en 4096, {commits.get(lb, '?')}")
 
+    img_md = ROOT / "docs/bench/img.md"
+    if img_md.exists():
+        print("\n# img (README libtoks_img section)")
+        itxt = img_md.read_text()
+        head_sec = itxt.split("## Headline: bytes to normalized fp32 tensor", 1)[1].split("\n## ", 1)[0]
+        ihost, icols, irows = None, None, {}
+        for line in head_sec.splitlines():
+            m = re.match(r"\*\*([\w.-]+)\*\*", line)
+            if m:
+                ihost, icols = m.group(1), None
+                irows[ihost] = []
+                continue
+            if not line.startswith("|") or ihost is None or line.startswith("|---"):
+                continue
+            cells = [c.strip() for c in line.strip("|").split("|")]
+            if cells[0] == "id":
+                icols = cells
+                continue
+            if icols is not None:
+                irows[ihost].append(dict(zip(icols, cells)))
+        all_sp = [(v, h, r["id"]) for h, rs in irows.items() for r in rs if (v := num(r["toks / hf"])) is not None]
+        all_mp = [(v, h, r["id"]) for h, rs in irows.items() for r in rs if (v := num(r["MP/s"])) is not None]
+        say("img.hf.range", f"{min(all_sp)[0]:.1f}-{max(all_sp)[0]:.1f}x",
+            f"all {len(all_sp)} cells: min {min(all_sp)[1:]} max {max(all_sp)[1:]}")
+        say("img.max_mps", f"{max(all_mp)[0]:.0f} MP/s", f"{max(all_mp)[1]} {max(all_mp)[2]}")
+        for h, rs in sorted(irows.items()):
+            sp = [v for r in rs if (v := num(r["toks / hf"])) is not None]
+            mp = [v for r in rs if (v := num(r["MP/s"])) is not None]
+            ex = sum(1 for r in rs if r["exact"] == "0 diff bits")
+            say(f"img.{h}", f"{min(sp):.1f}-{max(sp):.1f}x, up to {max(mp):.0f} MP/s ({ex}/{len(rs)} exact)", f"img.md {h}")
+
 
 if __name__ == "__main__":
     main()
