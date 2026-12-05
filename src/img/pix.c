@@ -2257,16 +2257,37 @@ static int64_t timg_validate_patchify(const toks_img_ctx *ctx, const toks_img_ge
     return timg_validate_geo_tensor(ctx, geo, cap_elems, out_elems);
 }
 
-static inline int timg_use_simd_norm(const toks_img_ctx *ctx)
+#if defined(TIMG_ARCH_ARM64)
+/* The reciprocal modes (TORCH_RCP, DIV255_RCP_SUB_MUL) trade the vector divide for 2-3 multiplies. That pays only
+ * where the divide is the limit: on Cortex-X925 normalize runs 39-45% faster, but on Cortex-A725 (the other half
+ * of the same GB10 chip) and Apple M2/M5 the divide keeps up and the extra multiplies make it 13-47% slower. So
+ * check the core the calling thread is on, once per strip: MIDR_EL1 (implementer 0x41 Arm, part 0xd85
+ * Cortex-X925). Linux emulates the read (~60-90 ns) and reports the core it ran on. A thread that migrates
+ * mid-strip gets the same bits either way: both modes are proven equal at load. */
+static inline uint32_t timg_simd_norm_here(const toks_img_ctx *ctx)
+{
+#if defined(__linux__) && (defined(__GNUC__) || defined(__clang__))
+    if (ctx->simd_norm_rcp_mode != TIMG_SIMD_NORM_NONE) {
+        uint64_t midr = 0u;
+        __asm__ volatile("mrs %0, midr_el1" : "=r"(midr));
+        if (((midr >> 24) & 0xffu) == 0x41u && ((midr >> 4) & 0xfffu) == 0xd85u) { return ctx->simd_norm_rcp_mode; }
+    }
+#endif
+    return ctx->simd_norm_mode;
+}
+#endif
+
+/* The SIMD normalize mode for this call (TIMG_SIMD_NORM_*), or 0 for the LUT. */
+static inline uint32_t timg_use_simd_norm(const toks_img_ctx *ctx)
 {
     if (ctx->simd_norm_mode < TIMG_SIMD_NORM_TORCH_DIV ||
-        ctx->simd_norm_mode > TIMG_SIMD_NORM_DIV255_SUB_MUL || ctx->tier == TOKS_IMG_TIER_SCALAR) { return 0; }
+        ctx->simd_norm_mode > TIMG_SIMD_NORM_DIV255_SUB_MUL || ctx->tier == TOKS_IMG_TIER_SCALAR) { return 0u; }
 #if defined(TIMG_ARCH_ARM64)
-    return timg_use_neon(ctx);
+    return timg_use_neon(ctx) ? timg_simd_norm_here(ctx) : 0u;
 #elif defined(TIMG_ARCH_X86_64)
-    return timg_use_avx2(ctx);
+    return timg_use_avx2(ctx) ? ctx->simd_norm_mode : 0u;
 #else
-    return 0;
+    return 0u;
 #endif
 }
 
@@ -2393,25 +2414,38 @@ static inline void timg_zero_u16_line(uint16_t *d, size_t n, int nt) { timg_zero
 #if defined(TIMG_ARCH_ARM64)
 
 static inline float32x4_t timg_neon_norm4(float32x4_t f, uint32_t mode,
-                                          float32x4_t vm, float32x4_t vs, float32x4_t v255)
+                                          float32x4_t vm, float32x4_t vs, float32x4_t vr, float32x4_t v255)
 {
+    if (mode == TIMG_SIMD_NORM_TORCH_RCP) {
+        /* q = x/s rounded via one Newton-style correction; proven equal to x/s for all 768 inputs at load */
+        float32x4_t x = vsubq_f32(f, vm), q = vmulq_f32(x, vr);
+        return vfmaq_f32(q, vfmsq_f32(x, q, vs), vr);
+    }
     if (mode == TIMG_SIMD_NORM_TORCH_DIV) { return vdivq_f32(vsubq_f32(f, vm), vs); }
     if (mode == TIMG_SIMD_NORM_MUL) { return vmulq_f32(f, vs); }
+    if (mode == TIMG_SIMD_NORM_DIV255_RCP_SUB_MUL) {
+        /* d = f / 255 via 1/255 and one correction step; proven equal to the divide for all 768 inputs at load */
+        const float32x4_t vi = vdupq_n_f32(1.0f / 255.0f);
+        float32x4_t d = vmulq_f32(f, vi);
+        d = vfmaq_f32(d, vfmsq_f32(f, d, v255), vi);
+        return vmulq_f32(vsubq_f32(d, vm), vs);
+    }
     return vmulq_f32(vsubq_f32(vdivq_f32(f, v255), vm), vs);
 }
 
 static inline void timg_neon_emit8_f32(uint8x8_t ur, uint8x8_t ug, uint8x8_t ub, uint32_t mode,
                                        float32x4_t vm0, float32x4_t vs0, float32x4_t vm1, float32x4_t vs1,
-                                       float32x4_t vm2, float32x4_t vs2, float32x4_t v255,
+                                       float32x4_t vm2, float32x4_t vs2,
+                                       float32x4_t vr0, float32x4_t vr1, float32x4_t vr2, float32x4_t v255,
                                        int is_hwc, float *dr, float *dg, float *db, uint32_t pos)
 {
     uint16x8_t wr = vmovl_u8(ur), wg = vmovl_u8(ug), wb = vmovl_u8(ub);
-    float32x4_t r0 = timg_neon_norm4(vcvtq_f32_u32(vmovl_u16(vget_low_u16(wr))), mode, vm0, vs0, v255);
-    float32x4_t r1 = timg_neon_norm4(vcvtq_f32_u32(vmovl_high_u16(wr)), mode, vm0, vs0, v255);
-    float32x4_t g0 = timg_neon_norm4(vcvtq_f32_u32(vmovl_u16(vget_low_u16(wg))), mode, vm1, vs1, v255);
-    float32x4_t g1 = timg_neon_norm4(vcvtq_f32_u32(vmovl_high_u16(wg)), mode, vm1, vs1, v255);
-    float32x4_t b0 = timg_neon_norm4(vcvtq_f32_u32(vmovl_u16(vget_low_u16(wb))), mode, vm2, vs2, v255);
-    float32x4_t b1 = timg_neon_norm4(vcvtq_f32_u32(vmovl_high_u16(wb)), mode, vm2, vs2, v255);
+    float32x4_t r0 = timg_neon_norm4(vcvtq_f32_u32(vmovl_u16(vget_low_u16(wr))), mode, vm0, vs0, vr0, v255);
+    float32x4_t r1 = timg_neon_norm4(vcvtq_f32_u32(vmovl_high_u16(wr)), mode, vm0, vs0, vr0, v255);
+    float32x4_t g0 = timg_neon_norm4(vcvtq_f32_u32(vmovl_u16(vget_low_u16(wg))), mode, vm1, vs1, vr1, v255);
+    float32x4_t g1 = timg_neon_norm4(vcvtq_f32_u32(vmovl_high_u16(wg)), mode, vm1, vs1, vr1, v255);
+    float32x4_t b0 = timg_neon_norm4(vcvtq_f32_u32(vmovl_u16(vget_low_u16(wb))), mode, vm2, vs2, vr2, v255);
+    float32x4_t b1 = timg_neon_norm4(vcvtq_f32_u32(vmovl_high_u16(wb)), mode, vm2, vs2, vr2, v255);
     if (is_hwc) {
         float32x4x3_t o0 = {{r0, g0, b0}}, o1 = {{r1, g1, b1}};
         vst3q_f32(dr + (size_t)pos * 3u, o0); vst3q_f32(dr + (size_t)pos * 3u + 12u, o1);
@@ -2424,38 +2458,41 @@ static inline void timg_neon_emit8_f32(uint8x8_t ur, uint8x8_t ug, uint8x8_t ub,
 
 static inline void timg_neon_load8_emit_f32(const uint8_t *s, uint32_t pos, uint32_t src_bpp, uint32_t mode,
                                             float32x4_t vm0, float32x4_t vs0, float32x4_t vm1, float32x4_t vs1,
-                                            float32x4_t vm2, float32x4_t vs2, float32x4_t v255,
+                                            float32x4_t vm2, float32x4_t vs2,
+                                            float32x4_t vr0, float32x4_t vr1, float32x4_t vr2, float32x4_t v255,
                                             int is_hwc, float *dr, float *dg, float *db)
 {
     uint8x8_t r, g, b;
     if (src_bpp == 4u) { uint8x8x4_t v = vld4_u8(s + (size_t)pos * 4u); r = v.val[0]; g = v.val[1]; b = v.val[2]; }
     else { uint8x8x3_t v = vld3_u8(s + (size_t)pos * 3u); r = v.val[0]; g = v.val[1]; b = v.val[2]; }
-    timg_neon_emit8_f32(r, g, b, mode, vm0, vs0, vm1, vs1, vm2, vs2, v255, is_hwc, dr, dg, db, pos);
+    timg_neon_emit8_f32(r, g, b, mode, vm0, vs0, vm1, vs1, vm2, vs2, vr0, vr1, vr2, v255, is_hwc, dr, dg, db, pos);
 }
 
-static inline void timg_norm_row_f32_neon_body(const toks_img_ctx *ctx, const uint8_t *s,
-                                               uint32_t src_bpp, uint32_t n, int is_hwc,
+/* dg == NULL: interleaved (HWC) output in dr. (8 arguments, so all pass in registers on arm64.) */
+static inline void timg_norm_row_f32_neon_body(const toks_img_ctx *ctx, uint32_t mode, const uint8_t *s,
+                                               uint32_t src_bpp, uint32_t n,
                                                float *dr, float *dg, float *db)
 {
-    const uint32_t mode = ctx->simd_norm_mode;
+    const int is_hwc = (dg == NULL);
     const float32x4_t v255 = vdupq_n_f32(255.0f);
     const float32x4_t vm0 = vdupq_n_f32(ctx->simd_m[0]), vs0 = vdupq_n_f32(ctx->simd_s[0]);
     const float32x4_t vm1 = vdupq_n_f32(ctx->simd_m[1]), vs1 = vdupq_n_f32(ctx->simd_s[1]);
     const float32x4_t vm2 = vdupq_n_f32(ctx->simd_m[2]), vs2 = vdupq_n_f32(ctx->simd_s[2]);
+    const float32x4_t vr0 = vdupq_n_f32(ctx->simd_r[0]), vr1 = vdupq_n_f32(ctx->simd_r[1]), vr2 = vdupq_n_f32(ctx->simd_r[2]);
     uint32_t x = 0u;
     for (; x + 16u <= n; x += 16u) {
         uint8x16_t r, g, b;
         if (src_bpp == 4u) { uint8x16x4_t v = vld4q_u8(s + (size_t)x * 4u); r = v.val[0]; g = v.val[1]; b = v.val[2]; }
         else { uint8x16x3_t v = vld3q_u8(s + (size_t)x * 3u); r = v.val[0]; g = v.val[1]; b = v.val[2]; }
-        timg_neon_emit8_f32(vget_low_u8(r),  vget_low_u8(g),  vget_low_u8(b),  mode, vm0, vs0, vm1, vs1, vm2, vs2, v255, is_hwc, dr, dg, db, x);
-        timg_neon_emit8_f32(vget_high_u8(r), vget_high_u8(g), vget_high_u8(b), mode, vm0, vs0, vm1, vs1, vm2, vs2, v255, is_hwc, dr, dg, db, x + 8u);
+        timg_neon_emit8_f32(vget_low_u8(r),  vget_low_u8(g),  vget_low_u8(b),  mode, vm0, vs0, vm1, vs1, vm2, vs2, vr0, vr1, vr2, v255, is_hwc, dr, dg, db, x);
+        timg_neon_emit8_f32(vget_high_u8(r), vget_high_u8(g), vget_high_u8(b), mode, vm0, vs0, vm1, vs1, vm2, vs2, vr0, vr1, vr2, v255, is_hwc, dr, dg, db, x + 8u);
     }
     if (x + 8u <= n) {
-        timg_neon_load8_emit_f32(s, x, src_bpp, mode, vm0, vs0, vm1, vs1, vm2, vs2, v255, is_hwc, dr, dg, db);
+        timg_neon_load8_emit_f32(s, x, src_bpp, mode, vm0, vs0, vm1, vs1, vm2, vs2, vr0, vr1, vr2, v255, is_hwc, dr, dg, db);
         x += 8u;
     }
     if (x < n && n >= 8u) {
-        timg_neon_load8_emit_f32(s, n - 8u, src_bpp, mode, vm0, vs0, vm1, vs1, vm2, vs2, v255, is_hwc, dr, dg, db);
+        timg_neon_load8_emit_f32(s, n - 8u, src_bpp, mode, vm0, vs0, vm1, vs1, vm2, vs2, vr0, vr1, vr2, v255, is_hwc, dr, dg, db);
         return;
     }
     const float *lr = ctx->norm_f32[0], *lg = ctx->norm_f32[1], *lb = ctx->norm_f32[2];
@@ -2466,18 +2503,18 @@ static inline void timg_norm_row_f32_neon_body(const toks_img_ctx *ctx, const ui
     }
 }
 
-static void timg_norm_row_planar_f32_neon(const toks_img_ctx *ctx, const uint8_t *s, uint32_t src_bpp,
+static void timg_norm_row_planar_f32_neon(const toks_img_ctx *ctx, uint32_t mode, const uint8_t *s, uint32_t src_bpp,
                                           uint32_t n, float *dr, float *dg, float *db)
 {
-    if (src_bpp == 4u) { timg_norm_row_f32_neon_body(ctx, s, 4u, n, 0, dr, dg, db); }
-    else { timg_norm_row_f32_neon_body(ctx, s, 3u, n, 0, dr, dg, db); }
+    if (src_bpp == 4u) { timg_norm_row_f32_neon_body(ctx, mode, s, 4u, n, dr, dg, db); }
+    else { timg_norm_row_f32_neon_body(ctx, mode, s, 3u, n, dr, dg, db); }
 }
 
-static void timg_norm_row_hwc_f32_neon(const toks_img_ctx *ctx, const uint8_t *s, uint32_t src_bpp,
+static void timg_norm_row_hwc_f32_neon(const toks_img_ctx *ctx, uint32_t mode, const uint8_t *s, uint32_t src_bpp,
                                        uint32_t n, float *d)
 {
-    if (src_bpp == 4u) { timg_norm_row_f32_neon_body(ctx, s, 4u, n, 1, d, NULL, NULL); }
-    else { timg_norm_row_f32_neon_body(ctx, s, 3u, n, 1, d, NULL, NULL); }
+    if (src_bpp == 4u) { timg_norm_row_f32_neon_body(ctx, mode, s, 4u, n, d, NULL, NULL); }
+    else { timg_norm_row_f32_neon_body(ctx, mode, s, 3u, n, d, NULL, NULL); }
 }
 
 #endif /* TIMG_ARCH_ARM64 */
@@ -2617,11 +2654,11 @@ static TIMG_TARGET_AVX2 void timg_norm_row_hwc_f32_avx2(const toks_img_ctx *ctx,
     } while (0)
 
 static void timg_norm_row_planar_f32(const toks_img_ctx *ctx, const uint8_t *s, uint32_t src_bpp,
-                                     uint32_t n, float *dr, float *dg, float *db, int simd_norm)
+                                     uint32_t n, float *dr, float *dg, float *db, uint32_t simd_norm)
 {
     if (simd_norm) {
 #if defined(TIMG_ARCH_ARM64)
-        timg_norm_row_planar_f32_neon(ctx, s, src_bpp, n, dr, dg, db); return;
+        timg_norm_row_planar_f32_neon(ctx, simd_norm, s, src_bpp, n, dr, dg, db); return;
 #elif defined(TIMG_ARCH_X86_64)
         timg_norm_row_planar_f32_avx2(ctx, s, src_bpp, n, dr, dg, db); return;
 #endif
@@ -2631,7 +2668,7 @@ static void timg_norm_row_planar_f32(const toks_img_ctx *ctx, const uint8_t *s, 
 }
 
 static void timg_norm_row_planar_bf16(const toks_img_ctx *ctx, const uint8_t *s, uint32_t src_bpp,
-                                      uint32_t n, uint16_t *dr, uint16_t *dg, uint16_t *db, int simd_norm)
+                                      uint32_t n, uint16_t *dr, uint16_t *dg, uint16_t *db, uint32_t simd_norm)
 {
     (void)simd_norm;
     if (src_bpp == 4u) { TIMG_NORM_LUT_PLANAR(uint16_t, ctx->norm_bf16, s, 4u, n, dr, dg, db); }
@@ -2639,11 +2676,11 @@ static void timg_norm_row_planar_bf16(const toks_img_ctx *ctx, const uint8_t *s,
 }
 
 static void timg_norm_row_hwc_f32(const toks_img_ctx *ctx, const uint8_t *s, uint32_t src_bpp,
-                                  uint32_t n, float *d, int simd_norm)
+                                  uint32_t n, float *d, uint32_t simd_norm)
 {
     if (simd_norm) {
 #if defined(TIMG_ARCH_ARM64)
-        timg_norm_row_hwc_f32_neon(ctx, s, src_bpp, n, d); return;
+        timg_norm_row_hwc_f32_neon(ctx, simd_norm, s, src_bpp, n, d); return;
 #elif defined(TIMG_ARCH_X86_64)
         timg_norm_row_hwc_f32_avx2(ctx, s, src_bpp, n, d); return;
 #endif
@@ -2653,7 +2690,7 @@ static void timg_norm_row_hwc_f32(const toks_img_ctx *ctx, const uint8_t *s, uin
 }
 
 static void timg_norm_row_hwc_bf16(const toks_img_ctx *ctx, const uint8_t *s, uint32_t src_bpp,
-                                   uint32_t n, uint16_t *d, int simd_norm)
+                                   uint32_t n, uint16_t *d, uint32_t simd_norm)
 {
     (void)simd_norm;
     if (src_bpp == 4u) { TIMG_NORM_LUT_HWC(uint16_t, ctx->norm_bf16, s, 4u, n, d); }
@@ -2670,7 +2707,7 @@ static void NAME(const toks_img_ctx *ctx, const toks_img_geo *geo,              
                  const uint8_t *strip, uint64_t strip_stride, uint32_t src_bpp,                         \
                  uint32_t y_start, uint32_t strip_h, T *out, int use_nt)                                \
 {                                                                                                       \
-    const int simd_norm = timg_use_simd_norm(ctx);                                                      \
+    const uint32_t simd_norm = timg_use_simd_norm(ctx);                                                 \
     const size_t stride_sz = (size_t)strip_stride;                                                      \
     _Alignas(64) T pbuf[3072];                                                                          \
     if (geo->layout == TOKS_IMG_LAYOUT_PATCH_CHW) {                                                     \
