@@ -5,6 +5,7 @@ The byte-level breadth semantics, each written from hf tokenizers 0.23.2's sourc
 commit 88a4498) and proven against hf itself; what toks does with it; what is refused; and what remains.
 Every receipt below names its command and host; the scripts live in tests/data/breadth/.
 
+```
   item                                         toks today                  proof
   1.1 Split Removed + invert / Isolated + invert accepted (table patterns)  enumeration + 0 diffs
   1.2 dropout 0.0 / 0 / -0.0                    accepted                   source + fixtures
@@ -15,9 +16,10 @@ Every receipt below names its command and host; the scripts live in tests/data/b
   3   RobertaProcessing (and the Bert shape)    accepted                   fixtures + real files
   4   vocabularies missing byte chars           dropped in the driver      fixtures + real files vs hf
   5   SmolLM Digits + ByteLevel(use_regex)      accepted (kernels.md A8)   model == hf, 1M texts
+```
 
 
-1. equivalent spellings
+1\. equivalent spellings
 -----------------------
 
 1.1 Split: Removed + invert, Isolated + invert
@@ -27,8 +29,10 @@ gives the matches; every stretch between two matches (and before the first, afte
 Each split carries a flag: true for a match, false for a gap; Invert flips the flags and nothing else.
 The behavior then reads the flags: Isolated keeps every split (it maps every flag to "keep"), Removed drops
 the splits flagged true. So:
+
   - Isolated + invert == Isolated, for any pattern;
   - Removed + invert keeps the matches and drops the gaps: it equals Isolated exactly when there is no gap.
+
 Empty splits are dropped by PreTokenizedString::split either way.
 
 No gap, for every pattern in config.c's table: at any position some alternative matches the atom there
@@ -83,16 +87,16 @@ that string (it gets the vocab id) or a post-processor id. Decoding it: the Byte
 string through the alphabet only when every char is in it, else takes the string's own utf-8.
 
 Census: deepseek v3 / r1 / v3.1 / v3.2 / v4 ("<｜begin▁of▁sentence｜>" ...), granite-embedding and
-ModernBERT (raw space runs "   " -- also added tokens), EXAONE, A.X-K2 (space runs), tiny-Cohere (1,403 raw
+ModernBERT (raw space runs `"   "` -- also added tokens), EXAONE, A.X-K2 (space runs), tiny-Cohere (1,403 raw
 emoji / symbols), Laguna ("〈|UNK|〉" ...), zeta.
 
 toks: such a string is a decode-only id: config.c counts them (cfg->n_vocab_raw) and requires the 256
 alphabet chars among the other strings; compile.c gives every vocab id hf's decoder bytes (toks_token_bytes:
 the alphabet image, else the raw utf-8); bpe_build.c leaves decode-only ids out of byte2id, vhash and the
-words table. That last part is load-bearing: a raw string's bytes can equal an alphabet token's (raw "   " is
+words table. That last part is load-bearing: a raw string's bytes can equal an alphabet token's (raw `"   "` is
 20 20 20, the bytes of "ĠĠĠ"; raw " " is 20, the bytes of "Ġ"), and letting it into vhash would answer an
 ignore_merges piece with an id hf never gives. tests/data/breadth/nonalpha.json builds exactly that trap
-(ignore_merges on, raw "   " and raw " " in the vocab, "ĠĠĠ" not); mutants 11 and 12 of mutants.sh (raw ids
+(ignore_merges on, raw `"   "` and raw " " in the vocab, "ĠĠĠ" not); mutants 11 and 12 of mutants.sh (raw ids
 let into byte2id / vhash) are killed by it.
 
 
@@ -113,13 +117,14 @@ tests/data/targets/ledger.txt (all-distilroberta-v1, gte-reranker-modernbert, ji
 Llama-3.2-3B FP8, Giga-Embeddings, OTel-LLM-E4B) through the parity harness.
 
 
-2. added tokens: lstrip, rstrip, single_word, normalized
+2\. added tokens: lstrip, rstrip, single_word, normalized
 ------------------------------------------------------
 
 hf (tokenizer/added_vocabulary.rs). Two tries, built at load from the final added vocabulary: phase 0 holds
 normalized:false tokens and runs on the raw input; phase 1 holds normalized:true tokens (their contents
 normalized by the normalizer, when there is one) and runs on each gap phase 0 left, after normalizing it.
 find_matches(sentence) walks daachorse's LeftmostLongest matches and, per raw match [start, stop):
+
   1. encode_special_tokens and the token is special: skip it (its bytes stay text; no rescan inside it);
   2. single_word: skip it unless `start == 0 || !ends_with_word(sentence[..start])` and
      `stop == len || !starts_with_word(sentence[stop..])` -- the regex crate's \w on the char before and
@@ -129,6 +134,7 @@ find_matches(sentence) walks daachorse's LeftmostLongest matches and, per raw ma
   4. rstrip: stop += length of the \s* run that starts at stop;
   5. push the gap (start_offset, start) when start_offset < start, then (token, (start, stop));
      start_offset = stop.
+
   The iterator resumes at the RAW match end, so after an rstrip the next match can start inside the run the
   previous token swallowed: no gap is pushed and the two splits overlap (those bytes are covered twice).
   toks_pieces reports each split's end where it lies in the caller's bytes (SPEC §3.5; the normalized
@@ -136,12 +142,14 @@ find_matches(sentence) walks daachorse's LeftmostLongest matches and, per raw ma
   rstrip: ends 2, 2).
   The final gap (start_offset, len) is pushed when non-empty. `sentence` is the phase's text: the whole
   input in phase 0, the gap in phase 1, so a phase-1 strip or word check never sees past its gap.
+
 Two consequences no source comment states, both probed:
+
   - start == stop happens when an lstrip token lies entirely inside a run an earlier rstrip took (start is
     clamped to start_offset == stop): the split is empty and PreTokenizedString::split drops it, so the
     token vanishes and nothing else changes;
   - start > stop happens when such a token has no rstrip of its own: hf panics ("AddedVocabulary bad
-    split", added_vocabulary.rs:505), e.g. tokens "<a>" rstrip + "  " lstrip on "<a>    x".
+    split", added_vocabulary.rs:505), e.g. tokens `"<a>"` rstrip + `"  "` lstrip on `"<a>    x"`.
 
 The sets, probed through hf over every scalar value (probe_hf.py word, gb10e): \w (single_word, both
 sides of a match) = 144,667 code points in 796 ranges (the regex crate's Alphabetic, M, Nd, Pc and
@@ -161,10 +169,10 @@ every option in both phases, special and not, an all-\s lstrip+rstrip token, a p
 non-ascii neighbour); diff.py synth (gb10e, 8 shards, seed 1): 22,787 random tokenizers (2,213 more refused
 exactly as the panic rule says), 36,459,200 encode cases in modes ALL / NONSPECIAL / NONE / ALL without the
 post-processor and 18,229,600 decodes, 0 differing; phi-4 (lstrip + rstrip on 100 tokens), clap and
-Florence-2 (<mask> lstrip) on real text: §6. mutants.sh: 18 one-line mutants of this code, all killed.
+Florence-2 (`<mask>` lstrip) on real text: §6. mutants.sh: 18 one-line mutants of this code, all killed.
 
 
-3. RobertaProcessing
+3\. RobertaProcessing
 --------------------
 
 hf (processors/roberta.rs): for one sequence with add_special_tokens, ids = [cls.1] + ids + [sep.1], the
@@ -183,24 +191,26 @@ trim_offsets.
 toks: config.c classifies each processor by its shape in hf's order (pp_kind) and flattens the one that
 adds ids into pp_single: cls, $A, sep for the Roberta / Bert shapes, the template's pieces otherwise; ids
 beyond the vocabulary, two id-adding processors and a Sequence inside a Sequence are refused by name.
-Proof: fixtures roberta (BatchLongest + <mask> lstrip, like clap), roberta_seq (Sequence[ByteLevel(aps),
+Proof: fixtures roberta (BatchLongest + `<mask>` lstrip, like clap), roberta_seq (Sequence[ByteLevel(aps),
 Roberta(aps)], cls not its string's id), pp_shapes (a "RobertaProcessing" without its bools = Bert),
 pp_notype (no "type"); real files clap-htsat-unfused and Florence-2: §6.
 
 
-4. byte-level vocabularies missing some byte chars
+4\. byte-level vocabularies missing some byte chars
 ---------------------------------------------------
 
 The census files (facts.py over census/coverage.json's byte-level tokenizers): 21 byte-level vocabularies
 lack some of the 256 byte chars. For most the missing bytes are exactly C0 C1 F5..FF, which never occur in
 valid utf-8, so hf never meets them (pythia, granite-embedding / ModernBERT, OLMoE, mamba, deepseek-coder,
 Spark-X); some lack bytes valid text carries:
+```
   SmolLM / SmolLM2 / SmolVLM2   04 06 13 14 16 1D, and F1 F2 (leads of U+40000..BFFFF)
   PowerMoE, tiny_starcoder      F1
   bloom                         0B
   falcon                        03 04 05 0B 11 13 14 15 16 17 19 1C 1D 1E, F2
   tencent Hy3, HunyuanOCR       0D (carriage return)
   LLaMmlein                     00 01 04 05 06 0B 0C 0D 0E 0F 10 12 1C 1D 1E 1F (unk + byte_fallback + fuse_unk)
+```
 
 hf (models/bpe/model.rs merge_word), per char of the piece: a vocab char is a symbol (flushing a pending
 unk first); else with byte_fallback the char's utf-8 bytes as "<0xXX>" tokens when all exist (added at once,
@@ -242,12 +252,14 @@ light check. The census files with reachable missing bytes (SmolLM, falcon, bloo
 load too, with their pre-tokenizers (census/coverage.json; falcon on the generic engine).
 
 
-5. SmolLM's digits-gpt2 chain (P13)
+5\. SmolLM's digits-gpt2 chain (P13)
 ------------------------------------
 
 The chain (census appendix A, P13; SmolLM / SmolLM2 / SmolVLM2, PowerMoE, tiny_starcoder, Mellum2,
 EXAONE, tiny-Cohere):
+```
   Sequence[Digits(individual_digits=true), ByteLevel(add_prefix_space=false, use_regex=true)]
+```
 hf: Digits splits with rust's char::is_numeric, Isolated (pre_tokenizers/digits.rs): every numeric char is a
 piece of its own; ByteLevel then runs the gpt-2 regex on each remaining piece separately, so its
 `\s+(?!\S)` lookahead stops at the piece end. is_numeric (probed through hf's Digits over every scalar) is
@@ -261,20 +273,23 @@ negative control -- the same model splitting at oniguruma's \p{N} -- differs on 
 
 Onto the cl100k template: it did not fit the earlier parameters. The gpt-2 set (CONTR_CS, LPREFIX ' ', no
 PUNCT_NL, no WS_NL) stays, and it needs:
+
   - DIGITS_1 (each N atom one piece, no ' ' prefix: Digits put the space in another piece);
   - a new boundary bit (say TOKS_TP_N_BREAK): an N atom ends the whitespace run for A6 as the segment end
     does, so "a  1" gives "a", "  ", "1" (DIGITS_1 alone would give "a", " ", " ", "1");
   - class tables with the 13 extra code points as N for this template (a classes.c option, like the marks
     fold): with them as P, "!\U00011DE3?" would be one punctuation piece instead of three.
+
 These are layout.h / kernels.md §3 / k3_c.c changes (and the asm tiers'), shipped as kernels.md §3 A8
 (TOKS_TP_DIGIT_CUT, TOKS_CLASSES_DIGITS). SmolLM additionally needs §4 (its missing bytes are reachable); Mellum2
 needs only this.
 
 
-6. receipts (hf tokenizers 0.23.2 everywhere)
+6\. receipts (hf tokenizers 0.23.2 everywhere)
 ---------------------------------------------
 
 On 2026-10-04:
+```
   make -j8 test: green on a developer laptop, gb10b (linux arm64, taskset -c 0-4,10-14) and tr9970x
     (linux x86-64, taskset -c 0-7), the last two with every pinned real file fetched into build/tokcache
     (TOKS_TOKENIZER_CACHE); test_breadth 16,646 checks.
@@ -292,9 +307,10 @@ On 2026-10-04:
   Earlier runs, same scripts: probe_hf.py invert / word / numeric (gb10e): §1.1, §2, §5; semantics.py drop / digits
     (gb10b): §4, §5; diff.sh synth seed 1 (gb10e): 36,459,200 encode cases, 0 differing; mutants.sh: 18 one-line
     mutants, all killed (§2).
+```
 
 
-7. what remains
+7\. what remains
 ---------------
 
   - Today's misses, by what blocks each: docs/coverage.md §8; each distinct tokenizer's status: §6 there ("needs

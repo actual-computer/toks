@@ -7,11 +7,13 @@ can, else 0. A consumer that places control tokens by position needs this. It en
 recognition and puts the template's tokens in by id, as DeepSeek's API encoder does. Without the
 certificate, plain text could still spell a control id through the model itself.
 
+```
   §1  the claim                §3  the piece test (gen.c toks_gen_piece)
   §2  the proof, per added id  §4  the census
+```
 
 
-1. the claim
+1\. the claim
 -------------
 
 R is the ids of every added token in the file, special or not: harmony-format tokens and most families' `<think>` /
@@ -24,7 +26,7 @@ analyzed: their models emit an unk or byte-fallback piece, and their vocabularie
 A 0 means "not proven", never "proven reachable".
 
 
-2. the proof, per added id
+2\. the proof, per added id
 ---------------------------
 
 Byte-level bpe emits only (a) the model's vocabulary ids, each an initial symbol (one byte's alphabet char) or a
@@ -44,7 +46,7 @@ unreachable when every one of these is excluded:
 Normalization only narrows the texts that reach the pre-tokenizer, so a proof over all texts covers it.
 
 
-3. the piece test
+3\. the piece test
 ------------------
 
 config.c records the chain's last splitting step (config.h `reach_*`). Every final piece is an element of that step,
@@ -68,21 +70,22 @@ letter, so no match spans the whole token. The second alternative matches `<` an
 them either.
 
 
-4. the census
+4\. the census
 --------------
 
 The tokenizer cache, 2026-10-27 (tests/c/test_reach.c pins the critical targets, gx-spark-x25 and, since 2026-11-05,
 the Kimi K3 / K3.1 directories):
 
-  certified (1)   every byte-level bpe file but one: gpt-2, llama 3 / 3.1 / 3.2 / 4, GLM-5.3, Qwen 3 / 3.8,
-                  DeepSeek v3 / r1 / v3.1 / v3.2 / v4 / v4.1, o200k / gpt-oss, Mistral-Nemo, Nemotron 3 (4b, nano,
-                  omni), MiniMax text-01 / m1 / m2 / m3, ModernBERT, bloom, falcon, the generic-engine rows, and the
-                  tiktoken readers' Kimi K3 / K3.1 and Qwen-1 (no special is a rank: every added id >= n_vocab).
-                  0.3.3 reported 0 for the tiktoken files: their reader left the config's algorithm unset, and
-                  §1's byte-level test refused them before any id was looked at (fixed 2026-11-05).
-  not certified   gx-spark-x25: its added `<unk>` is the unk of the bytes its vocabulary lacks, so `toks_encode("\xFF")`
-                  gives it (test_reach.c). Not analyzed: spm (llama 1 / 2, Mistral v0.1 to v0.3, gemma 1 to 4, phi-3,
-                  Yi, codellama), unigram, wordpiece.
+  **certified (1)**   every byte-level bpe file but one: gpt-2, llama 3 / 3.1 / 3.2 / 4, GLM-5.3, Qwen 3 / 3.8,
+                      DeepSeek v3 / r1 / v3.1 / v3.2 / v4 / v4.1, o200k / gpt-oss, Mistral-Nemo, Nemotron 3 (4b, nano,
+                      omni), MiniMax text-01 / m1 / m2 / m3, ModernBERT, bloom, falcon, the generic-engine rows, and the
+                      tiktoken readers' Kimi K3 / K3.1 and Qwen-1 (no special is a rank: every added id >= n_vocab).
+                      0.3.3 reported 0 for the tiktoken files: their reader left the config's algorithm unset, and
+                      §1's byte-level test refused them before any id was looked at (fixed 2026-11-05).
+
+  **not certified**   gx-spark-x25: its added `<unk>` is the unk of the bytes its vocabulary lacks, so `toks_encode("\xFF")`
+                      gives it (test_reach.c). Not analyzed: spm (llama 1 / 2, Mistral v0.1 to v0.3, gemma 1 to 4, phi-3,
+                      Yi, codellama), unigram, wordpiece.
 
 The red proofs (tests/c/test_reach.c) are synthetic files where an added id is reachable: a merge's product, a
 one-byte token, a whole gpt-2 match under ignore_merges, any text under a ByteLevel without a regex, a gap of a

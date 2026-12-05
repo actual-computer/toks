@@ -18,7 +18,7 @@ Every action is pinned by commit, with its version in a comment.
 | test.yml | linux-arm64 | `blacksmith-4vcpu-ubuntu-2404-arm` (Ampere, neon) | LLVM 21.1.8 | the same |
 | macos.yml | macos-arm64 | `blacksmith-6vcpu-macos-26` (Apple M4 Pro, virtual) | Apple clang 21.0.0 (clang-2100.1.1.101, the image's default Xcode; the m2ultra machines' Xcode carries the same) | PRs that touch `src/platform/**`, `src/asm/arm64/**`, `Makefile`, `tests/common/**`, `tools/ci/**` (not `tools/ci/win_*`) or macos.yml; master pushes that touch those, `src/core/**` or `include/**`; daily at 06:41 UTC on master |
 | windows.yml | windows-x86_64 | `blacksmith-2vcpu-windows-2025` (AMD EPYC 4565P, Zen 5; Windows Server 2025, VS 2022 and the 10.0.26100 SDK) | clang 21.1.8 from LLVM's win64 installer | every master push that is not docs only; PRs that touch `src/platform/**`, `src/asm/x86_64/**`, `tools/win/**`, `tools/ci/**`, `Makefile`, `tests/common/**` or windows.yml (other PRs: skipped, reported as success); daily at 05:37 UTC on master; by hand (workflow_dispatch) |
-| nightly.yml | parity-<isa>-<tier> (x86_64 and arm64, auto and scalar), norm, bpe, wheels-linux-x86_64, wheels-linux-arm64 | `blacksmith-4vcpu-ubuntu-2404` / `-2404-arm` | LLVM 21.1.8 | Monday-Saturday 07:23 UTC on master (the nightly set); Sundays 07:23 UTC (the weekly superset); by hand (workflow_dispatch, input `weekly`) |
+| nightly.yml | `parity-<isa>-<tier>` (x86_64 and arm64, auto and scalar), norm, bpe, wheels-linux-x86_64, wheels-linux-arm64 | `blacksmith-4vcpu-ubuntu-2404` / `-2404-arm` | LLVM 21.1.8 | Monday-Saturday 07:23 UTC on master (the nightly set); Sundays 07:23 UTC (the weekly superset); by hand (workflow_dispatch, input `weekly`) |
 | nightly.yml | wheels-macos-arm64 | `blacksmith-6vcpu-macos-26` | Apple clang 21.0.0 | Sundays; by hand with `weekly` |
 
 Docs only (`**.md`, `docs/**`, `LICENSE*`) runs no test: no test reads them, and tools/size.sh counts source lines
@@ -91,7 +91,7 @@ nightly.yml runs what is too heavy for a push. It never runs on a pull request, 
 tokenizer steps and keys, so it restores what test.yml saved. Only parity runs both tiers, a job for each; norm, bpe
 (the c twins) and the wheels run once:
 
-- parity-<isa>-<tier>: tools/release/rc_host.sh's parity step for one tier (`RC_STEPS=parity TIERS=auto` or
+- `parity-<isa>-<tier>`: tools/release/rc_host.sh's parity step for one tier (`RC_STEPS=parity TIERS=auto` or
   `scalar`, one shard per vcpu): the release's own seeded sample (tests/parity/gen_cases.py --quick, every 7th
   encode / pieces case, every decode / stream case, gen_stream.py's adversarial streams) against hf tokenizers
   0.23.2 for gpt2, llama3, glm53, qwen38, o200k, gemma4, nemotron3-4b, llama4, minimaxm2 and dsv4, and kimik3
@@ -108,7 +108,7 @@ tokenizer steps and keys, so it restores what test.yml saved. Only parity runs b
   later runs restore it in seconds.
 - bpe: tests/bpe/run.sh for gpt2, llama3, qwen38 and o200k: K6 / K5's c twins against hf 0.23.2's BPE model on the
   vocabulary plus 1M generated pieces (5M on Sundays).
-- wheels-<os>: python/build.sh for CPython 3.10-3.14 and python/tests on each. On linux x86_64 and macOS, 3.13 also
+- `wheels-<os>`: python/build.sh for CPython 3.10-3.14 and python/tests on each. On linux x86_64 and macOS, 3.13 also
   runs the hf parity tests through the Python API (test_parity.py: six tokenizers and every ledger target, with the
   quick case sets generated first). linux arm64 skips them: neon's hf parity is parity-arm64-auto's, and the Ampere
   takes 10 minutes over them. Every wheel is installed into a fresh venv and imported, and once more with the stock
@@ -119,8 +119,8 @@ tokenizer steps and keys, so it restores what test.yml saved. Only parity runs b
   steps.txt and host.txt list, every kimi shard; wheels: `CRITICAL` in tools/ci/fetch_tokenizers.py). The lines also
   go to the job summary.
 - Reading a nightly failure: the counts step's FAIL line names the suite, and the job's artifact holds the runner's
-  records for 14 days (parity-<isa>-<tier>: build/rc, every shard's log and report.json; norm: every job's log; bpe:
-  one log per tokenizer; wheels-<os>: the wheels and the python report). A parity diff reproduces on a benchmark
+  records for 14 days (`parity-<isa>-<tier>`: build/rc, every shard's log and report.json; norm: every job's log; bpe:
+  one log per tokenizer; `wheels-<os>`: the wheels and the python report). A parity diff reproduces on a benchmark
   machine with tests/parity/shards.sh on the same seeded case file.
 
 ## The required checks

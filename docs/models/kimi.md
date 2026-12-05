@@ -8,9 +8,10 @@ SPEC §3.1: for tiktoken inputs the reference is tiktoken, here as the wrapper d
 read in the pinned sources and then executed (§9); tests/model/kimi_model.py is this file as code.
 
 
-1. pins
+1\. pins
 -------
 
+```
   model        moonshotai/Kimi-K3 @ f831ab66814297da540d832a5235f8e904f29d06 (public, not gated)
                  tiktoken.model         sha256 b6c497a7469b33ced9c38afb1ad6e47f03f5e5dc05f15930799210ec050c5103
                  tokenizer_config.json  sha256 5d0803c94db9cd78763499e0956c95fd5a225c14a727e5a6cf5db3f96f010a6e
@@ -28,7 +29,8 @@ read in the pinned sources and then executed (§9); tests/model/kimi_model.py is
                identical): fancy-regex 0.19.0, regex-automata 0.4.18, regex-syntax 0.8.11 (unicode 16.0.0),
                aho-corasick 1.1.5, memchr 2.8.3, bstr 1.13.1, pyo3 0.29.2. tools/oracle/Cargo.lock pins the same.
   transformers 5.18.0 (latest, 2026-09-30). vllm 0.30.0 requires >= 5.10.4; sglang 0.5.21 pins 5.12.1. The tokenize
-               path (§2.2) is transformers' `PythonBackend` (tokenization_python.py).
+               path (§2.2) is transformers' PythonBackend (tokenization_python.py).
+```
 
 Run everything with tools/oracle/py.sh (uv run --python 3.12 --with tiktoken==0.14.0 --with transformers==5.18.0).
 tests/parity/oracle_tiktoken.py pins the four file hashes of each model (MODELS: a directory is one model or the other
@@ -36,7 +38,7 @@ by its files' sha256) and the two versions, and fetches the files (--fetch --mod
 ~/.cache/toks/kimik31).
 
 
-2. the call paths
+2\. the call paths
 -----------------
 
 2.1 the stack. `TikTokenTokenizer.__init__` reads `tiktoken.model` with tiktoken's `load_tiktoken_bpe` (§3.1),
@@ -53,24 +55,26 @@ piece.) The chunking is §2.3.
 
 2.2 three ways in, as people call them.
 
-  direct    `tok.encode(text)` -- no kwargs: the wrapper's own `encode` runs `_encode_text_piece(text, True)` over
-            the whole text. This is what sglang 0.5.21 does for a non-fast tokenizer
-            (TokenizerManager._tokenize_texts: `self.tokenizer.encode(t)`). `tok.encode(text,
-            split_special_tokens=True)` and `tok(text, split_special_tokens=True)` give the same ids (transformers
-            then skips the trie and calls `_tokenize(text)`, which is `encode(text)`, and tiktoken still
-            recognizes every special).
-  serving   `tok.encode(text, add_special_tokens=...)`, `tok(text, ...)`: any kwargs send the wrapper's `encode`
-            to `PreTrainedTokenizer.encode`, and `__call__` never meets the wrapper's `encode` at all. transformers
-            then: (1) splits the text on its added tokens with its `Trie` (§3.3); (2) runs `_tokenize(segment)`
-            on each gap -- the wrapper's `[decoder[i] for i in encode(segment)]`, i.e. direct on the segment;
-            (3) maps each string back with `_added_tokens_encoder`, then the wrapper's `encoder` (string -> id).
-            The round trip (3) is the identity: the 163,840 decoder strings (`bytes_to_unicode` of each id's
-            bytes, special names included) are distinct (checked at load by the model and the C reader's
-            consequences: no special name is also a ranked token). vllm 0.30.0's completions endpoint calls
-            `tokenizer(prompt, truncation=..., max_length=..., add_special_tokens=True)`
-            (vllm/renderers/base.py `_tokenize_prompt`, renderers/params.py `get_encode_kwargs`).
-  none      `tok.encode(text, allow_special_tokens=False)` (a named parameter, not a kwarg): direct with
-            `disallowed_special=()`, every special name encoded as text.
+  **direct**   `tok.encode(text)` -- no kwargs: the wrapper's own `encode` runs `_encode_text_piece(text, True)` over
+               the whole text. This is what sglang 0.5.21 does for a non-fast tokenizer
+               (TokenizerManager._tokenize_texts: `self.tokenizer.encode(t)`). `tok.encode(text,
+               split_special_tokens=True)` and `tok(text, split_special_tokens=True)` give the same ids (transformers
+               then skips the trie and calls `_tokenize(text)`, which is `encode(text)`, and tiktoken still
+               recognizes every special).
+
+  **serving**  `tok.encode(text, add_special_tokens=...)`, `tok(text, ...)`: any kwargs send the wrapper's `encode`
+               to `PreTrainedTokenizer.encode`, and `__call__` never meets the wrapper's `encode` at all. transformers
+               then: (1) splits the text on its added tokens with its `Trie` (§3.3); (2) runs `_tokenize(segment)`
+               on each gap -- the wrapper's `[decoder[i] for i in encode(segment)]`, i.e. direct on the segment;
+               (3) maps each string back with `_added_tokens_encoder`, then the wrapper's `encoder` (string -> id).
+               The round trip (3) is the identity: the 163,840 decoder strings (`bytes_to_unicode` of each id's
+               bytes, special names included) are distinct (checked at load by the model and the C reader's
+               consequences: no special name is also a ranked token). vllm 0.30.0's completions endpoint calls
+               `tokenizer(prompt, truncation=..., max_length=..., add_special_tokens=True)`
+               (vllm/renderers/base.py `_tokenize_prompt`, renderers/params.py `get_encode_kwargs`).
+
+  **none**     `tok.encode(text, allow_special_tokens=False)` (a named parameter, not a kwarg): direct with
+               `disallowed_special=()`, every special name encoded as text.
 
   Nothing adds a BOS or EOS: `special_tokens_pattern` is unset, so `add_special_tokens=True` and `False` give the
   same ids (executed: oracle_tiktoken.py --self-check). Chat: vllm 0.30.0's KimiK3Renderer calls
@@ -118,7 +122,7 @@ that keeps specials returns, e.g. sglang's kimi_k3 chat path, which forces skip_
 TOKS_SKIP_SPECIAL the second. Both are gated against the reference (§8, §9), the stream one id per push.
 
 
-3. the files
+3\. the files
 ------------
 
 3.1 tiktoken.model. tiktoken's `load_tiktoken_bpe`: `contents.splitlines()` (LF, CR LF, CR), empty lines skipped,
@@ -129,7 +133,7 @@ the last rank wins). `tiktoken.Encoding` then panics (pyo3 PanicException, a Bas
 `load_tiktoken_bpe` caches every file, local paths too, under sha1(path) in $TMPDIR/data-gym-cache and serves that
 copy on the next load of the same path: the oracle sets TIKTOKEN_CACHE_DIR="".
 
-toks reads it strictly (src/core/tiktoken.c): "<canonical base64> <canonical decimal>" per line, exactly one space,
+toks reads it strictly (src/core/tiktoken.c): "`<canonical base64> <canonical decimal>`" per line, exactly one space,
 LF or CR LF ends, empty lines skipped; a token of 1 .. 65,535 bytes; a rank < 2^21 - 1; every token and every rank
 once; all 256 one-byte tokens. Anything else is refused with its reason. Ranks may have gaps (holes: ids without
 a token); the kimi wrapper, numbering its specials from len(ranks), needs them dense (§3.2).
@@ -199,13 +203,14 @@ of both lists). The special flag of an added_tokens_decoder entry never decides:
 ids; skip_special_tokens keeps it), so toks' special set is the attributes' names. Probed with transformers 5.18.0
 on both repos' files at main (tokenizer_config.json sha256 5c5a4469.. and d6cb65d9.., the census's).
 
-4. classes
+4\. classes
 ----------
 
 Probed through tiktoken's own engine (tests/model/kimi_model.py `run_probes`: an Encoding whose 256 tokens are
 the bytes returns the matched bytes of a pattern; every scalar value, surrogates excluded) for each set the pattern
 writes, as it writes it:
 
+```
   set                                                  count   as a class byte (layout.h; HAN: below)
   [\p{Han}]                                           99,030   HAN
   [\p{Lu}\p{Lt}\p{Lm}\p{Lo}\p{M}&&[^\p{Han}]]         42,584   UPPER and not HAN
@@ -215,6 +220,7 @@ writes, as it writes it:
   \p{N} 1,911;  \p{L} 141,028 (= Lu|Ll|Lt|Lm|Lo);  \p{M} 2,501;  \s 25 (§2.3)
   (?i:s) = {s, S, U+017F}; t m d r e v l fold to their two ascii forms only; the contraction group consumes
   exactly s S t T m M d D U+017F, and r R v V before e E, l L before l L.
+```
 
 Against toks' class tables (src/core/classes.c, the onig data of hf tokenizers 0.23.2, unicode 16.0): base class,
 UPPER, LOWER, MARK and FOLD_S agree on every scalar (tools/oracle/classes_diff.py: 0 differences), and onig's
@@ -234,9 +240,10 @@ bump re-runs tools/oracle/classes_diff.py, and any delta becomes a per-engine li
 overrides in the generated data, applied by classes.c for tiktoken models.
 
 
-5. the pattern
+5\. the pattern
 --------------
 
+```
     [\p{Han}]+
    |[^\r\n\p{L}\p{N}]?[\p{Lu}\p{Lt}\p{Lm}\p{Lo}\p{M}&&[^\p{Han}]]*[\p{Ll}\p{Lm}\p{Lo}\p{M}&&[^\p{Han}]]+(?i:'s|'t|'re|'ve|'m|'ll|'d)?
    |[^\r\n\p{L}\p{N}]?[\p{Lu}\p{Lt}\p{Lm}\p{Lo}\p{M}&&[^\p{Han}]]+[\p{Ll}\p{Lm}\p{Lo}\p{M}&&[^\p{Han}]]*(?i:'s|'t|'re|'ve|'m|'ll|'d)?
@@ -245,6 +252,7 @@ overrides in the generated data, applied by classes.c for tiktoken models.
    |\s*[\r\n]+
    |\s+(?!\S)
    |\s+
+```
 
 o200k's pattern (docs/templates/o200k.md) with three changes: a Han run first, Han out of
 the two case classes, and the punctuation tail [\r\n]* without '/'. tiktoken runs it with fancy-regex
@@ -252,6 +260,7 @@ the two case classes, and the punctuation tail [\r\n]* without '/'. tiktoken run
 over atoms (kernels.md §2) and the classes of §4, with UP = UPPER and not HAN, LO = LOWER and not HAN, u(s), K(e),
 L1(s), L2(s) exactly as o200k.md §3 defines them over UP / LO, at piece start i with atom c:
 
+```
   K1 Han.          c is HAN -> [i, end of the maximal run of HAN atoms).
   K2 letters.      base(c) in {P, WS}: the first of L1(i+1), L1(i), L2(i+1) that applies (L1(i) applies exactly
                    when c is a mark); base(c) = L: L1(i), else L2(i).            (o200k O1)
@@ -259,11 +268,13 @@ L1(s), L2(s) exactly as o200k.md §3 defines them over UP / LO, at piece start i
   K4 punctuation.  j = i if base(c) = P, j = i + 1 if c is U+0020 and base(c1) = P; -> [i, end of the maximal P
                    run from j), extended over the maximal run of CR / LF atoms.  (O3 with the tail {CR, LF})
   K5-K7 whitespace exactly kernels.md A5-A7 (o200k O4-O6).
+```
 
 A HAN atom is never a piece's prefix or case atom (K1 takes it first and UP / LO exclude it), but inside K3's run
 a Han N atom (〇) is N, and inside K4's run a Han P atom (a radical) is P. Pieces from tools/oracle/notes.py (the
 piece oracle; | separates pieces):
 
+```
   " 中文"          ->  " " | "中文"           a space before Han is its own piece (K2 needs a case atom)
   "\u3000中"       ->  "\u3000" | "中"
   " ⺀x"           ->  " ⺀" | "x"            a radical is P after the K4 space ...
@@ -281,6 +292,7 @@ piece oracle; | separates pieces):
   "\u0301A!", "!\u0301", "!!\u0301", "'llama", "1's", "don't", "it'ſ", "camelCase", "HTMLParser"
                   ->  as o200k.md: "\u0301" | "A" | "!",  whole,  whole,  whole,  "1" | "'s",  whole,  whole,
                       "camel" | "Case",  whole
+```
 
 Lookahead stops at the end of the text tiktoken was given (§2.3, §7).
 
@@ -295,7 +307,7 @@ it returns the ids of §5-§7, which is what tiktoken returns whenever it does n
 on every input we know of, it does not.
 
 
-6. bpe
+6\. bpe
 ------
 
 tiktoken (src/lib.rs `byte_pair_encode` after `encoder.get(piece)`): a piece that is a token is that token
@@ -314,7 +326,7 @@ its own bpe (tools/oracle/selfmerge.py), so the whole-piece lookup never changes
 tiktoken's rule, and it saves the merging).
 
 
-7. specials inside a chunk
+7\. specials inside a chunk
 --------------------------
 
 tiktoken's `encode(text, allowed_special)`: from `start`, find the leftmost special name (the alternation of all
@@ -324,35 +336,40 @@ tiktoken's `encode(text, allowed_special)`: from `start`, find the leftmost spec
 `disallowed_special=()` with the default allowed set allows none and checks none (none mode).
 
 
-8. what toks needs, and where it stands
+8\. what toks needs, and where it stands
 ---------------------------------------
 
-  reader     src/core/tiktoken.c (§3): toks_config with the 256 specials, ids_as_rank, ignore_merges, and
-             toks_tiktoken_info: chunk 400,000 chars, runs 25,000, the trie bitmap (16), the named specials (13);
-             toks_tiktoken_parse returns the kimi pattern (config.c TOKS_PATTERN_KIMI), the cuts (cfg->cut_chunk,
-             cut_run) and the specials as two matchers: phase 0 = the 16 trie tokens, phase 1 = all 256 names
-  load       toks_load(dir) / toks_load(dir/tiktoken.model) load (src/core/load.c -> the reader -> build_cfg)
-  template   the o200k template's kimi variant (docs/templates/o200k.md §6): tmpl_params 0x182 = CONTR_CI |
-             DIGITS_1_3 | TOKS_TP_HAN | TOKS_TP_NO_SLASH, class tables with TOKS_C_HAN (classes.c TOKS_CLASSES_HAN
-             from src/gen/han_ranges.c, generated from tiktoken's own \p{Han} by tools/gen/han.py)
-  driver     src/core/api.c: the cuts of §2.3 as offsets into the caller's buffer (ALL: phase 0 over the text,
-             then each gap cut; NONSPECIAL and NONE: the whole text cut), phase 1 (every name allowed) inside each
-             cut piece in ALL and NONSPECIAL, nothing in NONE; str.isspace's 29 code points for the run classes,
-             atoms for code points (an ill-formed byte: one non-space); a segment of <= 25,000 bytes holds <=
-             25,000 code points, so no cut, and skips the walk (run_cuts); a longer one walks 8 ascii atoms per
-             step where no run limit or chunk edge can fall inside, and decodes a multi-byte atom only when its lead
-             (C2, E1, E2, E3) can begin a space; decode's TOKS_SKIP_SPECIAL = the 13 named
-             specials (compile's special bitmap)
-  isolation  toks_info.control_isolation 1 (SPEC §3.6, reach.c): no special is a rank, so no TOKS_ADDED_NONE encode
-             of any bytes gives one of the 256 ids (test_reach searches both directories), which is what a chat
-             renderer that encodes every text segment alone (K3's `_encode_chat_segments`) relies on
-  gate       tests/c/test_kimi.c in make test on K3's and K3.1's directories (29 texts at the cuts and at the
-             walk's 25,000 / 25,001-byte edge, 3 modes + decode, whole and streamed one id per push, against the
-             reference); test_targets' kimi-k3 and kimi-k3.1 rows (tests/data/targets/ledger.txt);
-             tests/parity/run_kimi.py at scale (§9)
+  **reader**     src/core/tiktoken.c (§3): toks_config with the 256 specials, ids_as_rank, ignore_merges, and
+                 toks_tiktoken_info: chunk 400,000 chars, runs 25,000, the trie bitmap (16), the named specials (13);
+                 toks_tiktoken_parse returns the kimi pattern (config.c TOKS_PATTERN_KIMI), the cuts (cfg->cut_chunk,
+                 cut_run) and the specials as two matchers: phase 0 = the 16 trie tokens, phase 1 = all 256 names
+
+  **load**       toks_load(dir) / toks_load(dir/tiktoken.model) load (src/core/load.c -> the reader -> build_cfg)
+
+  **template**   the o200k template's kimi variant (docs/templates/o200k.md §6): tmpl_params 0x182 = CONTR_CI |
+                 DIGITS_1_3 | TOKS_TP_HAN | TOKS_TP_NO_SLASH, class tables with TOKS_C_HAN (classes.c TOKS_CLASSES_HAN
+                 from src/gen/han_ranges.c, generated from tiktoken's own \p{Han} by tools/gen/han.py)
+
+  **driver**     src/core/api.c: the cuts of §2.3 as offsets into the caller's buffer (ALL: phase 0 over the text,
+                 then each gap cut; NONSPECIAL and NONE: the whole text cut), phase 1 (every name allowed) inside each
+                 cut piece in ALL and NONSPECIAL, nothing in NONE; str.isspace's 29 code points for the run classes,
+                 atoms for code points (an ill-formed byte: one non-space); a segment of <= 25,000 bytes holds <=
+                 25,000 code points, so no cut, and skips the walk (run_cuts); a longer one walks 8 ascii atoms per
+                 step where no run limit or chunk edge can fall inside, and decodes a multi-byte atom only when its lead
+                 (C2, E1, E2, E3) can begin a space; decode's TOKS_SKIP_SPECIAL = the 13 named
+                 specials (compile's special bitmap)
+
+  **isolation**  toks_info.control_isolation 1 (SPEC §3.6, reach.c): no special is a rank, so no TOKS_ADDED_NONE encode
+                 of any bytes gives one of the 256 ids (test_reach searches both directories), which is what a chat
+                 renderer that encodes every text segment alone (K3's `_encode_chat_segments`) relies on
+
+  **gate**       tests/c/test_kimi.c in make test on K3's and K3.1's directories (29 texts at the cuts and at the
+                 walk's 25,000 / 25,001-byte edge, 3 modes + decode, whole and streamed one id per push, against the
+                 reference); test_targets' kimi-k3 and kimi-k3.1 rows (tests/data/targets/ledger.txt);
+                 tests/parity/run_kimi.py at scale (§9)
 
 
-9. proof
+9\. proof
 --------
 
 tests/model/kimi_model.py transcribes §2-§7 (classes from §4's probes, rules K1-K7, bpe, specials, cuts, trie,
@@ -367,6 +384,7 @@ fragments); exh = every string of 0 .. 4 atoms over 25 behaviours; vocab = 1 .. 
 every line, paragraph and random 1 .. 16,384-char chunk of FLORES-200 dev + devtest (204 languages), whole
 wikipedia articles as wikitext (zh, ja, ko, yue, classical chinese, wuu and 7 more) and gutenberg CJK classics.
 
+```
   run   host        seed       exh       short      vocab    long   real      cases      mismatches  ref. errors
   run1  m2ultra2    20261004   406,901   1,000,000  200,000    300   494,767  2,101,968  0           0
   run2  m2ultra2    2          -         3,000,000  300,000  2,000   629,013  3,931,013  0           0
@@ -375,6 +393,7 @@ wikipedia articles as wikitext (zh, ja, ko, yue, classical chinese, wuu and 7 mo
   (each case: ids in 3 modes + pieces. m2ultra2: macos arm64, 24 cores, 20 jobs, load 1.8 / 4.3 before. tr9970x: linux
   x86-64, 8 jobs, load 47.9 from other users at the start; there the probes, the class claims and the self-check
   were re-run on the manylinux x86_64 wheel: same counts.)
+```
 
 K3.1 (moonshotai/Kimi-K3.1-Pro; run at 6d0a0202, whose tokenizer files are d9e99b07's, 2026-11-05): tests/parity/run_kimi.py against K3.1's own wrapper (serving,
 direct, none, and decode with and without skip_special_tokens), toks through the v0.3.3 linux-x86_64 bundle's

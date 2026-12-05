@@ -5,7 +5,7 @@ Qwen-1 ships no tokenizer.json: `qwen.tiktoken` (the ranks, tiktoken's base64 fo
 (transformers remote code, `QWenTokenizer`) and a three-key `tokenizer_config.json`. toks_load takes the directory
 (or the `qwen.tiktoken` path inside it) and reads the three files (src/core/tiktoken.c `qwen`, src/core/load.c).
 
-1. the reference
+1\. the reference
 -----------------
 
 QWenTokenizer overrides `tokenize`, so `encode()` never runs transformers' added-token trie: it is
@@ -22,7 +22,7 @@ So toks builds: the ranks as a tiktoken model (ignore_merges: tiktoken's whole-p
 NFC (K2), and the 208 specials as phase-1 added tokens (matched in the NFC'd text, all special): mode ALL is the
 wrapper's encode, NONSPECIAL and NONE are `encode_ordinary` of the NFC'd text; skip-special decode is the wrapper's.
 
-2. what the reader checks
+2\. what the reader checks
 --------------------------
 
 The wrapper must hold every line of tiktoken.c `QWEN_LINES` (blanks around a line ignored): the class line, PAT_STR
@@ -34,7 +34,7 @@ tokenization_qwen.QWenTokenizer, model_max_length, nothing else. Anything else i
 ("tokenization_qwen.py: not the Qwen-1 wrapper toks reads ...", "qwen.tiktoken: not ranks 0 .. 151642 ...",
 "tokenizer_config.json: not QWenTokenizer's ...").
 
-3. proof
+3\. proof
 ---------
 
 tests/parity/qwen1_check.py: the wrapper's own constants (exec'd from the file) + tiktoken 0.14.0 against toks's

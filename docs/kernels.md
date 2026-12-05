@@ -6,19 +6,22 @@ formats). This file is the prose half: what each kernel computes, what it may to
 it. The c twin (tier c, src/core/k*_c.c) is the executable reading of this file; when this file and the c twin
 disagree, that is a bug in one of them, found by the parity suites against hf.
 
+```
   K1  added-token find            toks_k1_added_find_<tier>
   K3  scan (pre-tokenizer)        toks_k3_scan_<tmpl>_<tier>        tmpl in {cl100k (§3), o200k (docs/templates/o200k.md),
                                                                              dsv3 (docs/templates/dsv3.md)}
   K5  encode pieces               toks_k5_encode_<tier>
   K6  bpe of one piece            toks_k6_bpe_<tier>
   tiers: c (portable, every target), neon (arm64), avx2 and avx512 (x86-64)
+```
 
-every kernel:  uint64_t k(const toks_tables *t, <k>_args *a)  -- two pointer arguments on every abi.
+every kernel:  `uint64_t k(const toks_tables *t, <k>_args *a)`  -- two pointer arguments on every abi.
 
 
-1. rules for every kernel (SPEC §7.2, §10, §14.3)
+1\. rules for every kernel (SPEC §7.2, §10, §14.3)
 -----------------------------------------------------
 
+```
   reads    t's tables; a's input fields; text only inside [text, text + len) -- never a byte beyond, not even
            inside the same page or cache line. simd over full blocks inside the range; the kernel owns its
            tail: a padded copy of the last partial block in its own frame (<= 256 B), masked loads (avx-512
@@ -40,27 +43,33 @@ every kernel:  uint64_t k(const toks_tables *t, <k>_args *a)  -- two pointer arg
            avx512 = avx-512 f/bw/vl/vbmi + bmi2 (+ the avx2 set). the driver never calls a tier the machine lacks.
   agree    every tier produces byte-identical outputs and output fields to the c twin on every input (T2, T5),
            including invalid utf-8.
+```
 
 
-2. text model: atoms and classes
+2\. text model: atoms and classes
 ---------------------------------
 
 A segment text[0, len) is read as a sequence of atoms:
+```
   - at byte i, if text[i..] begins with a well-formed utf-8 sequence (unicode §3.9 table 3-7: no overlongs, no
     surrogates, nothing above U+10FFFF) of k bytes, the atom is that code point, k bytes long;
   - otherwise the atom is the single byte text[i] (an invalid atom), and decoding resumes at i + 1.
     (SPEC §3.3: every byte of an ill-formed sequence is its own atom.)
+```
 
 class(atom):
+```
   - ascii byte b:          cls_ascii[b]
   - code point cp >= 0x80: cls_stage2[cls_stage1[cp >> 8] * 256 + (cp & 0xFF)]
   - invalid atom:          TOKS_C_P (no flag bits)
+```
 base(atom) = class & TOKS_C_BASE_MASK, one of P, L, N, WS, NL (layout.h). The class tables are built per
 tokenizer by src/core/classes.c from the generated oniguruma data (docs/unicode.md) with the pattern's
 class_flags: a template that folds \p{M} into letters gets marks with base L; bit 7 (TOKS_C_HAN) is set only for
 o200k's kimi variant (TOKS_TP_HAN, from src/gen/han_ranges.c) and is 0 in every other table.
 
 What tiers may assume about the class tables (the compiler checks them: toks_compile_cls_flags, compile.c):
+```
   - every template: the ascii class bytes are fixed. cls_ascii[b] is L | UPPER for A-Z, L | LOWER for a-z, N for
     0-9, WS for \t \v \f and U+0020, NL for \n \r, and P for every other ascii byte, with no other bit (the
     ascii members of \p{L}, \p{N}, \s and o200k's case groups are fixed by Unicode, and marks, folds and Han
@@ -72,14 +81,16 @@ What tiers may assume about the class tables (the compiler checks them: toks_com
     letter in both of o200k's case groups; kimi's Han bit clears it). The compiler sets each when it holds
     (both do for every table classes.c builds without Han); a tier may then class those atoms without a lookup,
     and must look them up without it.
+```
 
 
-3. K3 scan, template cl100k
+3\. K3 scan, template cl100k
 ----------------------------
 
 The template covers one family of Split patterns (behavior Isolated, leftmost-first alternation, the oniguruma
 semantics hf runs). Its parameters (toks_tables.tmpl_params, layout.h TOKS_TP_*) select the variant:
 
+```
   gpt-2 (ByteLevel use_regex=true)  's|'t|'re|'ve|'m|'ll|'d| ?\p{L}+| ?\p{N}+| ?[^\s\p{L}\p{N}]+|\s+(?!\S)|\s+
                                     = CONTR_CS, LPREFIX ' '?, DIGITS_SP_RUN, no PUNCT_NL, no WS_NL
   cl100k, llama 3                   (?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\r\n\p{L}\p{N}]?\p{L}+|\p{N}{1,3}|
@@ -96,18 +107,22 @@ semantics hf runs). Its parameters (toks_tables.tmpl_params, layout.h TOKS_TP_*)
   bloom (P21)                        ?[^(\s|[.,!?…。，、।۔،])]+ : GB_SP (A10) on TOKS_CLASSES_BLOOM tables, where every
                                     char but \s and those 14 literals is P (so A4 makes ' '? + a P run) and the 14
                                     are WS: no contraction, no L or N atom, A5 off
+```
 
 Template detection compares the file's regex string byte for byte, so the table in config.c holds the hub's exact
 strings, checked against the pinned files (tests/c/test_targets.c loads them). The two that are easy to get wrong:
 
+```
   qwen 2 / 2.5 / 3     (?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\r\n\p{L}\p{N}]?\p{L}+|\p{N}| ?[^\s\p{L}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+
   qwen 3.5 / 3.6 / 3.8 (?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\r\n\p{L}\p{N}]?[\p{L}\p{M}]+|\p{N}| ?[^\s\p{L}\p{M}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+
                        (the letter prefix class does NOT exclude \p{M}; only the punctuation class does)
+```
 
 Every piece starts where the previous one ended (every atom is matched by some alternative, so pieces tile
 the segment). At piece start i, with c the atom at i and c1, c2 the next atoms (absent past len), the piece is
 given by the first alternative that applies:
 
+```
   A1 contractions (CONTR != NONE). c is U+0027 (') and
        CS: c1 in {s t m d} -> [i, end c1);  c1 c2 in {re ve ll} -> [i, end c2)
        CI: c1 in {s S t T m M d D} or c1 has FOLD_S -> [i, end c1);
@@ -155,6 +170,7 @@ given by the first alternative that applies:
   A10 space give-back (GB_SP; bloom). A6 gives back the last atom only when it is U+0020: R's other last atoms
        stay in R ([i, k)). With bloom's tables that is the pattern's gap rule: a run of the 14 literals and \s is
        one piece, less a final ' ' that a P atom follows (that ' ' and the P run are the next match).
+```
 
 These rules are the regex's leftmost-first semantics written out (A5's backtracking ends at the last CR/LF of
 the run; A6's lookahead gives back exactly one atom; the run is maximal because the next atom is \S or the
@@ -164,11 +180,13 @@ backtracks to R's last CR/LF exactly as \s*[\r\n]+ does, and '(?i:[sdmt]|ll|ve|r
 (no two of its branches share a first letter; (?i) folds U+017F onto s in both). A9 / A10 were checked by
 enumeration against hf's own pre-tokenizers of the pinned files (tests/generic/diff.py --enum: every string of up
 to 6 chars over each chain's class representatives) besides the breadth fixtures tmpl_p20..p25. Notes that bite:
+```
   - only U+0020 is the optional space of ' ?'; every other \s char is WS but not ' '.
   - [^\r\n\p{L}\p{N}] includes every WS char (tab, U+3000, ...) and every P char including invalid atoms.
   - (?i) folds U+017F to s, so CI matches "'ſ"; docs/unicode.md records the probe that shows no other fold
     reaches the contraction letters.
   - lookahead is to the end of the segment (text[len] is the end of input for the regex), never further.
+```
 
 Output: piece end offsets ends[0..n), strictly increasing, each in (pos, len]; a.pos = ends[n - 1]. The call
 stops when the segment is exhausted or n = cap. pos must be a piece start (0, or an end this kernel wrote).
@@ -179,11 +197,12 @@ ends[0, cap) must be memory whose tail the caller does not need (the driver pass
 -----------------------
 
 An asm K3 is a PART: src/asm/x86_64/k3_avx2.inc (avx2) and src/asm/arm64/k3_neon.inc (neon, the same blocks,
-algebra, labels and frame slots transcribed), each assembled once per template (k3_<tmpl>_<tier>.S sets K3_O200K,
+algebra, labels and frame slots transcribed), each assembled once per template (`k3_<tmpl>_<tier>.S` sets K3_O200K,
 and K3_DSV3 for dsv3; the o200k parts are docs/templates/o200k.md §4, dsv3's docs/templates/dsv3.md §4). The
 driver runs it through kernels.h with the template's c twin, and the pair is the tier's kernel, byte-identical to
 the twin:
 
+```
   part     scans 64-byte blocks from a piece start pos and writes the ends it can decide. Where the blocks stop
            it returns at a piece start (its a->pos, or the pos it was given) with a->rsv = the end of a stretch
            it leaves to the twin, 0 when it stopped at len or cap. Its stretches: a remainder under 4 bytes
@@ -204,6 +223,7 @@ the twin:
            restarts at a piece start, so the pieces are the twin's (§3's resume); a's fields other than n and
            pos stay as they were. tests/k3 run a part through toks_k3_tier (= short + parts); calling a part
            directly is for tests (abi, faults) only.
+```
 
 The block (bit j of every mask = byte pos + j; X << 1 = "the byte before is X"; bit 0 is pos itself): two ymm
 loads (neon: ld4 lanes through a 128-entry tbl / tbx code table and the sri / shrn movemask) give 64-bit masks of
@@ -213,6 +233,7 @@ an atom's first; the first atom of a class the blocks do not take cuts the block
 play. Blocks dense in non-ascii bytes take a faster atom pass when a simd shape check shows only 2/3-byte atoms,
 and 3-byte atoms in the CJK ideograph / Yi / hangul blocks need no lookup under TOKS_TF_CJK_L (o200k: _B). B, the
 piece starts, is one term per class (cl100k):
+```
   L   L & ~(L << 1) & ~pre          an L run start not taken as a prefix: pre = ((S | P) << 1) & ~E under
                                     LPREFIX_ANY (E: after a P run of 2+ atoms or after ' '), (SP << 1) otherwise
   N   N & ~cont | Nst | Nst & ~(SP << 1) | Nst + every 3rd N of a run (DIGITS_1 / RUN / SP_RUN / 1_3)
@@ -220,6 +241,7 @@ piece starts, is one term per class (cl100k):
   W   W* run starts                 W* = W minus the CR/LF runs a P run absorbs (PUNCT_NL)
       S & (NL << 1) whose S run ends at a non-NL      the tail after A5's last CR/LF (WS_NL)
       the first byte of the last atom of a run that a non-W byte follows (A6's give-back)
+```
 then A1: each ' in Pst whose next bytes spell a contraction moves the start after it. The bits up to u are decided
 (u = e - 1, or the start of the W* run holding byte e - 1, whose ends lie past the block); q = the last start
 <= u; the ends B in (0, q] are written and the next block starts at q (no start in (0, u]: the piece is longer
@@ -238,6 +260,7 @@ pages of 4+ atoms a block; the rest take the loops. It pays where a script's let
 Arabic, Devanagari, Greek, Hebrew); kana, symbols and hangul spread over many and stay in the loops.
 
 Measured lessons (tests/k3/fuzz_k3.c and tests/k3/bench_k3.c take any tier by symbol, -DK3_O200K for o200k):
+```
   - the parts once carried their own scalar pieces and a run mode (a long piece's run followed through windows
     classified as blocks): ~700 lines per isa. Handing those stretches to the twin cost 0-4% on whole files
     (pieces >= 64 B are 0-0.6% of real text's bytes, 6.6% of wiki ja's), and the twin's speed on long-piece-only
@@ -285,9 +308,10 @@ Measured lessons (tests/k3/fuzz_k3.c and tests/k3/bench_k3.c take any tier by sy
     redesign therefore buys nothing by itself; the block is bound by its own work. gigatoken's whole pre-tokenizer
     on Zen 5 (avx-512 classification + boundary algebra + flatten; its profiling/zen5_st_profile.md cold shares x
     690 MB/s, gpt2 on OWT) comes to ~3.4 GB/s, under the part.
+```
 
 
-4. K1 added-token find
+4\. K1 added-token find
 -----------------------
 
 Tokens of phase p are the entries with phase == p (0: matched on the raw text, hf's non-normalized trie;
@@ -342,6 +366,7 @@ none falls through to index2 and single as before. A walk costs the nodes on its
 longest token (a child's label is never empty), whatever the bucket's size.
 
 The driver, not the kernel, applies hf's per-match policy (find_matches), in this order, per raw match:
+```
   1. mode NONSPECIAL and the token is special: drop the match; its bytes stay plain text; the search resumes
      at the raw end (hf does not rescan inside a dropped match).
   2. single_word: drop unless the match is not preceded and not followed by a word character.
@@ -350,10 +375,11 @@ The driver, not the kernel, applies hf's per-match policy (find_matches), in thi
   5. emit the gap [prev_end, start) as a text segment if non-empty, then the token; prev_end = end.
      The search resumes at the raw end (not the rstripped end), so the next match may start inside the
      stripped run: then no gap is emitted (hf behaviour, kept exactly).
+```
 Mode NONE does not call K1. Phase 1 runs on each normalized gap of phase 0.
 
 
-5. K6 bpe of one piece
+5\. K6 bpe of one piece
 -----------------------
 
 Tables (bpe_build.c, bpe.h): toks_bpe_build runs in toks_load after the compile step, with t->n_ids / tok_off /
@@ -361,6 +387,7 @@ tok_bytes filled. tok_bytes holds each token's RAW bytes (its byte-level alphabe
 toks_char_byte: the bytes it stands for in the text); vhash, the words table and every kernel probe are keyed by
 them. Merge ranks are RAW ranks (the index in cfg's merge list, whose merges are id triples in that order);
 t->n_merges is the raw count, the length of rank2id. Built (layout.h is the format):
+```
   byte2id      the model token of each raw byte.
   merge table  toks_merge_slots (spm_build.c's too): one slot per distinct (left, right) pair holding its LAST raw
                rank (hf's MergeMap: the later insert overwrites). The prio is the pair's merged id when the
@@ -434,6 +461,7 @@ t->n_merges is the raw count, the length of rank2id. Built (layout.h is the form
                its risk as two 32-bit masks over a neighbour byte's class (layout.h TOKS_APM_*: letters case-folded,
                space, digits, other ascii, continuation bytes, the two lead ranges). NULL when no pair qualifies.
   words        the certified shortcuts (6. "Static table").
+```
 A vocab string outside the alphabet (cfg->n_vocab_raw of them; their tok_bytes are their own utf-8) is
 decode-only: hf's BPE never forms it (merge_word starts from alphabet chars, a merge concatenates two symbols,
 ignore_merges looks up the alphabet image of the piece), so byte2id, vhash, premerge and words leave it out -- its
@@ -443,6 +471,7 @@ the sizing functions the builder uses, plus 64 bytes of alignment each: an arena
 runs out, whatever its base alignment.
 
 hf BPE::tokenize on the piece's bytes (byte-level alphabet implicit):
+```
   - TOKS_TF_IGNORE_MERGES and the piece is in vhash (added-only tokens are not; without ignore_merges only the
     tokens certified to encode to themselves are, so the answer is the one the merges below would give): [that id].
     Under TOKS_TF_PROBE_LONG only a piece over 15 bytes is looked up, under TOKS_TF_PROBE_ASCII only one ending in
@@ -455,6 +484,7 @@ hf BPE::tokenize on the piece's bytes (byte-level alphabet implicit):
     may use bytepair[] instead of the merge table. Duplicate pairs in merges: the compiler keeps the one hf
     keeps (the last occurrence), so the table has one prio per pair; TOKS_TF_IDS_AS_RANK is set only when the
     merged ids of the deduplicated merges, in rank order, rise strictly.
+```
 Output ids in order; n_out returned; merges = len - n_out (0 for an ignore_merges hit). Work area:
 TOKS_BPE_WORK_BYTES(len); the algorithm (linked array with a linear min scan for short pieces, a heap for long
 ones, premerged chars, 5.1) is the tier's choice; the result is not.
@@ -464,6 +494,7 @@ Symbols are numbered 0..n-1 left to right (the number orders pairs as the byte p
 prio of a pair of two bytes is bytepair[], of any other pair a merge-table probe. Both paths keep, per symbol,
 the prio of the pair starting there (NONE when it has no merge, is dead or is the last symbol) and update only
 the two pairs a merge changes: (left neighbour, merged) and (merged, right neighbour).
+```
   - short (n <= 32): no heap; key[i] = prio << 5 | i in a fixed local array, the next merge is the unsigned min
     of key[] (lowest prio, then leftmost: hf's (rank, pos) order). tiktoken's and gigatoken's short cores;
     redteam-bpe measured 1.43-1.65x the heap on <= 16-byte misses.
@@ -478,7 +509,8 @@ the two pairs a merge changes: (left neighbour, merged) and (merged, right neigh
   then u32 [len) each: ids, prev, nxt (alive neighbours, END at the ends), cur (the prio of the pair starting
   at symbol i, NONE when there is none). toks_k6_merge takes the same layout for cap >= n symbols, the
   symbols already at work + 16 cap.
-The asm tiers also export the merge loop alone, toks_k6_merge_<tier> (spm's model, spm_bpe.md 5.3): given u32
+```
+The asm tiers also export the merge loop alone, `toks_k6_merge_<tier>` (spm's model, spm_bpe.md 5.3): given u32
 symbols (2..128) enter the short path's records and round one as if every symbol were a premerged char's token.
 The asm tiers: k6_avx2.S variants measured and rejected on tr9970x (Zen 5; tests/bpe/bench_x86.c, K6 over real-text
 pieces, time against the kept code): prefetching the buckets each pair's merge would probe next +1..14% (the lines
@@ -556,10 +588,12 @@ The builder (bpe_build.c) gives B an entry when B is a model token t with merge-
 applies. While BPE(B) runs, the symbol at B's left end walks a chain b1 = P0, P1, ..., t; bound(P) = the
 highest prio BPE(B) applies while P is the left end, the merge that ends P's turn included (it is pending all
 along). Likewise the right-end chain S and bound(S). The risk bits:
+```
   byte before:  the last byte of x, over every merge (x, P) with P a left end other than t and prio <= bound(P),
                 and every merge (x, t) with prio <= R;
   byte after:   the first byte of y, over every merge (S, y) with S a right end other than t and prio <=
                 bound(S), and every merge (t, y) with prio <= R.
+```
 (Bytes fold into layout.h's 22 risk bits; folding only adds risk.)
 
 Claim: when neither neighbour byte is risky, hf's merges from the bytes (run A) and from the premerged symbols
@@ -567,6 +601,7 @@ Claim: when neither neighbour byte is risky, hf's merges from the bytes (run A) 
 concatenation of its operands, one string per id (config.c), and two different pairs never share a prio (raw
 ranks: one per pair; ids-as-rank: the merged id names one string, and two different pairs at one place make
 different strings), so "<=" above is only conservative.
+```
   1. In run A, until B is whole, B's bytes merge only with each other, in BPE(B)'s order. B's internal pairs
      change only through internal merges, and a chosen internal merge is the least of B's pairs, so B's part
      of the state walks BPE(B)'s states; one of them is pending at every step (BPE(B) has not ended), with prio
@@ -582,6 +617,7 @@ different strings), so "<=" above is only conservative.
      run A completes t, both runs are in the same state, and from there on they are one run.
   3. Several chars: apply 1-2 to one char at a time. Nothing in them looks at what the other symbols are,
      only at the bytes next to B, so they hold with other chars already premerged.
+```
 Tests: test_bpe's hostile random models (alphabet with e-acute and U+4E2D, duplicate / reordered / multi-split
 merges, rank2id, ignore_merges) against hf's rule restated from the merge list; mutants that drop the
 before-byte bits, the after-byte bits, the (x, t) / (t, y) part, a tier's risk test or a bound each fail it.
@@ -719,13 +755,14 @@ o200k code pass 0.979, llama 3 code pass / warm / lang-x 0.987 / 0.993 / 0.989, 
 (1.001); en and cjk within 0.8%. A difference of that size on a code cell is not a change's until a layout control
 says so. The o200k code rows above (pass 0.993 at 4 KiB, 0.979 whole) are inside that band.
 
-6. K5 encode pieces
+6\. K5 encode pieces
 --------------------
 
 For each piece [s_i, e_i) (s_0 = start, s_i = e_{i-1}, e_i = ends[i]): ids = K6(piece), appended to out.
 Shortcuts may answer instead of K6, and must give exactly K6's answer (hf's: under ignore_merges with
 TOKS_TF_PROBE_LONG, for a token of 2..15 bytes whose own merges do not rebuild it, that is the static table's
 answer, not K6 alone's; the CONTRACT below):
+```
   - a one-byte piece is [byte2id[b]] unless ignore_merges says otherwise (it never does for a single byte
     that is a vocabulary token: byte2id[b] is that token);
   - static table (words, two lines): certified entries (key -> up to 4 ids) for pieces of 2..15 bytes. Static
@@ -824,6 +861,7 @@ answer, not K6 alone's; the CONTRACT below):
     (docs/bench/raw/commits-15e3e02-bloom{clear,set,off}-gb10e-4096.log). Not taken;
   - dynamic cache (one line): the answers K5 has looked up (static) or computed (K6, at most 4 ids) for pieces
     of 2..15 bytes.
+```
 CONTRACT (K5 and K6, every tier): K5 looks every piece of 2..15 bytes up in the static table before it calls K6
 (in both orders below, warm and fresh, and on every tier: a prefetch, a bypass or a new order must keep it), and
 K6 under TOKS_TF_PROBE_LONG answers a piece of 2..15 bytes with the merges alone (§5). A K5 that skipped the lookup
@@ -855,7 +893,7 @@ MB/s; the scalar tier ships for exactness, not speed, and keeps no isa builtins)
 rule, so outputs, counters and cache bytes do not depend on the tier. Prefetching is the tier's choice; the
 result is not.
 The avx2 tier on Zen 5 (tr9970x cpu 20; tests/bpe/bench_x86.c K5 alone, A B B A x 9-11 passes, and tools/bench/
-e2e_commits.sh x 3 rounds, ids equal; receipts docs/bench/raw/k5-tr9970x-d11f9d1-*.log, commits-tr9970x-d11f9d1-staging-*):
+e2e_commits.sh x 3 rounds, ids equal; receipts `docs/bench/raw/k5-tr9970x-d11f9d1-*.log`, `commits-tr9970x-d11f9d1-staging-*`):
 at 2 MiB the probe line's latency is already hidden by the out-of-order window, so prefetching buys almost nothing.
 Measured and not taken (measured 2026-10-04 on the 9970X): round staging (a pass A
 over the round's pieces, branch-free: key, crc32c, one prefetcht0 of the first line the probe order reads; pass B
@@ -878,7 +916,7 @@ path (one-byte pieces are isolated: runs average 1.01-1.44 pieces, 51-99% stand 
 then most likely the predictor's (a regular global history for every branch; tr9970x has no perf counters to show it), not
 a lever the kernel has; the branch stays.
 Two pieces a step on a warm scratch, measured and not taken (measured 2026-10-04 on the 9970X, cpu 20, bench_x86 with tier avx2
-the pair build and tier x the shipped k5_avx2.S in the same run; receipts docs/bench/raw/k5-tr9970x-d11f9d1-pair-*.log).
+the pair build and tier x the shipped k5_avx2.S in the same run; receipts `docs/bench/raw/k5-tr9970x-d11f9d1-pair-*.log`).
 Built: when the next two pieces are both 2..15 bytes and both windows end inside the segment, both keys, hashes and
 cache probes go out before either result is used, and a double hit writes both ids; a one-byte or long piece, or a
 miss in either, sends the first piece through the one-piece loop, so there is no new exit (exact: selfcheck, test_bpe,
@@ -892,7 +930,7 @@ Predicted before the build at +0..3%, counting the pair test as a replacement fo
 not; the kill bar was +3% warm en. The warm hit path stops here: the probe has no lever left on Zen 5.
 A second stream on the same core shows how much of it one stream leaves idle (measured 2026-10-06 on the 9970X,
 master 474f0fc, tests/par/run_par.sh with TOKS_PAR_EAGER=1, llama 3 on enwik8, flags 0; receipts
-docs/bench/raw/par-tr9970x-474f0fc-smt-*.log and docs/bench/par.md's SMT sections): toks_par with two participants on
+`docs/bench/raw/par-tr9970x-474f0fc-smt-*.log` and docs/bench/par.md's SMT sections): toks_par with two participants on
 cpu 8 and its sibling 40 against one on cpu 8 runs 1.40-1.48x in the pass state (one input of 16 or 32 MiB 335 ->
 468-475 MB/s, 16 MiB of 4 KiB documents 336 -> 494-497; two runs), gigatoken 1.33-1.47x on the same cpus. So one
 stream leaves about a third of a Zen 5 core's issue capacity to stalls, mispredicts or load latency (a sibling cannot
@@ -904,7 +942,7 @@ one-signed; first 0.83-1.02x (twice the scratches to fault in: kernel work a sib
 less than one core is not measured; the likely reason is the L3, sixteen scratches and llama 3's tables in the CCD's
 32 MiB where there were eight. gigatoken at 16 threads against 8 loses on the 16 MiB input and the documents (0.875x,
 0.894x).
-Long pieces (opt-in: TOKS_SCRATCH_CACHE_MIB, §7): every K6 call goes through toks_k5_long_<tier>(t, k6 args,
+Long pieces (opt-in: TOKS_SCRATCH_CACHE_MIB, §7): every K6 call goes through `toks_k5_long_<tier>`(t, k6 args,
 a.lcache) (k5_long.c, one c file for every tier). lcache NULL (the default, or a fresh scratch: the driver
 passes it only to a warm one) is K6 itself. Else a piece of 5 bytes or more (shorter ones have at most 4 ids,
 the short cache's) is looked up in the long-piece cache (bpe.h toks_lcache): 64-byte buckets of 4 slots { hash,
@@ -1022,10 +1060,11 @@ one. The driver's K5 argument block lives in the scratch header, so they sum ove
 toks_scratch_init (§7).
 
 
-7. the driver (c, src/core) around the kernels
+7\. the driver (c, src/core) around the kernels
 -----------------------------------------------
 
 scratch: one caller buffer; its regions are 64-aligned from scr rounded up to 64, in this order:
+```
   header  128 B: line 0 the binding (magic, the context's 64-bit identity, scr, size, max_len, region
           offsets), line 1 K5's counters (hits_static, hits_cache, misses: §6) summed since init
   ends    4 TOKS_CHUNK_PIECES B: the piece ends of one K3 round
@@ -1042,7 +1081,9 @@ scratch: one caller buffer; its regions are 64-aligned from scr rounded up to 64
   that much: a run of U+0958 is one letter piece twice as long, U+1D160 x n with no pre-tokenizer one piece three
   times as long; norm.h proves the bound). init lays the regions out for max_len, the longest text the buffer
   holds (a binary search of the formula), and every call also checks len <= max_len (else TOKS_E_SCRATCH).
+```
 toks_scratch_bytes(ctx, max_len, flags) = 63 + 128 + 4 TOKS_CHUNK_PIECES + caches + memo
+```
   + align64(256 + 32 tmax) + align64(4 (tmax + 4)) [+ align64(3 max_len)] bytes, the published formula
   (SPEC §7.2), caches = TOKS_CACHE_BYTES (2 MiB) by default and n MiB with TOKS_SCRATCH_CACHE_MIB(n) (n a
   power of two 4..128: n / 2 MiB of short cache, then the long-piece cache's n / 8 MiB of buckets and 3n / 8
@@ -1050,6 +1091,7 @@ toks_scratch_bytes(ctx, max_len, flags) = 63 + 128 + 4 TOKS_CHUNK_PIECES + cache
   with the default flags 6 MiB + 1,487 B + 36 B per byte of max_len (NFC: 111 B per byte), plus at most 189 B of
   rounding (tok v1: 8.13 MiB + ~111 B per byte); 2 MiB + 1,487 B + 36 B per byte with TOKS_SCRATCH_MEMO_MIB(0).
   The 63 bytes are the alignment slack: a buffer of exactly that size holds every region at any alignment.
+```
 the piece caches' size (TOKS_SCRATCH_CACHE_MIB): a memory budget, not a mode (identical outputs at every size).
 A fresh scratch (< TOKS_K5_WARM pieces since init) probes and fills only the short cache's first 2 MiB and no
 long cache, so a scratch bound per call runs as with the default; a warm one gets all of both. The sentencepiece
@@ -1104,6 +1146,7 @@ one tokenizer is never read under another. The header comes first: a call reads 
 before the binding is proven, so a buffer init never bound is refused without a read past its end (any
 buffer of at least 127 bytes).
 the segment memo (api.c memo_*, run_seg; SPEC §6), on by default (decided 2026-10-05: flags 0 gives 4 MiB; the
+```
   receipts behind that call and the first-sight price it accepts are in docs/usage.md "Scratch"; measurements
   here from before it call the memo-off scratch flags 0), m MiB with TOKS_SCRATCH_MEMO_MIB(m), none with m = 0 (the
   macro sets bit 20, TOKS_SCRATCH_MEMO_SET, so a set size of 0 differs from flags without one, and a 0.2.0 binary's
@@ -1221,6 +1264,7 @@ the segment memo (api.c memo_*, run_seg; SPEC §6), on by default (decided 2026-
   the compare (en1, o200k warm: 307 = 307 hits, x0.960). So a record smaller than its bytes pays only where the ring
   overflows and only without set thrash: a kind driven by refused records rather than by position, and more ways
   (four 32-byte slots a set take mb / 16: a 3.93 MB ring at 4 MiB, under en's 4.04 MB of records with their bytes).
+```
 Dropped bytes (api.c run_drop): a K3 round holding a byte the vocab lacks (ctx->has_drop; config.c). hf drops
 such a byte inside the model, per word (merge_word), so a piece holding one is encoded with those bytes removed,
 and a piece of them alone emits nothing. Runs of clean pieces go through K5 as usual; a dirty piece is compacted
@@ -1235,6 +1279,7 @@ norm.c) are normalized into the norm region and scanned there, everything betwee
 TOKS_NORM_BOUND(f, max_len) bytes (f the form: 3 or 11 per byte), the work area and bounce its tmax.
 the arena (src/platform/mem.c): memory toks allocates itself -- the tables at load, toks_par's scratches -- comes
 zeroed from toks_plat_arena at a 2 MiB-aligned address, so 2 MiB of tables can sit in one huge page.
+```
   huge pages (linux): madvise(MADV_HUGEPAGE) BEFORE the first touch (gigatoken measured ~15% cold / ~7% warm lost
   when the advice came after the zeroing memset: zen drops software prefetches that miss the dtlb), and the first
   touch of each 2 MiB frame a WRITE. On a THP-eligible mapping (enabled=always, or madvise with this advice) a read
@@ -1262,8 +1307,10 @@ zeroed from toks_plat_arena at a 2 MiB-aligned address, so 2 MiB of tables can s
   of which only the aligned n bytes are committed (the slack is address space, never memory). Plain VirtualAlloc
   aligns to 64 KiB only. toks_plat_arena_free releases the whole reservation from its base (VirtualQuery's
   AllocationBase), which covers both. Large pages need SeLockMemoryPrivilege on windows: not used.
+```
 
 toks_encode(ctx, text, len, flags, out, cap, scr):
+```
   checks, in this order: ctx, unknown flag bits, NULL only with 0 (TOKS_E_ARG); len <= 2^29 (TOKS_E_LIMIT);
   scratch bound to ctx and sized for len (TOKS_E_SCRATCH).
   1. prefix ids of the post-processor (unless TOKS_NO_POSTPROCESS).
@@ -1274,6 +1321,7 @@ toks_encode(ctx, text, len, flags, out, cap, scr):
      in scratch, from which the part that still fits is copied; counting continues past cap.
   4. each token: its id. 5. suffix ids.
   returns the total; out[0, min(cap, n)) exact.
+```
 Dispatch is a switch on ctx's tier at each call site, compiled to direct calls (no function pointers); K3 has
 one call site per template (kernels.h toks_k3 = K3_CL100K, toks_k3_o200k = K3_O200K, each through TOKS_RUN), and
 run_text picks by t->tmpl (TOKS_TMPL_NONE runs no K3: the segment is one piece).
@@ -1283,10 +1331,10 @@ bit iff TOKS_TP_HAN); the .toks image loader applies the same check to every ima
 The segment memo (SPEC §6) and split planning (§5) sit in this layer later.
 
 
-8. K7 the spm scan (sentencepiece-style bpe: gemma 1-4, mistral, phi-3, yi, llama-2 style files)
+8\. K7 the spm scan (sentencepiece-style bpe: gemma 1-4, mistral, phi-3, yi, llama-2 style files)
 --------------------------------------------------------------------------------------------------
 
-Contract (layout.h K7_*, spm.h): uint64_t toks_k7_spm_<tier>(s, a) returns the word starts of ONE window of the
+Contract (layout.h K7_*, spm.h): uint64_t `toks_k7_spm_<tier>`(s, a) returns the word starts of ONE window of the
 unit a->text[0, len) from a->pos (a char start) as a mask, bit j = a word starts at pos + j (spm_bpe.md §5.5: a
 certified cut, or a Metaspace split, between the char before and the char at pos + j); a->pos becomes the next
 window's first char, a->prev the entry of the window's last char (the one before the next window), a->mb nonzero
@@ -1303,6 +1351,7 @@ The c twin (spm_c.c toks_k7_spm_c, always inline in toks_spm_encode): 8 ascii by
 after an ascii byte, every other char by the per-char rule (entry_at + toks_spm_cut_between), as first written.
 
 The asm parts (k7_spm_neon.S, k7_spm_avx2.S), one 64-byte block:
+```
   1. classify: non-ascii, continuation, 3-4 and 4 byte lead masks (neon: ld4 + compares + sri / shrn movemask;
      avx2: vpmovmskb of signed compares and vpmaxub). The leads' expected continuations (L << 1 | L34 << 2 |
      L4 << 3) must equal the continuation mask; a lead in the last 1-3 bytes whose char runs past the block ends
@@ -1325,6 +1374,7 @@ The asm parts (k7_spm_neon.S, k7_spm_avx2.S), one 64-byte block:
        loop from slot i + 2 (rare: the set is built at load <= 1/4, gemma 4 0.13, 2 MiB);
      - else the general rule: the Metaspace split image is a cut; an id-less char is none; two small-alphabet chars
        read the bitmap; else the pair set as above.
+```
 
 Measured (scanner run 5, gemma 4, master aa46e18; tools/bench/spm_stages.sh before, tests/k7/bench_k7.c for the
 kernel alone, an e2e A B B A for the rest). Before K7, the scan was 48-79% of gemma 4's zh time, 10-23%

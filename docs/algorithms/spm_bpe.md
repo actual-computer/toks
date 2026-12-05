@@ -10,6 +10,7 @@ model and hf disagree, hf is right and the other two are fixed.
 Gemma 4 is one of the critical targets: §1.1 is its whole contract in one place, §5.5 the certified cuts
 that make its one-word-per-document pieces cheap, §6 how toks runs the text model without writing text.
 
+```
   §1 the family: gemma 4 first, then every pinned file and variant
   §2 segments: added tokens around the text model
   §3 normalizers: Prepend, Replace
@@ -21,16 +22,18 @@ that make its one-word-per-document pieces cheap, §6 how toks runs the text mod
   §9 notes that bite
   §10 evidence
   §11 what toks accepts, and the c side
+```
 
 Notation: "▁" is U+2581 (the metaspace char of every pinned file); a string is a sequence of unicode scalars
 (chars); "the model vocab" is tokenizer.json's model.vocab (string -> id), never the added tokens.
 
 
-1. the family
+1\. the family
 --------------
 
 1.1 gemma 4 (critical target)
 
+```
   file    google/gemma-4-26B-A4B-it @ 4d7ae4984b7d, tokenizer.json, 32,169,626 bytes, sha256
           cc8d3a0ce36466ccc1278bf987df5f71db1719b9ca6b4118264f45cb627bfe0f (pin "gemma4"). Every instruct
           size ships this exact file: E2B-it @ 3e22461f65e8, E4B-it @ ee0ef6023621, 12B-it @ 707f0a3b8a3c,
@@ -47,8 +50,10 @@ Notation: "▁" is U+2581 (the metaspace char of every pinned file); a string is
   post    TemplateProcessing [$A]: adds nothing (base files: [<bos> $A]).
   added   24, all special, all normalized=false (<pad> <eos> <bos> <unk> <mask> <|tool> <tool|> ...): phase 0
           only, ids = their vocab ids.
+```
 
   one bpe word per segment. gemma 4's model sees each phase-0 gap g, normalized, as ONE piece:
+```
     (1) no added token has normalized=true, so phase 1 (§2.2) matches nothing: the one split of g is N(g);
     (2) N = Replace(" " -> "▁"): the leftmost non-overlapping occurrences of a one-char literal are all of
         its occurrences, "▁" holds no U+0020 and no step follows, so N(g) holds no U+0020; N(g) is
@@ -56,6 +61,7 @@ Notation: "▁" is U+2581 (the metaspace char of every pinned file); a string is
     (3) the Split's matches in N(g) are the occurrences of " ": there are none. The cover of N(g) is one
         non-match part, which every behaviour keeps whole when invert is false (MergedWithPrevious only
         moves matches): one piece, N(g).
+```
   So the piece is the whole text between two added tokens; in mode NONE, or in a text without added tokens,
   the whole document. (The same holds for gemma 1 with no pre-tokenizer at all, and for gemma 2 / 3 / 3n.)
 
@@ -73,6 +79,7 @@ Notation: "▁" is U+2581 (the metaspace char of every pinned file); a string is
 Pinned files (tests/spm/pins.json: repo, revision, sha256; tests/spm/fetch.py downloads and verifies them;
 anonymous hub only, gated originals through public mirrors):
 
+```
   name          repo @ revision (12)                          sha256 (16)       vocab   merges  added
   gemma4        google/gemma-4-26B-A4B-it @ 4d7ae4984b7d       cc8d3a0ce36466cc  262144  514906    24
   gemma4-base   google/gemma-4-E2B @ d29ff6b45f08              12bac982b793c44b  262144  514906    24
@@ -87,15 +94,17 @@ anonymous hub only, gated originals through public mirrors):
   gemma3n       unsloth/gemma-3n-E2B-it @ c4291af6285b         b6c35ee648c07754  262400  514906  6670
   phi3          microsoft/Phi-3-mini-tr9970x-instruct @ f39ac1d28e92  072ab882d6c7192a  32000   61249    14
   yi            01-ai/Yi-6B @ 80080be87ec5                     a13ccc285aea27f5  63992   110029  232
+```
 
   meta-llama/Llama-2-7b-hf and google/gemma-{7b,2-9b,3-4b-it} are gated (401 anonymously); mistralai and
   google/gemma-4 are not. Byte-identical copies and semantic twins are listed in pins.json ("same_as").
   hf-internal-testing/llama-tokenizer @ d02ad6cb9dd2 (sha256 8eea70c4866c4f13) is NOT llama 2's file: the
   last 119 merges (the ▁-run merges) are in another order, so runs of spaces encode differently.
 
-Every pinned model: type BPE, dropout null, unk_token "<unk>", fuse_unk true, byte_fallback true,
+Every pinned model: type BPE, dropout null, unk_token "`<unk>`", fuse_unk true, byte_fallback true,
 ignore_merges null or false, continuing_subword_prefix / end_of_word_suffix null; truncation / padding null.
 
+```
   text model (normalizer + pre-tokenizer)                                              files
   T1  Sequence[Prepend "▁", Replace " " -> "▁"]; no pre-tokenizer                   llama2 tinyllama codellama phi3
   T2  Replace " " -> "▁" (yi: inside a Sequence); no pre-tokenizer                   gemma1 yi
@@ -107,11 +116,13 @@ ignore_merges null or false, continuing_subword_prefix / end_of_word_suffix null
   D1  Sequence[Replace "▁" -> " ", ByteFallback, Fuse, Strip(" ", start 1, stop 0)] llama2 tinyllama codellama
                                                                                      mistral-* phi3 yi
   D2  Sequence[Replace "▁" -> " ", ByteFallback, Fuse]                               gemma1 2 3 3n 4
+```
 
-  post-processor: TemplateProcessing [<s> $A] (id 1: llama2, tinyllama, codellama, mistral-*), [<bos> $A] (id 2:
-  gemma1-3n, gemma4-base), [$A] (gemma4, phi3); none (yi).
+  post-processor: TemplateProcessing `[<s> $A]` (id 1: llama2, tinyllama, codellama, mistral-*), `[<bos> $A]` (id 2:
+  gemma1-3n, gemma4-base), `[$A]` (gemma4, phi3); none (yi).
 
   added tokens (all have normalized, special, lstrip, rstrip, single_word written out):
+```
     llama2        <unk> <s> </s>: special, normalized=TRUE (the original file; matched as "▁<s>", §2.2)
     tinyllama, codellama, mistral-v0.1: the same three, normalized=false
     mistral-v0.3  771 special ([INST], [/INST], [TOOL_CALLS], [control_8] ...)
@@ -123,12 +134,13 @@ ignore_merges null or false, continuing_subword_prefix / end_of_word_suffix null
     gemma4(-base) 24 special
     phi3          14: 11 beyond the vocab, rstrip=true on all 11 (<|end|>, <|assistant|>, </s> non-special ...)
     yi            232 special, one content listed twice (<fim_suffix>)
+```
   vocab quirks: gemma1/2 have 255 byte tokens (<0x09> missing; "\t" is a vocab char, so no text needs it);
   yi's ids have holes (63992 strings, max id 63999); every file: one string per id, no merge involving a
   byte token, merged ids NOT rising with rank (so TOKS_TF_IDS_AS_RANK never applies).
 
 
-2. segments: added tokens around the text model
+2\. segments: added tokens around the text model
 ------------------------------------------------
 
 Input: text (valid utf-8; invalid bytes in §9), the mode (SPEC §3.2), post-processing on or off.
@@ -136,41 +148,49 @@ Input: text (valid utf-8; invalid bytes in §9), the mode (SPEC §3.2), post-pro
   2.1 phase 0. The added tokens with normalized=false are found in the raw text with hf's per-match policy,
       exactly docs/kernels.md §4 (leftmost-longest, mode, single_word, lstrip, rstrip, resume at the raw
       match end). What lies between the accepted matches are the phase-0 gaps.
+
   2.2 phase 1. Each phase-0 gap g is normalized BY ITSELF (§3), giving N(g); an empty N(g) yields nothing.
       The added tokens with normalized=true are found in N(g), with the same policy, by their NORMALIZED
       FORM: the content run through the same normalizer chain as a string of its own. With T1 that is
-      "▁" + content: llama2's "</s>" is matched as "▁</s>" only, i.e. at the start of a gap or after a
-      space ("a </s>" -> ▁a, ▁</s>; "a</s>" -> the chars < / s > as text). With no normalizer the form is
+      "▁" + content: llama2's "`</s>`" is matched as "`▁</s>`" only, i.e. at the start of a gap or after a
+      space ("`a </s>`" -> ▁a, `▁</s>`; "`a</s>`" -> the chars < / s > as text). With no normalizer the form is
       the content. A form that normalizes to "" is refused (§11). toks matches them on the raw gap
       (docs/notes/c-core.md config.c §9, segment.c §5): a content holding no ' ' or ▁, at the gap start or after
       a raw ' ' / ▁ that the token absorbs; the gap's units after such a token get no prefix, and a token that
-      absorbed the gap's first char leaves a lone "▁" before it (" <s>" -> ▁ (0, 1), ▁<s> (0, 4)).
+      absorbed the gap's first char leaves a lone "▁" before it ("` <s>`" -> ▁ (0, 1), `▁<s>` (0, 4)).
+
   2.3 the empty-span rule (kernels.md §4 does not say it; hf does it): lstrip moves a match's start left
       over whitespace but never before the previous accepted split's end; when the previous token's rstrip
       run covers this match, the clamp can put start at or past stop:
+```
         start == stop  the token vanishes: no id, no text; the gap before it is still emitted, and the
                        next split starts at stop
         start >  stop  hf panics ("AddedVocabulary bad split"): the encode fails
       (needs a token with lstrip inside the whitespace run a previous rstrip token consumed; no pinned
       file has lstrip.)
+```
   2.4 pieces. Each remaining split s (a slice of N(g) between phase-1 matches) goes through the
       pre-tokenizer (§4) together with its original offset; every resulting piece goes through the model
       (§5); the ids follow in text order, an accepted added token contributes its id.
+
   2.5 modes. ALL: both phases. NONSPECIAL: matches of special tokens are dropped in both phases (their
       bytes stay text, never rescanned; kernels.md §4 step 1). NONE: no added token is matched; the whole
       text is one phase-0 gap, normalized and pre-tokenized as such.
+
   2.6 an empty text yields no ids (post-processing still applies).
 
 
-3. normalizers: applied in order to each phase-0 gap as a whole
+3\. normalizers: applied in order to each phase-0 gap as a whole
 -----------------------------------------------------------------
 
+```
   Prepend(p)        if the string is non-empty: p + string. It does not look at what is already there
                     (a gap starting with "▁" becomes "▁▁...").
   Replace(String pat, content)
                     every leftmost non-overlapping occurrence of the literal pat (scanning left to right)
                     is replaced by content. Regex patterns and an empty pat are refused (§11).
   Sequence[...]     each in order.
+```
 
   T1 on "a b" -> "▁a▁b"; on " a" -> "▁▁a"; T2 on " a" -> "▁a". Only U+0020 is replaced: tab, U+00A0,
   U+3000, \n stay what they are.
@@ -180,10 +200,11 @@ Input: text (valid utf-8; invalid bytes in §9), the mode (SPEC §3.2), post-pro
   the chars Replace writes carry the offset of the LAST char of the occurrence they replace.
 
 
-4. pre-tokenizers: applied to each split of §2.4
+4\. pre-tokenizers: applied to each split of §2.4
 -------------------------------------------------
 
   4.1 Metaspace(r, prepend_scheme, split), on a split s whose first char has original offset o:
+```
         1. every U+0020 of s becomes r.
         2. if s is non-empty and does not start with r (after step 1), r is prepended when
              always   -
@@ -195,26 +216,32 @@ Input: text (valid utf-8; invalid bytes in §9), the mode (SPEC §3.2), post-pro
       json: replacement is one char; prepend_scheme defaults to always; split defaults to true; the legacy
       add_prefix_space=false is accepted only with prepend_scheme never (hf refuses the file otherwise),
       add_prefix_space=true changes nothing.
+```
   4.2 Split(String pat, behavior, invert) on s: the matches are the leftmost non-overlapping occurrences of
       the literal pat; s is covered by matches and the non-matches between them (invert swaps the two
       kinds); then, as hf's NormalizedString::split:
+```
         Removed             the non-matches
         Isolated            every part
         MergedWithPrevious  a match joins the part before it (a leading match stands alone)
         MergedWithNext      a match joins the part after it (scanning from the end; a trailing match alone)
         Contiguous          consecutive parts of the same kind join
       empty pieces are dropped. Regex patterns and an empty pat are refused (§11).
+```
   4.3 Sequence[...]: each pre-tokenizer in order, on every split the previous one produced; each split keeps
       the original offset of its own first char.
+
   4.4 no pre-tokenizer: s is one piece. With T1 / T2 / T3 the whole normalized gap is ONE bpe piece: a 1 MiB
       paragraph without added tokens is one piece of 1 MiB (the model's cost term is per gap, not per word).
 
 
-5. the model: hf BPE on one piece P (a non-empty string)
+5\. the model: hf BPE on one piece P (a non-empty string)
 ---------------------------------------------------------
 
   5.1 ignore_merges. If set and P is a model-vocab string: [its id], nothing else runs.
+
   5.2 symbols. Walk the chars c of P in order with pending = none:
+```
         a. c, as a one-char string, is in the model vocab: emit pending if any (pending = none), then
            emit id(c).
         b. else, byte_fallback is set and EVERY byte b of c's utf-8 has the model-vocab token "<0xHH>"
@@ -225,6 +252,7 @@ Input: text (valid utf-8; invalid bytes in §9), the mode (SPEC §3.2), post-pro
            makes the encode fail (only when this step runs).
         d. else: c contributes nothing (dropped silently).
       At the end, emit pending if any.
+```
   5.3 merges. The merge list in file order ("left right" strings or [left, right] pairs; for strings, those
       starting with "#version" are dropped first, then ranks are the indices); merge (a, b) of rank k joins
       adjacent symbols id(a), id(b) into id(a + b); a pair listed twice keeps its LAST rank; left, right
@@ -247,6 +275,7 @@ Input: text (valid utf-8; invalid bytes in §9), the mode (SPEC §3.2), post-pro
       the 8 MiB merge table only when it is the least; exact (every pair of rank < 8,192 is in it), and the
       merge-table probes of a gemma 4 en word fall from 15.1 to 3.3, yet cold ran at 0.64-0.82x on gb10e
       (0.70x on M2): the merge table sits in L2 / L3 on these cores, so the second lookup only adds work.
+
   5.4 output: the symbols' ids in order.
 
   Examples (llama2): "▁hello" -> [22172]; "😀" -> <0xF0> <0x9F> <0x98> <0x80> = [243, 162, 155, 131];
@@ -256,6 +285,7 @@ Input: text (valid utf-8; invalid bytes in §9), the mode (SPEC §3.2), post-pro
 
   preconditions (the loader refuses a file without them, by name, so every implementation that copies the rule must
   copy the refusals too):
+```
     (i)   one string per id: no two model-vocab strings share an id [model.vocab: two strings share an id].
           Without it (b) below fails: hf loads vocab {"a": 0, "q": 0, "b": 1, "qb": 2} with the merge "q b"
           and encodes "ab" as [2] (the symbol of "a" has id 0, the merge is keyed by ids), while no vocab
@@ -264,12 +294,14 @@ Input: text (valid utf-8; invalid bytes in §9), the mode (SPEC §3.2), post-pro
     (iii) ignore_merges off (with it toks makes no cut at all: (e) below).
     (iv)  no continuing_subword_prefix / end_of_word_suffix [model continuing_subword_prefix]: merged strings
           would not be plain concatenations.
+```
 
   theorem. Let P be a piece, (i)-(iv) hold, and p (0 < p < |P|) a char boundary whose chars x = P[p-1] and
   y = P[p] are both one-char model-vocab strings, and no model-vocab string contains x immediately followed
   by y. Then model(P) = model(P[:p]) ++ model(P[p:]).
 
   proof.
+```
     (a) the symbols factorize. x is a vocab char, so §5.2 step a leaves nothing pending after it: the walk
         over P[:p] emits exactly what the walk over P emits up to p, ending with id(x); y is a vocab char,
         so the walk over P[p:] starts with id(y) from the same empty state the walk over P is in at p. The
@@ -287,6 +319,7 @@ Input: text (valid utf-8; invalid bytes in §9), the mode (SPEC §3.2), post-pro
         takes next; likewise on the right. The loop ends when neither side has a merge, i.e. when both
         separate loops have ended: the result is model(P[:p]) ++ model(P[p:]).
     (e) ignore_merges must be off: hf first looks the WHOLE piece up (§5.1), which words cannot reproduce.
+```
   Applying the theorem at every such boundary encodes a piece word by word with identical ids. The test is
   local (two chars) and conservative: (c) needs only the strings a merge can produce, so any superset of
   them will do; toks uses the reachable strings of §6.5 (all of them but those holding a char the text
@@ -294,6 +327,7 @@ Input: text (valid utf-8; invalid bytes in §9), the mode (SPEC §3.2), post-pro
   byte-level included (there the chars are the alphabet's).
 
   the compiled rule (spm_build.c; toks_spm_cut_between in spm.h), on the IMAGES of the input chars (§6):
+```
     - the pair set: every adjacent pair x y inside a reachable vocab string with x and y both one-char
       vocab strings, keyed id(x) << 21 | id(y), open addressing at load <= 1/4 (K7 reads two slots at once and
       they mostly decide). gemma 4: 33,945 pairs in 262,144 slots = 2 MiB.
@@ -306,6 +340,7 @@ Input: text (valid utf-8; invalid bytes in §9), the mode (SPEC §3.2), post-pro
       those same functions. The scan (toks_spm_encode) reads 8 ASCII bytes after an ASCII byte in one step,
       8 bit tests, and every other char by the per-char rule; it collects a 64-byte window's word starts as
       a bit mask before it encodes any of its words, so no branch waits on where a word ends.
+```
   The one gemma 4 vocab string with a char other than "▁" right before "▁" is ">▁</" (id 107068, also in
   gemma 3 / 3n), so ">" is the only char after which "▁" certifies nothing; llama 2, mistral, yi, phi-3,
   gemma 1 / 2 have no such string at all. Checked in §10: the python model word by word, the c side word by
@@ -358,7 +393,7 @@ Input: text (valid utf-8; invalid bytes in §9), the mode (SPEC §3.2), post-pro
   [dc, ab] only with the (x, t) term (without it [d, cab]).
 
 
-6. tables, not text: the text model folded into the char table
+6\. tables, not text: the text model folded into the char table
 ---------------------------------------------------------------
 
 the maintainer doctrine (2026-10-04): "copy memory as little as needed"; transform the tables, not the text. toks
@@ -367,6 +402,7 @@ symbols (§3-§5.2) from tables compiled at load. This section states that desig
 ids on every input, including inputs that hold U+2581 themselves.
 
   6.1 the fold. Read the text model's steps in order and keep (phi, pi):
+```
         phi  a map char -> char, the identity but on its sources; pi  the prefix char, or none.
         Replace(a -> b), a and b one char each:   phi := (a -> b) o phi; pi := b if pi == a
         Prepend(p), p one char:                   pi := p (a second Prepend is refused)
@@ -379,6 +415,7 @@ ids on every input, including inputs that hold U+2581 themselves.
       the whole piece up, which needs its image); an image phi(c) != c or a prefix that is not a one-char
       vocab string (then its symbols would be the IMAGE's fallback bytes, more symbols than input bytes).
       No pinned or census file needs any of them.
+```
 
   6.2 lemma (normalization is char-wise). For a gap g = c1 .. cn (n >= 1) and a text model the fold accepts,
       N(g) = [pi] phi(c1) .. phi(cn); N("") = "".
@@ -395,6 +432,7 @@ ids on every input, including inputs that hold U+2581 themselves.
       phase-1 matches), at_start = u begins at input offset 0 and the call is not a TOKS_CONTINUATION.
       u's string as hf's pre-tokenizer sees it is [pi] phi(u) (6.2); toks gives u ONE virtual leading
       symbol, the prefix char's id, when
+```
         GAP     pi is set (normalizer Prepend): every non-empty gap;
         ALWAYS  Metaspace always: phi(u[0]) != r;
         FIRST   Metaspace first: phi(u[0]) != r and at_start;
@@ -402,6 +440,7 @@ ids on every input, including inputs that hold U+2581 themselves.
       split = true a piece starts before every input char whose image is r, except at the unit's first
       position (the prefix's when there is one): §4.1 step 3 on [prefix] phi(u). A Split that never cuts
       (§1.1) is nothing. So hf's pieces are toks' pieces with phi applied and the prefix symbol in front.
+```
 
   6.4 theorem (the fold). Under 6.1, for every input, toks' ids equal hf's.
       proof. By 6.3 the pieces agree. In one piece, hf's §5.2 walk reads the image chars phi(c); toks reads
@@ -528,6 +567,7 @@ ids on every input, including inputs that hold U+2581 themselves.
   6.8 the builder (spm_build.c). Two phases: A, a temporary block (the raw char table, byte2id, the reachable ids
       as a fixpoint over the merges, the spanned pairs counted in a table sized by the vocab's bytes); B, the
       block the context keeps, sized exactly:
+```
         the fold          phi (Replace steps, Metaspace's U+0020 -> replacement), the prefix, its mode
         byte2id           the <0xHH> id of every byte (TOKS_SPM_NONE when missing)
         char table        the entry of every input code point: its image's id, small index, PAIRED
@@ -538,9 +578,10 @@ ids on every input, including inputs that hold U+2581 themselves.
         pairs + cut       the spanned pairs of reachable strings keyed by ids (§5.5) at load <= 0.5, the 129 x
                           129 cut bitmap, the scan's 128 x 128 byte-pair table (spm.h cut_ab)
         holes             ids without any string (decode skips them)
+```
 
 
-7. post-processing
+7\. post-processing
 -------------------
 
   TemplateProcessing, single sequence: the ids of every SpecialToken before $A (each expands to its
@@ -548,11 +589,11 @@ ids on every input, including inputs that hold U+2581 themselves.
   post-processing on (hf add_special_tokens=true); off: nothing. No post-processor: nothing.
 
 
-8. decode: ids -> text
+8\. decode: ids -> text
 -----------------------
 
   8.1 token strings. Per id in order: an added token's string is its NORMALIZED FORM when it has
-      normalized=true and the tokenizer has a normalizer (llama2: "▁<s>"), else its content; any other id
+      normalized=true and the tokenizer has a normalizer (llama2: "`▁<s>`"), else its content; any other id
       its model-vocab string; an id with neither (an id hole, an id beyond the table) is skipped.
       Precisely (hf's normalized_cache, keyed by id and only ever written while the list is read): a
       normalized token whose form differs from its content stores the form under its id; the last token
@@ -560,25 +601,30 @@ ids on every input, including inputs that hold U+2581 themselves.
       content. Two tokens can share an id when the vocab has id holes (an added-only token gets
       vocab.len(), which can be a vocab id): then a stale form outlives its token.
       skip_special_tokens drops a string that EQUALS the content of a special added token. llama2's
-      "▁<s>" never equals "<s>": hf 0.23.2 decodes [1, 22172] to "<s> hello" with skip_special_tokens on
+      "`▁<s>`" never equals "`<s>`": hf 0.23.2 decodes [1, 22172] to "`<s> hello`" with skip_special_tokens on
       and off (kept exactly). toks builds each id's string by this rule and sets decode's skip bit from it at
       compile, for every family (compile.c): an added id's bit is whether its string equals some special's content;
       K1's index holds the token that holds each id, as hf's tries do (a shadowed token is never matched).
+
   8.2 the chain: each decoder maps the list of strings to a new list, in order; the result is the
       concatenation of the last list. No decoder: the strings joined with " ".
+
   8.3 Replace(String p, c): in every string, p -> c (leftmost non-overlapping).
       ByteFallback: a string is a byte token when it is exactly 6 bytes, starts "<0x", ends ">" and its
       bytes 3..4 parse as Rust's u8::from_str_radix(.., 16): two hex digits of either case, or "+" and one
       hex digit ("<0x+F>" is byte 0x0F). Each maximal run of consecutive byte tokens becomes ONE string:
       the run's bytes when they are valid utf-8 as a whole, else one U+FFFD per byte of the run (not per
       maximal subpart: <0xE2> <0x41> gives two U+FFFD, the "A" is lost). Other strings pass unchanged.
+
   8.4 Fuse: one string, the concatenation. Strip(c, start, stop): per string, drop up to `start` leading
       chars equal to c and up to `stop` trailing ones; hf panics when stop exceeds the string's length or
       the two cuts cross (no pinned file has stop > 0).
+
   8.5 Metaspace(r, prepend_scheme): per string i, every r becomes " ", except in string 0 (the first that
       survived 7.1) when prepend_scheme != never: there EVERY r is removed, not just a leading one.
   D1 on [▁hello, ▁world] -> " hello world" -> strip one leading " " -> "hello world"; D2 keeps the leading
   space: gemma decodes [▁hello] to " hello".
+
   8.6 toks runs the chain in one pass into the caller's buffer (no scratch, spm_c.c toks_spm_decode): the
       accepted chains are at most one per-token step (Replace or Metaspace, whose strings hold no byte-token
       char, so they never change which strings are byte tokens), then ByteFallback, Fuse, Strip, in this
@@ -587,17 +633,17 @@ ids on every input, including inputs that hold U+2581 themselves.
       cap are counted, not written.
 
 
-9. notes that bite
+9\. notes that bite
 -------------------
 
-  - Prepend runs per phase-0 GAP: with T1, "a<s>b" in tinyllama (normalized=false specials) gives ▁a, <s>,
+  - Prepend runs per phase-0 GAP: with T1, "`a<s>b`" in tinyllama (normalized=false specials) gives ▁a, `<s>`,
     ▁b: every gap after an added token gets its own "▁". Metaspace first (T4) gives the prefix to the first
-    split only: mistral "<s>b" -> <s>, b (no ▁).
-  - llama2's normalized=true specials (§2.2): "<s>" is only recognized after a space or at a gap start, and
-    the space before it is consumed by the match ("a <s> b" -> ▁a, ▁<s>, ▁b). The re-saved llama 2 files
+    split only: mistral "`<s>b`" -> `<s>`, b (no ▁).
+  - llama2's normalized=true specials (§2.2): "`<s>`" is only recognized after a space or at a gap start, and
+    the space before it is consumed by the match ("`a <s> b`" -> ▁a, `▁<s>`, ▁b). The re-saved llama 2 files
     (tinyllama, unsloth) flip this to normalized=false; the two are different tokenizers.
-  - decode of llama2's specials does not skip them (§8.1), and their string carries the "▁": " <s>" in
-    the middle of a decode, "<s>" at the front after Strip.
+  - decode of llama2's specials does not skip them (§8.1), and their string carries the "▁": "` <s>`" in
+    the middle of a decode, "`<s>`" at the front after Strip.
   - Prepend never checks for an existing "▁"; Metaspace always / first do. A text beginning with " " gives
     "▁▁..." under T1 and "▁..." under T4.
   - only U+0020 becomes "▁". Every other whitespace char is a plain char (tab is <0x09> in llama, a vocab
@@ -614,9 +660,9 @@ ids on every input, including inputs that hold U+2581 themselves.
   - no pre-tokenizer (or gemma's Split that never cuts) means one bpe piece per gap (§1.1, §4.4): the merge
     loop must handle pieces as long as the text (O(m log m) per piece with a heap, as hf); §5.5's cuts give
     the same ids word by word.
-  - gemma 4 instruct and base files differ only in the template: base adds <bos> (2), instruct adds nothing.
+  - gemma 4 instruct and base files differ only in the template: base adds `<bos>` (2), instruct adds nothing.
   - gemma 3 / 3n / 4 have the vocab string ">▁</" (gemma 4 id 107068): a blanket "cut before every ▁" is
-    WRONG for them: hf encodes "<p> </p>" as <, p, >▁</, p, > (the merge crosses the space). The pair test
+    WRONG for them: hf encodes "`<p> </p>`" as <, p, >▁</, p, > (the merge crosses the space). The pair test
     of §5.5 is what certifies.
   - merge ranks are NOT monotone in the merged id for any pinned file: the rank must be stored (rank2id).
   - the empty-span rule of §2.3 is new relative to kernels.md §4 (not folded in there yet).
@@ -634,7 +680,7 @@ ids on every input, including inputs that hold U+2581 themselves.
     model takes step 5.2 b for it (its <0xHH> token) or c / d when that token is missing. tokref decides.
 
 
-10. evidence
+10\. evidence
 -------------
 
   Every number below is a run's output; the logs stay on the host named. hf is
@@ -672,7 +718,7 @@ ids on every input, including inputs that hold U+2581 themselves.
        linux-x86_64 (tr9970x, -j8, load 4.71): every suite 0 failures. test_spm: 53,939 checks (13 hf-generated
        fixtures through toks_load / toks_encode / toks_pieces / toks_decode, both encode paths, pieces against
        hf's pre-tokenizer offsets, 14 refusals by name, the gemma 4 goldens in modes NONE and ALL, its pieces,
-       <bos> and skip-special decode); test_targets: gemma-4 compiles (vocab 262144, merges 514906, added 24).
+       `<bos>` and skip-special decode); test_targets: gemma-4 compiles (vocab 262144, merges 514906, added 24).
 
   10.3 the python model against hf (tests/model/run_spm_fuzz.py, 20 processes per host on the GB10 boxes):
          real files: 23,300,000 texts over the 18 pins (1,000,000 for each of gemma4, gemma4-base, yi-dolphin,
@@ -687,6 +733,7 @@ ids on every input, including inputs that hold U+2581 themselves.
          60,000,000 encodes, 23,948,630 decodes, 5,002,818 pieces, 15,002,818 word-by-word: 0 mismatches
          (gb10e). The run before found two hf rules the model then took in (§8.1's id-keyed normalized
          cache; single_word's \w is hf's own, §9).
+
   10.4 mutants (tests/model/spm_mutants.py --synthetic 300 --synth-n 40 --n 300; gb10c, one process, load
        3.59 before): each breaks one rule of this file (§5.2 unk / fuse / fallback, §5.3 ties / duplicates, §5.1
        ignore_merges, §4.1 first / split, §3 Prepend, §8.3 byte runs, §8.1 skip_special, §2.2 / §2.3 phase 1,
@@ -694,7 +741,7 @@ ids on every input, including inputs that hold U+2581 themselves.
        every one: 17 / 17 killed, the unmutated baseline 0 mismatches.
 
 
-11. what toks accepts, and the c side
+11\. what toks accepts, and the c side
 --------------------------------------
 
   config.c routes a tokenizer.json whose model is BPE (or untyped) and which has no ByteLevel normalizer,
@@ -702,6 +749,7 @@ ids on every input, including inputs that hold U+2581 themselves.
   the decoder; config.c the added tokens and the post-processor); spm_build.c refuses what the fold (§6.1)
   cannot absorb. Anything else is TOKS_E_UNSUPPORTED with the name in brackets, or TOKS_E_FORMAT where hf
   refuses the file too:
+```
     model        type BPE or untyped; dropout null [model dropout]; continuing_subword_prefix /
                  end_of_word_suffix null or "" [model continuing_subword_prefix]; any fuse_unk, byte_fallback;
                  ignore_merges only with the identity text model [ignore_merges with a Replace / Prepend /
@@ -721,11 +769,13 @@ ids on every input, including inputs that hold U+2581 themselves.
     added        config.c's readers (m1a: single_word and lstrip / rstrip refused, a repeated content
                  refused); normalized=true refused under a normalizer (§6.7)
     truncation / padding: null (config.c)
+```
   the python model (tests/model/spm_model.py) accepts more: any literal Split, Metaspace first after a
   normalizer (with §3's original offsets), normalized added tokens. No census file needs what the c side
   refuses but phase 1 under a normalizer (llama 1, the 2023 llama 2 file) and lstrip / rstrip (phi-3).
 
   the c side (all in toks_load / toks_encode / toks_pieces / toks_decode):
+```
     load      config.c -> compile.c (tok_off / tok_bytes: the raw strings; the added-token index; the
               template) -> spm_build.c (one block: byte2id, the folded char table, the merge table of
               reachable merges and rank2id, the pair set, the cut bitmap, the holes). Gemma 4: 4,449,216 +
@@ -734,4 +784,5 @@ ids on every input, including inputs that hold U+2581 themselves.
               caller's bytes finds pieces and certified words, each word from the cache or the model
               (§5.2-§5.3, a heap of (rank, position) over the word's symbols, work <= 32 bytes per byte).
     decode    toks_spm_decode (§8.6).
+```
   Not yet: asm (the rent rule), phase 1 under a normalizer, the static words table for spm.

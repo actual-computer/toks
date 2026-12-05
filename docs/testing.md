@@ -6,7 +6,7 @@ docs/hardening.md lists the safety nets beyond it and docs/fuzz.md the fuzzing. 
 that need a build of their own.
 
 
-1. the guard geometry: make test-guard
+1\. the guard geometry: make test-guard
 --------------------------------------
 
 The kernel geometry (SPEC §14.3, docs/kernels.md §1) puts a text buffer's start and end flush against a no-access
@@ -25,7 +25,7 @@ geometry applies that geometry to every table and every scratch region, and chec
     tools/remote.sh <host> 'taskset -c 10-14 make -j5 test-guard'      a gb10's A725 cores (tr9970x: CCD0, 0-7,32-39)
     sh tests/common/guard_mutant.sh -j8    the teeth: seven planted bugs, each must be caught as 1.2 says
 
-Each run builds the library and every test program in its own directory (build/<os>-<isa>-guard1, -guard2) with
+Each run builds the library and every test program in its own directory (`build/<os>-<isa>-guard1`, -guard2) with
 -DTOKS_GUARD=1 or 2. It then runs every test program as make test does, and one line says how each run went. The
 object audits and the size budget stay with make test, since they read the shipped objects. Posix only (mmap,
 mprotect).
@@ -35,7 +35,7 @@ CI: test.yml runs both tiers after make test on every pull request, on linux x86
 runs each tier again after that tier's parity job, on both isas.
 
 When it fails. A program that reads or writes outside a table or region dies on the fault. Before it dies, the guard
-names the fault in one line (tests/common/guard.c, gfault): "guard: fault at <address>: byte <i> of a table of <n>
+names the fault in one line (tests/common/guard.c, gfault): "guard: fault at `<address>`: byte `<i>` of a table of `<n>`
 bytes", or of a scratch region. Byte n is the first past the end, which run 1 catches; byte -1 is the last before the
 start, which run 2 catches. A pointer that did not come from toks_tab shows as a byte of a sealed block, and a scratch
 offset in no region as the poison area. A fault anywhere else gets no line. make test-guard prints the program's
@@ -51,8 +51,8 @@ mutant (a write past the work region into the bounce):
     make guard-run (auto): FAIL: test_e2e test_state test_state_hash
     make test-guard (auto): run 1 FAIL, run 2 FAIL
 
-The code that made the access is the top of the program's backtrace in that build directory: gdb -batch -ex run -ex bt
-<program> (lldb on macOS). For the scratch mutant it is k5_run, called from toks_round. A placement the seal refuses
+The code that made the access is the top of the program's backtrace in that build directory: `gdb -batch -ex run -ex bt
+<program>` (lldb on macOS). For the scratch mutant it is k5_run, called from toks_round. A placement the seal refuses
 stops the load instead: the program prints the seal's line and aborts, and its .rc holds 134:
 
     guard: tables overlap in their block: [0, +4784) and [4783, +299)
@@ -60,6 +60,7 @@ stops the load instead: the program prints the seal's line and aborts, and its .
 
 What changes in that build (src/core/core.h; the hooks are tests/common/guard.c):
 
+```
   tables     Every table pointer a builder forms comes from toks_tab(block, o, n, x) or toks_tab_ar(arena, n,
              align, x).
              - In the guard build each table is a mapping of its own, with a no-access page on each side. It is kept
@@ -88,6 +89,7 @@ What changes in that build (src/core/core.h; the hooks are tests/common/guard.c)
              start is aligned to the declared alignment only.
   run 2      Its start is flush against the no-access page before it. A zero-length table or region still gets one
              body page, so in run 2 its pointer is readable for a page; in run 1 it sits on the no-access page.
+```
 
 So a byte read or written outside a table or a region faults on first touch, from C or from asm, in one run or the
 other, and a table placed outside its block or over another stops the load.
@@ -96,7 +98,7 @@ The shipped build. Every hook is the expression it stands for (TOKS_GUARD_HOOK i
 p, memset), and no production .c names TOKS_GUARD. The per-call code is the same machine code as without the hooks:
 compare the disassembly of api.o, gen.o, uni_api.o, wp_api.o, stream.o and the kernels' objects with master's.
 
-The extents. layout.h declares every table's extent next to toks_tables, TOKS_X_<TABLE> = { pad, align }: how far
+The extents. layout.h declares every table's extent next to toks_tables, `TOKS_X_<TABLE>` = { pad, align }: how far
 past its end a reader may read (its builder reserves the pad) and the alignment a reader may assume. A kernel reads
 a table only inside [p, p + n + pad) (docs/kernels.md §1). Every declaration starts at pad 0 and its element's
 alignment. A read that leans on undeclared padding faults in run 1 and is a finding: fixed, or declared with its
@@ -115,7 +117,7 @@ tests/c/test_guard.c checks the geometry itself. For a context of each family:
   table past the block's end, across it, or over another stops the load.
 
 The parity driver under the geometry, on the light sample tools/release/rc_host.sh runs (its case files are
-build/rc/cases/<target>-{ids,pieces}.jsonl):
+`build/rc/cases/<target>-{ids,pieces}.jsonl`):
 
     make GUARD=1 BUILD_DIR=build/linux-arm64-guard1 build/linux-arm64-guard1/libtoks.a
     clang -std=c17 -O2 -DTOKS_GUARD=1 -Iinclude -Isrc/core -Isrc/platform -Itests/common tests/driver/toks_driver.c \
@@ -144,6 +146,7 @@ Not covered here:
 At adb55f8 (master 7a80008 merged), untimed, each host on its gate cores. "pass" is every program exit 0 with no
 fault; load is the 1-minute average before -> after:
 
+```
   host         cores            step                                   auto            scalar          load
   gb10c        A725 10-14       make test (shipped)                    45 pass         45 pass         0.25 -> 5.87
                                 make test-guard, run 1 / run 2         90 pass         90 pass         5.87 -> 6.20
@@ -153,6 +156,7 @@ fault; load is the 1-minute average before -> after:
                                 make test-guard, run 1 / run 2         90 pass         90 pass         7.07 -> 9.67
                                 tests/common/guard_mutant.sh           9 of 9 outcomes as 1.2 says     9.67 -> 4.68
                                 light parity, run 1 + run 2            21 + 21 PASS    21 + 21 PASS    4.68 -> 6.91
+```
 
 test_guard is 573 checks with 0 failures in every run and tier. tr9970x (CCD0 0-7,32-39) passed the same matrix at
 6fa887d, before 7a80008. The developer laptop (macOS arm64, 16 KiB pages, not a receipt host) passed make test in both
@@ -175,14 +179,15 @@ every builder's placement passed the seal.
 
 Two in the geometry itself, both fixed:
 
-  bounds     tok_bytes and the vocabulary's pool were guard tables of their bound, not of their contents: 13 B
-             (gpt2) to 12,876 B (nemotron3-4b) of mapped slack past the last token's bytes. toks_tab_fit.
-  the seal   CI's linux x86-64 job, scalar tier, run 1: test_bound stopped at load with "tables overlap in their
-             block: [2048, +40) and [2048, +0)". An empty table shares its offset with the next one, and the check
-             compared neighbours in an order that test_bound's workers (loading and freeing in parallel) make
-             arbitrary. Empty tables now take no part in the overlap check. The same reading showed a hole: a table
-             wholly past its block's end passed. test_guard's seal cases fail twice with the old check, once for
-             each.
+  **bounds**    tok_bytes and the vocabulary's pool were guard tables of their bound, not of their contents: 13 B
+                (gpt2) to 12,876 B (nemotron3-4b) of mapped slack past the last token's bytes. toks_tab_fit.
+
+  **the seal**  CI's linux x86-64 job, scalar tier, run 1: test_bound stopped at load with "tables overlap in their
+                block: [2048, +40) and [2048, +0)". An empty table shares its offset with the next one, and the check
+                compared neighbours in an order that test_bound's workers (loading and freeing in parallel) make
+                arbitrary. Empty tables now take no part in the overlap check. The same reading showed a hole: a table
+                wholly past its block's end passed. test_guard's seal cases fail twice with the old check, once for
+                each.
 
 The teeth (tests/common/guard_mutant.sh: each mutant on a copy of the tree, shipped and both runs). A fault counts
 only with the guard's "guard: fault at" line and an abort only with the seal's message; any other death is a crash,
@@ -190,23 +195,29 @@ which no mutant wants. A run marked - may go either way: it is the other run's j
 guard page depends on the page size. The outcomes below are gb10c's and aimax395b's for all seven (tr9970x's too, for
 extent, bound and overlap):
 
-  extent     toks_compile_cls_flags reads cls_ascii[0..128], one byte past the 128-byte table. Shipped, test_e2e
-             passes. Run 1 faults at load: "byte 128 of a table of 128 bytes". Run 2 passes, since the overrun is at
-             the end.
-  start      toks_compile_cls_flags reads cls_ascii[-1]. Shipped and run 1 pass; run 2 faults at load: "byte -1 of a
-             table of 128 bytes".
-  arena      bpe_build reads byte2id[256], one u32 past an arena table (toks_tab_ar). Shipped passes, run 1 faults at
-             load ("byte 1024 of a table of 1024 bytes"), run 2 passes.
-  scratch    k5_run writes the byte after the work region before K5 runs, the bounce's first (contexts without the
-             generic engine's lists). Shipped passes, since K5 writes the bounce over it; run 1 faults on the first
-             encode ("byte 24832 of a scratch region of 24832 bytes"); run 2 is - (it faulted on aimax395b's 4 KiB
-             pages, where one context's work region is exactly 3 pages).
-  bound      decode's block one byte short of its two tables (stream.c dec_block_bytes), so dec_len's last byte lies
-             in the page's slack. Shipped, test_stream passes. Both runs stop at load: "a table of 299 bytes at
-             offset 4784 runs past its block of 5082".
-  take       bpe_build takes one more arena table that no context pointer holds. Shipped test_guard passes; in both
-             runs test_guard fails ("a table pointer tables_of misses") on every byte-level context it loads, and
-             among its fixtures on exactly the three byte-level ones (gpt2style, dsv3style, nosplit). gpt2, from the
-             tokenizer cache, fails too where the cache has it; the script does not count it.
-  overlap    dec_len placed one byte early, over the last slot's 16th byte. Shipped, test_stream sees 3 wrong
-             decodes. Both runs stop at load: "tables overlap in their block: [0, +4784) and [4783, +299)".
+  **extent**   toks_compile_cls_flags reads cls_ascii[0..128], one byte past the 128-byte table. Shipped, test_e2e
+               passes. Run 1 faults at load: "byte 128 of a table of 128 bytes". Run 2 passes, since the overrun is at
+               the end.
+
+  **start**    toks_compile_cls_flags reads cls_ascii[-1]. Shipped and run 1 pass; run 2 faults at load: "byte -1 of a
+               table of 128 bytes".
+
+  **arena**    bpe_build reads byte2id[256], one u32 past an arena table (toks_tab_ar). Shipped passes, run 1 faults at
+               load ("byte 1024 of a table of 1024 bytes"), run 2 passes.
+
+  **scratch**  k5_run writes the byte after the work region before K5 runs, the bounce's first (contexts without the
+               generic engine's lists). Shipped passes, since K5 writes the bounce over it; run 1 faults on the first
+               encode ("byte 24832 of a scratch region of 24832 bytes"); run 2 is - (it faulted on aimax395b's 4 KiB
+               pages, where one context's work region is exactly 3 pages).
+
+  **bound**    decode's block one byte short of its two tables (stream.c dec_block_bytes), so dec_len's last byte lies
+               in the page's slack. Shipped, test_stream passes. Both runs stop at load: "a table of 299 bytes at
+               offset 4784 runs past its block of 5082".
+
+  **take**     bpe_build takes one more arena table that no context pointer holds. Shipped test_guard passes; in both
+               runs test_guard fails ("a table pointer tables_of misses") on every byte-level context it loads, and
+               among its fixtures on exactly the three byte-level ones (gpt2style, dsv3style, nosplit). gpt2, from the
+               tokenizer cache, fails too where the cache has it; the script does not count it.
+
+  **overlap**  dec_len placed one byte early, over the last slot's 16th byte. Shipped, test_stream sees 3 wrong
+               decodes. Both runs stop at load: "tables overlap in their block: [0, +4784) and [4783, +299)".
