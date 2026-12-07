@@ -217,6 +217,7 @@ _Static_assert(offsetof(timg_jpeg_source_mgr, skip_input_data) == 32u, "skip_inp
 enum {
     TIMG_JCS_GRAYSCALE = 1,
     TIMG_JCS_RGB       = 2,
+    TIMG_JCS_YCBCR     = 3,
     TIMG_JCS_CMYK      = 4,
     TIMG_JCS_EXT_RGBX  = 7,
     TIMG_JDCT_ISLOW    = 0
@@ -411,6 +412,16 @@ static void jpeg_zero_out(toks_img_raw *out)
     out->pix = NULL;
 }
 
+#if defined(TIMG_JPEG_NATIVE)
+static int timg_try_native_jpeg(const toks_img_ctx *ctx, const timg_jpeg_decomp_hdr *header)
+{
+    /* Building entropy tables dominates small inputs. Use the bound codec there. */
+    return ctx->tier == TOKS_IMG_TIER_NEON && header->data_precision == 8 &&
+           header->num_components == 3 && header->jpeg_color_space == TIMG_JCS_YCBCR &&
+           (uint64_t)header->image_width * header->image_height >= (1u << 20);
+}
+#endif
+
 int64_t timg_dec_jpeg(const toks_img_ctx *ctx, const uint8_t *buf, uint64_t len, toks_img_raw *out)
 {
     if (out == NULL) {
@@ -484,6 +495,13 @@ int64_t timg_dec_jpeg(const toks_img_ctx *ctx, const uint8_t *buf, uint64_t len,
         goto cleanup;
     }
 
+#if defined(TIMG_JPEG_NATIVE)
+    if (timg_try_native_jpeg(ctx, cinfo)) {
+        rc = timg_native_jpeg_raw(buf, (size_t)len, out);
+        if (rc != TIMG_STREAM_FALLBACK) { goto cleanup; }
+        rc = TOKS_IMG_E_FORMAT;
+    }
+#endif
     uint32_t mode;
     if (comps == 1) {
         cinfo->out_color_space = TIMG_JCS_GRAYSCALE;
@@ -760,6 +778,13 @@ int64_t timg_jpeg_encode_stream(const toks_img_ctx *ctx, const uint8_t *buf, uin
         goto cleanup;
     }
 
+#if defined(TIMG_JPEG_NATIVE)
+    if (timg_try_native_jpeg(ctx, cinfo)) {
+        rc = timg_native_jpeg_encode(ctx, buf, (size_t)len, out_kind, out, cap, geo);
+        if (rc != TIMG_STREAM_FALLBACK) { goto cleanup; }
+        rc = TOKS_IMG_E_FORMAT;
+    }
+#endif
     uint32_t mode;
     uint32_t is_rgbx;
     uint32_t row_bpp;

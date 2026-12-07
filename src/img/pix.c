@@ -994,6 +994,95 @@ static void timg_h8(const toks_img_ctx *ctx, const uint8_t *src, uint8_t *dst,
     }
 }
 
+#if defined(TIMG_JPEG_NATIVE)
+/* Tile-local horizontal filter at the JPEG color conversion boundary.
+ * Coefficients are computed for the original full image. Tile-local bounds
+ * only rebase the source indices; the per-pixel integer rounding is identical. */
+enum { JPEG_TILE = 64 };
+struct timg_jpeg_filter {
+    timg_co co;
+    const toks_img_ctx *ctx;
+    uint8_t *rgbx;
+    int constant_exact;
+    uint32_t starts[];
+};
+void timg_jpeg_filter_free(timg_jpeg_filter *f)
+{
+    if (f) {
+        timg_co_free(&f->co);
+        free(f->rgbx);
+        free(f);
+    }
+}
+timg_jpeg_filter *timg_jpeg_filter_make(const toks_img_ctx *ctx, uint32_t w, uint32_t nw)
+{
+    unsigned groups = (nw + JPEG_TILE - 1u) / JPEG_TILE;
+    timg_jpeg_filter *f = calloc(1, sizeof(*f) + (size_t)groups * sizeof(uint32_t));
+    if (!f)
+        return NULL;
+    int linear = ctx->resample == TOKS_IMG_RESAMPLE_TORCH_U8_BILINEAR_AA;
+    if (timg_co_build(w, nw, 2, linear, &f->co)) {
+        timg_jpeg_filter_free(f);
+        return NULL;
+    }
+    f->constant_exact = 1;
+    for (unsigned x = 0; x < nw; x++) {
+        int64_t sum = 0;
+        const int32_t *k = f->co.kk_i32 + (size_t)x * (size_t)f->co.ksize;
+        for (int t = 0; t < f->co.bounds[2 * x + 1]; t++)
+            sum += k[t];
+        if (llabs(sum - (1 << 22)) * 255 >= (1 << 21)) {
+            f->constant_exact = 0;
+            break;
+        }
+    }
+    uint32_t max_span = 0;
+    f->ctx = ctx;
+    for (unsigned g = 0; g < groups; g++) {
+        unsigned x = g * JPEG_TILE, last = x + JPEG_TILE < nw ? x + JPEG_TILE - 1 : nw - 1;
+        int32_t *b = f->co.bounds;
+        unsigned start = (unsigned)b[2 * x], end = (unsigned)(b[2 * last] + b[2 * last + 1]);
+        unsigned span = end - start;
+        f->starts[g] = start;
+        if (span > max_span)
+            max_span = span;
+        for (unsigned j = x; j <= last; j++)
+            b[2 * j] -= (int32_t)start;
+    }
+    f->rgbx = malloc(4u * (size_t)max_span);
+    if (!f->rgbx) {
+        timg_jpeg_filter_free(f);
+        return NULL;
+    }
+    return f;
+}
+void timg_jpeg_filter_row(timg_jpeg_filter *f, void *user, timg_jpeg_span emit, timg_jpeg_uniform uniform,
+                          uint8_t *out)
+{
+    for (unsigned x = 0; x < f->co.outsize; x += JPEG_TILE) {
+        unsigned n = f->co.outsize - x;
+        if (n > JPEG_TILE)
+            n = JPEG_TILE;
+        timg_co t = f->co;
+        t.bounds += 2 * x;
+        t.kk_i32 += (size_t)x * (size_t)t.ksize;
+        if (t.kk_i16)
+            t.kk_i16 += (size_t)x * (size_t)t.ksize2;
+        t.outsize = n;
+        t.insize = (uint32_t)(t.bounds[2 * (n - 1)] + t.bounds[2 * (n - 1) + 1]);
+        uint32_t color;
+        if (f->constant_exact && uniform(user, f->starts[x / JPEG_TILE], t.insize, &color)) {
+            for (unsigned i = 0; i < n; i++)
+                memcpy(out + (size_t)(x + i) * 4, &color, 4);
+            continue;
+        }
+        emit(user, f->starts[x / JPEG_TILE], t.insize, f->rgbx);
+        timg_h8(f->ctx, f->rgbx, out + (size_t)x * 4, 1u, 4u, &t);
+    }
+}
+
+#endif
+
 static void timg_v8_row(const toks_img_ctx *ctx, const uint8_t * const *rows, int32_t count,
                         const int32_t *k, uint8_t *drow, size_t row_bytes)
 {
@@ -2702,12 +2791,12 @@ static void timg_norm_row_hwc_bf16(const toks_img_ctx *ctx, const uint8_t *s, ui
 
 /* ---- unified strip patchifiers (L1 patch buffer + SIMD/LUT norm + optional NT stores) ---------------- */
 
-#define TIMG_PATCHIFY_STRIP_IMPL(NAME, T, NORM_PLANAR, NORM_HWC, STORE_LINE, ZERO_LINE)                 \
+#define TIMG_PATCHIFY_STRIP_IMPL(NAME, T, SIMD_NORM, NORM_PLANAR, NORM_HWC, STORE_LINE, ZERO_LINE)      \
 static void NAME(const toks_img_ctx *ctx, const toks_img_geo *geo,                                      \
                  const uint8_t *strip, uint64_t strip_stride, uint32_t src_bpp,                         \
                  uint32_t y_start, uint32_t strip_h, T *out, int use_nt)                                \
 {                                                                                                       \
-    const uint32_t simd_norm = timg_use_simd_norm(ctx);                                                 \
+    const uint32_t simd_norm = SIMD_NORM;                                                               \
     const size_t stride_sz = (size_t)strip_stride;                                                      \
     _Alignas(64) T pbuf[3072];                                                                          \
     if (geo->layout == TOKS_IMG_LAYOUT_PATCH_CHW) {                                                     \
@@ -2843,9 +2932,9 @@ static void NAME(const toks_img_ctx *ctx, const toks_img_geo *geo,              
     }                                                                                                   \
 }
 
-TIMG_PATCHIFY_STRIP_IMPL(timg_patchify_strip_f32, float, timg_norm_row_planar_f32, timg_norm_row_hwc_f32,
+TIMG_PATCHIFY_STRIP_IMPL(timg_patchify_strip_f32, float, timg_use_simd_norm(ctx), timg_norm_row_planar_f32, timg_norm_row_hwc_f32,
                          timg_store_f32_line, timg_zero_f32_line)
-TIMG_PATCHIFY_STRIP_IMPL(timg_patchify_strip_bf16, uint16_t, timg_norm_row_planar_bf16, timg_norm_row_hwc_bf16,
+TIMG_PATCHIFY_STRIP_IMPL(timg_patchify_strip_bf16, uint16_t, 0u, timg_norm_row_planar_bf16, timg_norm_row_hwc_bf16,
                          timg_store_u16_line, timg_zero_u16_line)
 #undef TIMG_PATCHIFY_STRIP_IMPL
 

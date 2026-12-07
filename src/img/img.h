@@ -242,6 +242,18 @@ int64_t timg_dec_gif(const toks_img_ctx *ctx, const uint8_t *buf, uint64_t len, 
 void    timg_jpeg_bind(timg_jpeg_vt *vt);
 void    timg_jpeg_unbind(timg_jpeg_vt *vt);
 int64_t timg_dec_jpeg(const toks_img_ctx *ctx, const uint8_t *buf, uint64_t len, toks_img_raw *out);
+#if defined(TIMG_ARCH_ARM64) && (defined(__clang__) || defined(__GNUC__))
+#define TIMG_JPEG_NATIVE 1
+typedef struct timg_jpeg_filter timg_jpeg_filter;
+typedef void (*timg_jpeg_span)(void *, uint32_t, uint32_t, uint8_t *);
+timg_jpeg_filter *timg_jpeg_filter_make(const toks_img_ctx *, uint32_t, uint32_t);
+typedef int (*timg_jpeg_uniform)(void *, uint32_t, uint32_t, uint32_t *);
+void timg_jpeg_filter_row(timg_jpeg_filter *, void *, timg_jpeg_span, timg_jpeg_uniform, uint8_t *);
+void timg_jpeg_filter_free(timg_jpeg_filter *);
+int64_t timg_native_jpeg_raw(const uint8_t *data, size_t len, toks_img_raw *out);
+int64_t timg_native_jpeg_encode(const toks_img_ctx *ctx, const uint8_t *data, size_t len,
+                                int kind, void *out, uint64_t cap, toks_img_geo *geo);
+#endif
 int64_t timg_jpeg_encode_stream(const toks_img_ctx *ctx, const uint8_t *buf, uint64_t len,
                                 int out_kind, void *out, uint64_t cap, toks_img_geo *geo);
 
