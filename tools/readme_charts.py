@@ -432,6 +432,14 @@ def _img_label(row):
     return f"{row['model']} · {inp}"
 
 
+def _img_commits(img, hosts):
+    """'commit abc1234', or 'commit abc1234 (gb10c) / def5678 (tr9970x)' when the hosts' receipts differ."""
+    cs = [img[hk]["commit"] for hk in hosts]
+    if len(set(cs)) == 1:
+        return f"commit {cs[0]}"
+    return "commit " + " / ".join(f"{c} ({hk.split('-')[0]})" for c, hk in zip(cs, hosts))
+
+
 def chart_img_speed(img, name, theme):
     """Paired horizontal throughput bars (MP/s) on gb10c-neon and tr9970x-avx2, toks vs hf/ref."""
     t = THEMES[theme]
@@ -473,8 +481,8 @@ def chart_img_speed(img, name, theme):
                labelcolor=t["ink"], handlelength=1.2, handleheight=0.9, columnspacing=1.6)
     fig.text(0.195, 1 - 0.50 / h, "input MP/s (higher is faster) · raw bytes -> normalized fp32 tensor · 0 differing bits on every row",
              fontsize=8.6, color=t["ink2"])
-    commit = img[hosts[0]]["commit"]
-    fig.text(0.985, 0.014, f"pinned single core · median of 11-21 reps · commit {commit} · docs/bench/img.md",
+    commit = _img_commits(img, hosts)
+    fig.text(0.985, 0.014, f"pinned single core · median of 11-21 reps · {commit} · docs/bench/img.md",
              fontsize=8.2, color=t["muted"], ha="right")
     save(fig, name, theme)
 
@@ -538,8 +546,8 @@ def chart_img_breakdown(img, name, theme):
                labelcolor=t["ink"], handlelength=1.1, handleheight=0.9, columnspacing=1.15)
     fig.text(0.195, 1 - 0.52 / h, "milliseconds per image (lower is faster) · white tick inside blue bar marks libjpeg-turbo decode time",
              fontsize=8.5, color=t["ink2"])
-    commit = img[hosts[0]]["commit"]
-    fig.text(0.985, 0.014, f"one pinned core · separate stages vs zero-frame-alloc streaming · commit {commit}",
+    commit = _img_commits(img, hosts)
+    fig.text(0.985, 0.014, f"one pinned core · separate stages vs zero-frame-alloc streaming · {commit}",
              fontsize=8.2, color=t["muted"], ha="right")
     save(fig, name, theme)
 
