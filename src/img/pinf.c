@@ -5,14 +5,15 @@
  *  - 64-bit bit buffer, branchless refill to 56..63 bits (fast loop), byte-checked refill with bounded
  *    zero overread (slow path near the end of input).
  *  - Packed table entries: low byte = bits to consume, so consuming a code is one shift.
- *  - 11-bit litlen root table; root entries pairing two literals whose codes fit together in 11 bits.
+ *  - 11-bit litlen root table. Root entries that pair two literals (libdeflate does this) were measured
+ *    and dropped: no gain on Cortex-X925, where a photo's literal codes run about 8 bits, so few pairs fit.
  *  - Up to three literal entries per refill, then a length/distance pair.
  *  - The output buffer is the window: matches copy with 16/8-byte overlapping stores (output margin),
  *    distance 1 as a splat, distances 2..7 as a repeated 16-byte pattern.
  *  - arm64: match-heavy Huffman blocks decode as four speculative chains in lockstep (mc_block below).
  *
- * Lineage (ideas, no code): the branchless refill, the packed entries and the literal-pair root entries follow
- * techniques published for libdeflate and zlib-ng; the subtable sizing is zlib's "enough" bound. The multi-chain
+ * Lineage (ideas, no code): the branchless refill and the packed entries follow techniques published for
+ * libdeflate and zlib-ng; the subtable sizing is zlib's "enough" bound. The multi-chain
  * decode relies on Huffman codes resynchronizing, as in published speculative-parallel inflate work.
  */
 #include "img.h"
@@ -32,8 +33,7 @@
 #endif
 
 /* ---- table entries ------------------------------------------------------------------------------------ */
-#define E_LIT     0x80000000u   /* literal(s): lit1 in bits 16..23 */
-#define E_LIT2    0x40000000u   /* with E_LIT: second literal in bits 8..15 */
+#define E_LIT     0x80000000u   /* literal: the byte in bits 16..23 */
 #define E_SUB     0x00008000u   /* subtable pointer: start in 16..31, subtable bits in 8..11, root bits in 0..7 */
 #define E_EOB     0x00004000u
 #define E_BAD     0x00002000u
@@ -842,25 +842,22 @@ static inline __attribute__((always_inline)) int pinf_run_body(timg_pinf_state *
                     uint64_t saved = bitbuf;
                     CONSUME_E(e);
                     if (e & E_LIT) {
-                        uint16_t two = (uint16_t)(((e >> 16) & 0xffu) | (e & 0xff00u));
-                        unsigned n = 1u + ((e >> 30) & 1u);
+                        uint8_t lit = (uint8_t)(e >> 16);
                         e = lt[bitbuf & 2047u];
                         saved = bitbuf;
                         CONSUME_E(e);
-                        memcpy(out, &two, 2); out += n;
+                        *out++ = lit;
                         if (e & E_LIT) {
-                            two = (uint16_t)(((e >> 16) & 0xffu) | (e & 0xff00u));
-                            n = 1u + ((e >> 30) & 1u);
+                            lit = (uint8_t)(e >> 16);
                             e = lt[bitbuf & 2047u];
                             saved = bitbuf;
                             CONSUME_E(e);
-                            memcpy(out, &two, 2); out += n;
+                            *out++ = lit;
                             if (e & E_LIT) {
-                                two = (uint16_t)(((e >> 16) & 0xffu) | (e & 0xff00u));
-                                n = 1u + ((e >> 30) & 1u);
+                                lit = (uint8_t)(e >> 16);
                                 e = lt[bitbuf & 2047u];
                                 REFILL_FAST();
-                                memcpy(out, &two, 2); out += n;
+                                *out++ = lit;
                                 continue;
                             }
                         }
