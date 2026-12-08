@@ -1,0 +1,685 @@
+HOST gb10-a725 Linux 6.17.0-1021-nvidia aarch64
+CPU  microcode 
+OS #21-Ubuntu SMP PREEMPT_DYNAMIC Wed May 27 19:14:05 UTC 2026
+GOVERNOR cpu1 performance boost 0
+THP always [madvise] never
+CORE cpu 1 Cortex-A725
+COMPILER clang version 21.1.8 (https://github.com/llvm/llvm-project 2078da43e25a4623cab2d0d60decddf709aaea28)
+PYTHON 3.12.3 numpy 2.5.5 pillow 13.0.0
+PIN 'taskset -c 1' REPS 11
+BUILD A git 7bdb41a libtoks_img.a 1e480c707a0a6c2fbba20a137085aeff66a93481d240af7217d867ef33f07066
+BUILD B git 4ffb331 libtoks_img.a 06b05c94ab10d3af13b8eef4c2be8a46d286bba751d44efcad318ebbc313062f
+CONFIG clip.json d253881f65322dc5
+CONFIG gemma4.json 32bdf45d2ad4cc29
+CONFIG glm45v.json d71bebc1307f2d1e
+CONFIG kimik31.json 4be333605990c53a
+CONFIG qwen25vl.json f2058c716eef96cc
+CONFIG qwen3vl.json 27225450ac9c6529
+CONFIG siglip.json f59da2f87c3cd079
+PNG blog_1920.png 810856 83b47fecb0737360
+PNG chart_mem_4860.png 3228072 db773adeea79104d
+PNG chart_rgba_2160.png 381460 8e1f8f0e8d5b8012
+PNG deck_chart_3187.png 357565 316c82ed30de0b83
+PNG icon_3200.png 2351645 e0c9884c6bbb3be9
+PNG mac_screenshot_retina.png 884085 09282e1e68a4e032
+PNG mpl_chart_2720.png 472977 ae7d92bdd8494c24
+PNG photo_2160.png 17466919 49510d7632001ffd
+PNG photo_2160_l6.png 17943114 87f28b2573e413ca
+PNG shot_github_1080.png 244758 610182abd64599f3
+PNG shot_github_2160.png 579162 e6a4f6528a1049fd
+PNG shot_github_2160_pil9.png 583255 b847b4e9216b6c74
+PNG shot_hn_1080.png 270156 eea6a6512fd2821e
+PNG shot_hn_2160.png 625423 da444a39b0f2fd9c
+PNG shot_pydocs_1080.png 246300 c65d2d1a8608ccff
+PNG shot_pydocs_2160.png 572718 0846f03f8fb0d838
+PNG shot_wiki_1080.png 456379 b7ff24fca7d5aa9c
+PNG shot_wiki_2160.png 934321 02b598c704af2c53
+PNG shot_wiki_2160_pil9.png 940400 bcae61562dc83118
+PNG splash_1536.png 1009435 9f2d158436fa15a4
+PNG synth_2160.png 9263410 713b6c2dd118f2da
+UPTIME  15:57:32 up 20 days, 22:07,  1 user,  load average: 1.19, 1.19, 1.12
+RUN A clip load 1.19
+AB A clip blog_1920.png 810856 23.793 16.851
+AB A clip chart_mem_4860.png 3228072 122.330 81.716
+AB A clip chart_rgba_2160.png 381460 63.245 37.551
+AB A clip deck_chart_3187.png 357565 55.988 39.447
+AB A clip icon_3200.png 2351645 103.861 70.574
+AB A clip mac_screenshot_retina.png 884085 41.212 24.128
+AB A clip mpl_chart_2720.png 472977 44.820 29.911
+AB A clip photo_2160.png 17466919 208.129 190.763
+AB A clip photo_2160_l6.png 17943114 176.250 158.836
+AB A clip shot_github_1080.png 244758 16.900 11.309
+AB A clip shot_github_2160.png 579162 60.108 42.736
+AB A clip shot_github_2160_pil9.png 583255 59.225 41.871
+AB A clip shot_hn_1080.png 270156 16.650 11.139
+AB A clip shot_hn_2160.png 625423 63.839 46.303
+AB A clip shot_pydocs_1080.png 246300 15.243 9.714
+AB A clip shot_pydocs_2160.png 572718 55.138 37.745
+AB A clip shot_wiki_1080.png 456379 20.195 14.651
+AB A clip shot_wiki_2160.png 934321 67.908 50.515
+AB A clip shot_wiki_2160_pil9.png 940400 66.087 48.715
+AB A clip splash_1536.png 1009435 18.566 14.261
+AB A clip synth_2160.png 9263410 191.724 174.393
+RUN B clip load 1.12
+AB B clip blog_1920.png 810856 13.564 6.645
+AB B clip chart_mem_4860.png 3228072 86.616 45.598
+AB B clip chart_rgba_2160.png 381460 41.884 16.201
+AB B clip deck_chart_3187.png 357565 27.734 11.236
+AB B clip icon_3200.png 2351645 72.860 39.712
+AB B clip mac_screenshot_retina.png 884085 27.521 10.477
+AB B clip mpl_chart_2720.png 472977 25.852 11.001
+AB B clip photo_2160.png 17466919 109.453 92.115
+AB B clip photo_2160_l6.png 17943114 88.800 71.435
+AB B clip shot_github_1080.png 244758 10.392 4.861
+AB B clip shot_github_2160.png 579162 34.812 17.451
+AB B clip shot_github_2160_pil9.png 583255 34.427 17.071
+AB B clip shot_hn_1080.png 270156 10.890 5.365
+AB B clip shot_hn_2160.png 625423 36.114 18.759
+AB B clip shot_pydocs_1080.png 246300 10.170 4.656
+AB B clip shot_pydocs_2160.png 572718 33.562 16.247
+AB B clip shot_wiki_1080.png 456379 11.486 5.970
+AB B clip shot_wiki_2160.png 934321 36.789 19.427
+AB B clip shot_wiki_2160_pil9.png 940400 36.260 18.917
+AB B clip splash_1536.png 1009435 10.410 6.109
+AB B clip synth_2160.png 9263410 76.953 59.542
+RUN B clip load 1.08
+AB B clip blog_1920.png 810856 13.541 6.631
+AB B clip chart_mem_4860.png 3228072 86.642 45.511
+AB B clip chart_rgba_2160.png 381460 41.833 16.160
+AB B clip deck_chart_3187.png 357565 27.752 11.205
+AB B clip icon_3200.png 2351645 72.550 39.636
+AB B clip mac_screenshot_retina.png 884085 27.552 10.484
+AB B clip mpl_chart_2720.png 472977 25.862 10.999
+AB B clip photo_2160.png 17466919 109.578 92.080
+AB B clip photo_2160_l6.png 17943114 88.846 71.430
+AB B clip shot_github_1080.png 244758 10.372 4.844
+AB B clip shot_github_2160.png 579162 34.818 17.433
+AB B clip shot_github_2160_pil9.png 583255 34.432 17.056
+AB B clip shot_hn_1080.png 270156 10.879 5.361
+AB B clip shot_hn_2160.png 625423 36.078 18.740
+AB B clip shot_pydocs_1080.png 246300 10.173 4.653
+AB B clip shot_pydocs_2160.png 572718 33.557 16.234
+AB B clip shot_wiki_1080.png 456379 11.487 5.968
+AB B clip shot_wiki_2160.png 934321 36.783 19.426
+AB B clip shot_wiki_2160_pil9.png 940400 36.259 18.922
+AB B clip splash_1536.png 1009435 10.415 6.108
+AB B clip synth_2160.png 9263410 76.910 59.533
+RUN A clip load 1.06
+AB A clip blog_1920.png 810856 23.822 16.914
+AB A clip chart_mem_4860.png 3228072 122.831 81.648
+AB A clip chart_rgba_2160.png 381460 63.279 37.544
+AB A clip deck_chart_3187.png 357565 55.981 39.474
+AB A clip icon_3200.png 2351645 103.866 70.736
+AB A clip mac_screenshot_retina.png 884085 41.185 24.139
+AB A clip mpl_chart_2720.png 472977 44.763 29.888
+AB A clip photo_2160.png 17466919 207.994 190.624
+AB A clip photo_2160_l6.png 17943114 176.049 158.774
+AB A clip shot_github_1080.png 244758 16.855 11.291
+AB A clip shot_github_2160.png 579162 60.074 42.716
+AB A clip shot_github_2160_pil9.png 583255 59.191 41.838
+AB A clip shot_hn_1080.png 270156 16.643 11.117
+AB A clip shot_hn_2160.png 625423 63.775 46.382
+AB A clip shot_pydocs_1080.png 246300 15.239 9.712
+AB A clip shot_pydocs_2160.png 572718 55.154 37.715
+AB A clip shot_wiki_1080.png 456379 20.230 14.671
+AB A clip shot_wiki_2160.png 934321 67.912 50.522
+AB A clip shot_wiki_2160_pil9.png 940400 66.044 48.690
+AB A clip splash_1536.png 1009435 18.579 14.251
+AB A clip synth_2160.png 9263410 191.667 174.250
+RUN A gemma4 load 1.04
+AB A gemma4 blog_1920.png 810856 26.056 16.896
+AB A gemma4 chart_mem_4860.png 3228072 107.805 80.292
+AB A gemma4 chart_rgba_2160.png 381460 65.883 37.548
+AB A gemma4 deck_chart_3187.png 357565 58.190 39.474
+AB A gemma4 icon_3200.png 2351645 92.561 70.587
+AB A gemma4 mac_screenshot_retina.png 884085 44.243 24.145
+AB A gemma4 mpl_chart_2720.png 472977 47.511 29.886
+AB A gemma4 photo_2160.png 17466919 211.740 191.066
+AB A gemma4 photo_2160_l6.png 17943114 179.321 158.876
+AB A gemma4 shot_github_1080.png 244758 19.169 11.334
+AB A gemma4 shot_github_2160.png 579162 63.035 42.705
+AB A gemma4 shot_github_2160_pil9.png 583255 62.203 41.881
+AB A gemma4 shot_hn_1080.png 270156 19.014 11.116
+AB A gemma4 shot_hn_2160.png 625423 66.744 46.392
+AB A gemma4 shot_pydocs_1080.png 246300 17.616 9.719
+AB A gemma4 shot_pydocs_2160.png 572718 58.119 37.771
+AB A gemma4 shot_wiki_1080.png 456379 22.572 14.731
+AB A gemma4 shot_wiki_2160.png 934321 70.903 50.536
+AB A gemma4 shot_wiki_2160_pil9.png 940400 69.000 48.675
+AB A gemma4 splash_1536.png 1009435 20.976 14.252
+AB A gemma4 synth_2160.png 9263410 194.705 174.477
+RUN B gemma4 load 1.09
+AB B gemma4 blog_1920.png 810856 16.144 6.642
+AB B gemma4 chart_mem_4860.png 3228072 71.892 45.123
+AB B gemma4 chart_rgba_2160.png 381460 44.945 16.116
+AB B gemma4 deck_chart_3187.png 357565 30.490 11.219
+AB B gemma4 icon_3200.png 2351645 62.382 39.735
+AB B gemma4 mac_screenshot_retina.png 884085 31.213 10.478
+AB B gemma4 mpl_chart_2720.png 472977 28.992 11.000
+AB B gemma4 photo_2160.png 17466919 112.925 92.125
+AB B gemma4 photo_2160_l6.png 17943114 92.150 71.460
+AB B gemma4 shot_github_1080.png 244758 12.774 4.855
+AB B gemma4 shot_github_2160.png 579162 38.220 17.457
+AB B gemma4 shot_github_2160_pil9.png 583255 37.861 17.088
+AB B gemma4 shot_hn_1080.png 270156 13.290 5.370
+AB B gemma4 shot_hn_2160.png 625423 39.553 18.766
+AB B gemma4 shot_pydocs_1080.png 246300 12.579 4.683
+AB B gemma4 shot_pydocs_2160.png 572718 37.014 16.234
+AB B gemma4 shot_wiki_1080.png 456379 13.886 5.980
+AB B gemma4 shot_wiki_2160.png 934321 40.211 19.395
+AB B gemma4 shot_wiki_2160_pil9.png 940400 39.748 18.909
+AB B gemma4 splash_1536.png 1009435 12.825 6.121
+AB B gemma4 synth_2160.png 9263410 80.361 59.543
+RUN B gemma4 load 1.07
+AB B gemma4 blog_1920.png 810856 16.131 6.636
+AB B gemma4 chart_mem_4860.png 3228072 71.872 45.582
+AB B gemma4 chart_rgba_2160.png 381460 44.962 16.130
+AB B gemma4 deck_chart_3187.png 357565 30.484 11.218
+AB B gemma4 icon_3200.png 2351645 62.541 39.509
+AB B gemma4 mac_screenshot_retina.png 884085 31.216 10.468
+AB B gemma4 mpl_chart_2720.png 472977 29.035 10.999
+AB B gemma4 photo_2160.png 17466919 112.871 92.054
+AB B gemma4 photo_2160_l6.png 17943114 92.209 71.540
+AB B gemma4 shot_github_1080.png 244758 12.758 4.839
+AB B gemma4 shot_github_2160.png 579162 38.204 17.476
+AB B gemma4 shot_github_2160_pil9.png 583255 37.872 17.071
+AB B gemma4 shot_hn_1080.png 270156 13.302 5.358
+AB B gemma4 shot_hn_2160.png 625423 39.521 18.774
+AB B gemma4 shot_pydocs_1080.png 246300 12.597 4.670
+AB B gemma4 shot_pydocs_2160.png 572718 36.990 16.231
+AB B gemma4 shot_wiki_1080.png 456379 13.910 5.969
+AB B gemma4 shot_wiki_2160.png 934321 40.211 19.380
+AB B gemma4 shot_wiki_2160_pil9.png 940400 39.730 18.893
+AB B gemma4 splash_1536.png 1009435 12.842 6.117
+AB B gemma4 synth_2160.png 9263410 80.470 59.634
+RUN A gemma4 load 1.12
+AB A gemma4 blog_1920.png 810856 26.074 16.877
+AB A gemma4 chart_mem_4860.png 3228072 108.007 80.675
+AB A gemma4 chart_rgba_2160.png 381460 65.920 37.588
+AB A gemma4 deck_chart_3187.png 357565 58.227 39.471
+AB A gemma4 icon_3200.png 2351645 92.917 70.899
+AB A gemma4 mac_screenshot_retina.png 884085 44.308 24.151
+AB A gemma4 mpl_chart_2720.png 472977 47.548 29.909
+AB A gemma4 photo_2160.png 17466919 212.222 191.487
+AB A gemma4 photo_2160_l6.png 17943114 179.635 159.160
+AB A gemma4 shot_github_1080.png 244758 19.178 11.303
+AB A gemma4 shot_github_2160.png 579162 63.060 42.753
+AB A gemma4 shot_github_2160_pil9.png 583255 62.255 41.891
+AB A gemma4 shot_hn_1080.png 270156 19.019 11.110
+AB A gemma4 shot_hn_2160.png 625423 66.800 46.444
+AB A gemma4 shot_pydocs_1080.png 246300 17.617 9.715
+AB A gemma4 shot_pydocs_2160.png 572718 58.169 37.773
+AB A gemma4 shot_wiki_1080.png 456379 22.558 14.661
+AB A gemma4 shot_wiki_2160.png 934321 71.050 50.520
+AB A gemma4 shot_wiki_2160_pil9.png 940400 69.029 48.748
+AB A gemma4 splash_1536.png 1009435 21.043 14.304
+AB A gemma4 synth_2160.png 9263410 195.058 174.788
+RUN A glm45v load 1.07
+AB A glm45v blog_1920.png 810856 31.691 16.872
+AB A glm45v chart_mem_4860.png 3228072 134.171 80.728
+AB A glm45v chart_rgba_2160.png 381460 90.072 37.518
+AB A glm45v deck_chart_3187.png 357565 78.609 39.479
+AB A glm45v icon_3200.png 2351645 119.082 68.588
+AB A glm45v mac_screenshot_retina.png 884085 65.301 24.091
+AB A glm45v mpl_chart_2720.png 472977 66.381 29.845
+AB A glm45v photo_2160.png 17466919 235.804 191.017
+AB A glm45v photo_2160_l6.png 17943114 203.362 158.714
+AB A glm45v shot_github_1080.png 244758 26.001 11.259
+AB A glm45v shot_github_2160.png 579162 87.033 42.736
+AB A glm45v shot_github_2160_pil9.png 583255 86.110 41.852
+AB A glm45v shot_hn_1080.png 270156 25.843 11.097
+AB A glm45v shot_hn_2160.png 625423 90.682 46.305
+AB A glm45v shot_pydocs_1080.png 246300 24.406 9.712
+AB A glm45v shot_pydocs_2160.png 572718 82.009 37.744
+AB A glm45v shot_wiki_1080.png 456379 29.431 14.657
+AB A glm45v shot_wiki_2160.png 934321 94.902 50.507
+AB A glm45v shot_wiki_2160_pil9.png 940400 93.010 48.688
+AB A glm45v splash_1536.png 1009435 25.523 14.217
+AB A glm45v synth_2160.png 9263410 218.552 174.200
+RUN B glm45v load 1.04
+AB B glm45v blog_1920.png 810856 21.361 6.636
+AB B glm45v chart_mem_4860.png 3228072 97.975 41.786
+AB B glm45v chart_rgba_2160.png 381460 69.411 16.181
+AB B glm45v deck_chart_3187.png 357565 50.918 11.225
+AB B glm45v icon_3200.png 2351645 88.839 36.399
+AB B glm45v mac_screenshot_retina.png 884085 52.231 10.449
+AB B glm45v mpl_chart_2720.png 472977 48.033 10.976
+AB B glm45v photo_2160.png 17466919 137.180 92.112
+AB B glm45v photo_2160_l6.png 17943114 116.324 71.400
+AB B glm45v shot_github_1080.png 244758 19.653 4.846
+AB B glm45v shot_github_2160.png 579162 62.336 17.480
+AB B glm45v shot_github_2160_pil9.png 583255 62.007 17.082
+AB B glm45v shot_hn_1080.png 270156 20.157 5.365
+AB B glm45v shot_hn_2160.png 625423 63.683 18.807
+AB B glm45v shot_pydocs_1080.png 246300 19.457 4.657
+AB B glm45v shot_pydocs_2160.png 572718 61.164 16.217
+AB B glm45v shot_wiki_1080.png 456379 20.749 5.960
+AB B glm45v shot_wiki_2160.png 934321 64.357 19.450
+AB B glm45v shot_wiki_2160_pil9.png 940400 63.844 18.932
+AB B glm45v splash_1536.png 1009435 17.380 6.103
+AB B glm45v synth_2160.png 9263410 104.588 59.700
+RUN B glm45v load 1.02
+AB B glm45v blog_1920.png 810856 21.368 6.658
+AB B glm45v chart_mem_4860.png 3228072 97.808 42.254
+AB B glm45v chart_rgba_2160.png 381460 69.412 16.197
+AB B glm45v deck_chart_3187.png 357565 50.930 11.185
+AB B glm45v icon_3200.png 2351645 88.773 39.343
+AB B glm45v mac_screenshot_retina.png 884085 52.228 10.460
+AB B glm45v mpl_chart_2720.png 472977 48.060 10.996
+AB B glm45v photo_2160.png 17466919 137.206 92.136
+AB B glm45v photo_2160_l6.png 17943114 116.312 71.442
+AB B glm45v shot_github_1080.png 244758 19.654 4.868
+AB B glm45v shot_github_2160.png 579162 62.338 17.488
+AB B glm45v shot_github_2160_pil9.png 583255 61.980 17.092
+AB B glm45v shot_hn_1080.png 270156 20.137 5.361
+AB B glm45v shot_hn_2160.png 625423 63.637 18.796
+AB B glm45v shot_pydocs_1080.png 246300 19.447 4.655
+AB B glm45v shot_pydocs_2160.png 572718 61.155 16.222
+AB B glm45v shot_wiki_1080.png 456379 20.736 5.967
+AB B glm45v shot_wiki_2160.png 934321 64.342 19.444
+AB B glm45v shot_wiki_2160_pil9.png 940400 63.838 18.947
+AB B glm45v splash_1536.png 1009435 17.370 6.099
+AB B glm45v synth_2160.png 9263410 104.550 59.591
+RUN A glm45v load 1.02
+AB A glm45v blog_1920.png 810856 31.667 16.848
+AB A glm45v chart_mem_4860.png 3228072 133.963 79.856
+AB A glm45v chart_rgba_2160.png 381460 90.064 37.556
+AB A glm45v deck_chart_3187.png 357565 78.687 39.475
+AB A glm45v icon_3200.png 2351645 118.842 69.257
+AB A glm45v mac_screenshot_retina.png 884085 65.310 24.062
+AB A glm45v mpl_chart_2720.png 472977 66.371 29.838
+AB A glm45v photo_2160.png 17466919 234.993 191.221
+AB A glm45v photo_2160_l6.png 17943114 203.419 159.094
+AB A glm45v shot_github_1080.png 244758 26.025 11.265
+AB A glm45v shot_github_2160.png 579162 87.137 42.744
+AB A glm45v shot_github_2160_pil9.png 583255 86.226 41.897
+AB A glm45v shot_hn_1080.png 270156 25.853 11.114
+AB A glm45v shot_hn_2160.png 625423 90.740 46.415
+AB A glm45v shot_pydocs_1080.png 246300 24.464 9.702
+AB A glm45v shot_pydocs_2160.png 572718 82.122 37.755
+AB A glm45v shot_wiki_1080.png 456379 29.418 14.669
+AB A glm45v shot_wiki_2160.png 934321 94.914 50.541
+AB A glm45v shot_wiki_2160_pil9.png 940400 93.090 48.722
+AB A glm45v splash_1536.png 1009435 25.501 14.266
+AB A glm45v synth_2160.png 9263410 218.940 174.513
+RUN A kimik31 load 1.06
+AB A kimik31 blog_1920.png 810856 22.683 16.906
+AB A kimik31 chart_mem_4860.png 3228072 105.439 80.173
+AB A kimik31 chart_rgba_2160.png 381460 63.402 37.536
+AB A kimik31 deck_chart_3187.png 357565 55.155 39.479
+AB A kimik31 icon_3200.png 2351645 90.616 70.141
+AB A kimik31 mac_screenshot_retina.png 884085 40.884 24.018
+AB A kimik31 mpl_chart_2720.png 472977 44.169 29.862
+AB A kimik31 photo_2160.png 17466919 206.246 191.084
+AB A kimik31 photo_2160_l6.png 17943114 173.970 158.859
+AB A kimik31 shot_github_1080.png 244758 15.150 11.258
+AB A kimik31 shot_github_2160.png 579162 57.615 42.723
+AB A kimik31 shot_github_2160_pil9.png 583255 56.771 41.884
+AB A kimik31 shot_hn_1080.png 270156 14.968 11.088
+AB A kimik31 shot_hn_2160.png 625423 61.292 46.423
+AB A kimik31 shot_pydocs_1080.png 246300 13.579 9.699
+AB A kimik31 shot_pydocs_2160.png 572718 52.741 37.737
+AB A kimik31 shot_wiki_1080.png 456379 18.490 14.660
+AB A kimik31 shot_wiki_2160.png 934321 65.489 50.527
+AB A kimik31 shot_wiki_2160_pil9.png 940400 63.673 48.694
+AB A kimik31 splash_1536.png 1009435 17.153 14.238
+AB A kimik31 synth_2160.png 9263410 189.257 174.385
+RUN B kimik31 load 1.15
+AB B kimik31 blog_1920.png 810856 12.717 6.635
+AB B kimik31 chart_mem_4860.png 3228072 69.191 44.893
+AB B kimik31 chart_rgba_2160.png 381460 42.262 16.155
+AB B kimik31 deck_chart_3187.png 357565 27.103 11.217
+AB B kimik31 icon_3200.png 2351645 60.010 36.573
+AB B kimik31 mac_screenshot_retina.png 884085 27.561 10.416
+AB B kimik31 mpl_chart_2720.png 472977 25.532 10.989
+AB B kimik31 photo_2160.png 17466919 107.424 92.131
+AB B kimik31 photo_2160_l6.png 17943114 86.833 71.542
+AB B kimik31 shot_github_1080.png 244758 8.733 4.845
+AB B kimik31 shot_github_2160.png 579162 32.775 17.499
+AB B kimik31 shot_github_2160_pil9.png 583255 32.358 17.107
+AB B kimik31 shot_hn_1080.png 270156 9.269 5.353
+AB B kimik31 shot_hn_2160.png 625423 34.122 18.794
+AB B kimik31 shot_pydocs_1080.png 246300 8.564 4.654
+AB B kimik31 shot_pydocs_2160.png 572718 31.531 16.227
+AB B kimik31 shot_wiki_1080.png 456379 9.859 5.962
+AB B kimik31 shot_wiki_2160.png 934321 34.732 19.423
+AB B kimik31 shot_wiki_2160_pil9.png 940400 34.267 18.948
+AB B kimik31 splash_1536.png 1009435 9.034 6.100
+AB B kimik31 synth_2160.png 9263410 74.882 59.551
+RUN B kimik31 load 1.11
+AB B kimik31 blog_1920.png 810856 12.733 6.631
+AB B kimik31 chart_mem_4860.png 3228072 69.274 41.388
+AB B kimik31 chart_rgba_2160.png 381460 42.321 16.123
+AB B kimik31 deck_chart_3187.png 357565 27.099 11.192
+AB B kimik31 icon_3200.png 2351645 60.123 36.387
+AB B kimik31 mac_screenshot_retina.png 884085 27.595 10.442
+AB B kimik31 mpl_chart_2720.png 472977 25.540 10.991
+AB B kimik31 photo_2160.png 17466919 107.416 92.120
+AB B kimik31 photo_2160_l6.png 17943114 86.693 71.460
+AB B kimik31 shot_github_1080.png 244758 8.768 4.838
+AB B kimik31 shot_github_2160.png 579162 32.799 17.473
+AB B kimik31 shot_github_2160_pil9.png 583255 32.432 17.098
+AB B kimik31 shot_hn_1080.png 270156 9.269 5.352
+AB B kimik31 shot_hn_2160.png 625423 34.186 18.805
+AB B kimik31 shot_pydocs_1080.png 246300 8.585 4.656
+AB B kimik31 shot_pydocs_2160.png 572718 31.585 16.232
+AB B kimik31 shot_wiki_1080.png 456379 9.861 5.961
+AB B kimik31 shot_wiki_2160.png 934321 34.804 19.441
+AB B kimik31 shot_wiki_2160_pil9.png 940400 34.301 18.938
+AB B kimik31 splash_1536.png 1009435 9.048 6.099
+AB B kimik31 synth_2160.png 9263410 74.959 59.594
+RUN A kimik31 load 1.08
+AB A kimik31 blog_1920.png 810856 22.669 16.865
+AB A kimik31 chart_mem_4860.png 3228072 105.713 80.536
+AB A kimik31 chart_rgba_2160.png 381460 63.487 37.530
+AB A kimik31 deck_chart_3187.png 357565 55.211 39.497
+AB A kimik31 icon_3200.png 2351645 90.807 67.719
+AB A kimik31 mac_screenshot_retina.png 884085 40.904 24.072
+AB A kimik31 mpl_chart_2720.png 472977 44.265 29.891
+AB A kimik31 photo_2160.png 17466919 205.800 191.012
+AB A kimik31 photo_2160_l6.png 17943114 173.868 158.880
+AB A kimik31 shot_github_1080.png 244758 15.114 11.273
+AB A kimik31 shot_github_2160.png 579162 57.786 42.722
+AB A kimik31 shot_github_2160_pil9.png 583255 56.997 41.912
+AB A kimik31 shot_hn_1080.png 270156 14.973 11.120
+AB A kimik31 shot_hn_2160.png 625423 61.555 46.469
+AB A kimik31 shot_pydocs_1080.png 246300 13.576 9.696
+AB A kimik31 shot_pydocs_2160.png 572718 52.847 37.775
+AB A kimik31 shot_wiki_1080.png 456379 18.511 14.662
+AB A kimik31 shot_wiki_2160.png 934321 65.508 50.550
+AB A kimik31 shot_wiki_2160_pil9.png 940400 63.630 48.697
+AB A kimik31 splash_1536.png 1009435 17.178 14.257
+AB A kimik31 synth_2160.png 9263410 189.361 174.365
+RUN A qwen25vl load 1.05
+AB A qwen25vl blog_1920.png 810856 31.655 16.884
+AB A qwen25vl chart_mem_4860.png 3228072 165.422 79.531
+AB A qwen25vl chart_rgba_2160.png 381460 101.812 37.497
+AB A qwen25vl deck_chart_3187.png 357565 80.223 39.431
+AB A qwen25vl icon_3200.png 2351645 139.812 67.376
+AB A qwen25vl mac_screenshot_retina.png 884085 68.350 24.137
+AB A qwen25vl mpl_chart_2720.png 472977 66.376 29.786
+AB A qwen25vl photo_2160.png 17466919 248.720 190.862
+AB A qwen25vl photo_2160_l6.png 17943114 216.590 158.881
+AB A qwen25vl shot_github_1080.png 244758 26.035 11.263
+AB A qwen25vl shot_github_2160.png 579162 100.072 42.709
+AB A qwen25vl shot_github_2160_pil9.png 583255 99.125 41.842
+AB A qwen25vl shot_hn_1080.png 270156 25.894 11.096
+AB A qwen25vl shot_hn_2160.png 625423 103.726 46.362
+AB A qwen25vl shot_pydocs_1080.png 246300 24.469 9.691
+AB A qwen25vl shot_pydocs_2160.png 572718 95.073 37.759
+AB A qwen25vl shot_wiki_1080.png 456379 29.437 14.654
+AB A qwen25vl shot_wiki_2160.png 934321 107.882 50.515
+AB A qwen25vl shot_wiki_2160_pil9.png 940400 106.042 48.680
+AB A qwen25vl splash_1536.png 1009435 25.523 14.245
+AB A qwen25vl synth_2160.png 9263410 231.937 174.364
+RUN B qwen25vl load 1.02
+AB B qwen25vl blog_1920.png 810856 21.336 6.635
+AB B qwen25vl chart_mem_4860.png 3228072 129.347 44.656
+AB B qwen25vl chart_rgba_2160.png 381460 81.054 16.183
+AB B qwen25vl deck_chart_3187.png 357565 52.449 11.157
+AB B qwen25vl icon_3200.png 2351645 109.118 37.567
+AB B qwen25vl mac_screenshot_retina.png 884085 54.918 10.445
+AB B qwen25vl mpl_chart_2720.png 472977 47.810 10.974
+AB B qwen25vl photo_2160.png 17466919 149.973 92.115
+AB B qwen25vl photo_2160_l6.png 17943114 129.083 71.495
+AB B qwen25vl shot_github_1080.png 244758 19.634 4.910
+AB B qwen25vl shot_github_2160.png 579162 74.889 17.455
+AB B qwen25vl shot_github_2160_pil9.png 583255 74.646 17.093
+AB B qwen25vl shot_hn_1080.png 270156 20.071 5.354
+AB B qwen25vl shot_hn_2160.png 625423 76.335 18.779
+AB B qwen25vl shot_pydocs_1080.png 246300 19.374 4.646
+AB B qwen25vl shot_pydocs_2160.png 572718 73.779 16.241
+AB B qwen25vl shot_wiki_1080.png 456379 20.671 5.954
+AB B qwen25vl shot_wiki_2160.png 934321 77.043 19.400
+AB B qwen25vl shot_wiki_2160_pil9.png 940400 76.451 18.895
+AB B qwen25vl splash_1536.png 1009435 17.344 6.108
+AB B qwen25vl synth_2160.png 9263410 117.317 59.587
+RUN B qwen25vl load 1.14
+AB B qwen25vl blog_1920.png 810856 21.398 6.633
+AB B qwen25vl chart_mem_4860.png 3228072 129.789 41.144
+AB B qwen25vl chart_rgba_2160.png 381460 81.435 16.116
+AB B qwen25vl deck_chart_3187.png 357565 52.538 11.207
+AB B qwen25vl icon_3200.png 2351645 109.432 36.641
+AB B qwen25vl mac_screenshot_retina.png 884085 55.167 10.446
+AB B qwen25vl mpl_chart_2720.png 472977 48.026 10.982
+AB B qwen25vl photo_2160.png 17466919 150.334 92.137
+AB B qwen25vl photo_2160_l6.png 17943114 129.417 71.572
+AB B qwen25vl shot_github_1080.png 244758 19.555 4.854
+AB B qwen25vl shot_github_2160.png 579162 75.116 17.469
+AB B qwen25vl shot_github_2160_pil9.png 583255 75.057 17.095
+AB B qwen25vl shot_hn_1080.png 270156 20.122 5.353
+AB B qwen25vl shot_hn_2160.png 625423 76.726 18.778
+AB B qwen25vl shot_pydocs_1080.png 246300 19.426 4.651
+AB B qwen25vl shot_pydocs_2160.png 572718 74.147 16.252
+AB B qwen25vl shot_wiki_1080.png 456379 20.706 5.961
+AB B qwen25vl shot_wiki_2160.png 934321 77.394 19.412
+AB B qwen25vl shot_wiki_2160_pil9.png 940400 76.861 18.931
+AB B qwen25vl splash_1536.png 1009435 17.391 6.110
+AB B qwen25vl synth_2160.png 9263410 117.695 59.619
+RUN A qwen25vl load 1.16
+AB A qwen25vl blog_1920.png 810856 31.686 16.880
+AB A qwen25vl chart_mem_4860.png 3228072 166.120 79.091
+AB A qwen25vl chart_rgba_2160.png 381460 102.156 37.541
+AB A qwen25vl deck_chart_3187.png 357565 80.463 39.444
+AB A qwen25vl icon_3200.png 2351645 139.904 67.605
+AB A qwen25vl mac_screenshot_retina.png 884085 68.444 24.077
+AB A qwen25vl mpl_chart_2720.png 472977 66.620 29.836
+AB A qwen25vl photo_2160.png 17466919 249.011 190.495
+AB A qwen25vl photo_2160_l6.png 17943114 216.874 158.791
+AB A qwen25vl shot_github_1080.png 244758 26.096 11.289
+AB A qwen25vl shot_github_2160.png 579162 100.057 42.743
+AB A qwen25vl shot_github_2160_pil9.png 583255 99.415 41.863
+AB A qwen25vl shot_hn_1080.png 270156 25.920 11.094
+AB A qwen25vl shot_hn_2160.png 625423 103.971 46.388
+AB A qwen25vl shot_pydocs_1080.png 246300 24.512 9.698
+AB A qwen25vl shot_pydocs_2160.png 572718 95.312 37.765
+AB A qwen25vl shot_wiki_1080.png 456379 29.487 14.649
+AB A qwen25vl shot_wiki_2160.png 934321 108.165 50.517
+AB A qwen25vl shot_wiki_2160_pil9.png 940400 106.351 48.720
+AB A qwen25vl splash_1536.png 1009435 25.598 14.252
+AB A qwen25vl synth_2160.png 9263410 232.366 174.555
+RUN A qwen3vl load 1.08
+AB A qwen3vl blog_1920.png 810856 21.927 16.857
+AB A qwen3vl chart_mem_4860.png 3228072 163.667 79.200
+AB A qwen3vl chart_rgba_2160.png 381460 60.382 37.567
+AB A qwen3vl deck_chart_3187.png 357565 79.598 39.506
+AB A qwen3vl icon_3200.png 2351645 87.014 68.846
+AB A qwen3vl mac_screenshot_retina.png 884085 66.753 24.144
+AB A qwen3vl mpl_chart_2720.png 472977 54.174 29.895
+AB A qwen3vl photo_2160.png 17466919 227.244 191.157
+AB A qwen3vl photo_2160_l6.png 17943114 195.014 158.909
+AB A qwen3vl shot_github_1080.png 244758 20.297 11.265
+AB A qwen3vl shot_github_2160.png 579162 78.533 42.736
+AB A qwen3vl shot_github_2160_pil9.png 583255 77.746 41.914
+AB A qwen3vl shot_hn_1080.png 270156 20.153 11.158
+AB A qwen3vl shot_hn_2160.png 625423 82.238 46.453
+AB A qwen3vl shot_pydocs_1080.png 246300 18.726 9.741
+AB A qwen3vl shot_pydocs_2160.png 572718 73.531 37.767
+AB A qwen3vl shot_wiki_1080.png 456379 23.668 14.753
+AB A qwen3vl shot_wiki_2160.png 934321 86.364 50.547
+AB A qwen3vl shot_wiki_2160_pil9.png 940400 84.540 48.745
+AB A qwen3vl splash_1536.png 1009435 16.860 14.299
+AB A qwen3vl synth_2160.png 9263410 210.598 174.570
+RUN B qwen3vl load 1.04
+AB B qwen3vl blog_1920.png 810856 12.076 6.635
+AB B qwen3vl chart_mem_4860.png 3228072 127.410 44.121
+AB B qwen3vl chart_rgba_2160.png 381460 39.403 16.128
+AB B qwen3vl deck_chart_3187.png 357565 51.606 11.231
+AB B qwen3vl icon_3200.png 2351645 56.375 38.392
+AB B qwen3vl mac_screenshot_retina.png 884085 53.587 10.445
+AB B qwen3vl mpl_chart_2720.png 472977 35.740 11.018
+AB B qwen3vl photo_2160.png 17466919 128.475 92.133
+AB B qwen3vl photo_2160_l6.png 17943114 107.722 71.460
+AB B qwen3vl shot_github_1080.png 244758 13.931 4.845
+AB B qwen3vl shot_github_2160.png 579162 53.579 17.451
+AB B qwen3vl shot_github_2160_pil9.png 583255 53.053 17.086
+AB B qwen3vl shot_hn_1080.png 270156 14.417 5.353
+AB B qwen3vl shot_hn_2160.png 625423 54.994 18.795
+AB B qwen3vl shot_pydocs_1080.png 246300 13.703 4.656
+AB B qwen3vl shot_pydocs_2160.png 572718 52.397 16.210
+AB B qwen3vl shot_wiki_1080.png 456379 14.982 5.961
+AB B qwen3vl shot_wiki_2160.png 934321 55.660 19.418
+AB B qwen3vl shot_wiki_2160_pil9.png 940400 55.101 18.917
+AB B qwen3vl splash_1536.png 1009435 8.724 6.098
+AB B qwen3vl synth_2160.png 9263410 95.899 59.574
+RUN B qwen3vl load 1.03
+AB B qwen3vl blog_1920.png 810856 12.127 6.640
+AB B qwen3vl chart_mem_4860.png 3228072 127.665 44.532
+AB B qwen3vl chart_rgba_2160.png 381460 39.595 16.140
+AB B qwen3vl deck_chart_3187.png 357565 51.767 11.193
+AB B qwen3vl icon_3200.png 2351645 56.799 39.073
+AB B qwen3vl mac_screenshot_retina.png 884085 53.726 10.433
+AB B qwen3vl mpl_chart_2720.png 472977 35.850 11.015
+AB B qwen3vl photo_2160.png 17466919 128.772 92.125
+AB B qwen3vl photo_2160_l6.png 17943114 108.007 71.414
+AB B qwen3vl shot_github_1080.png 244758 13.951 4.853
+AB B qwen3vl shot_github_2160.png 579162 53.858 17.471
+AB B qwen3vl shot_github_2160_pil9.png 583255 53.503 17.105
+AB B qwen3vl shot_hn_1080.png 270156 14.434 5.372
+AB B qwen3vl shot_hn_2160.png 625423 55.128 18.768
+AB B qwen3vl shot_pydocs_1080.png 246300 13.750 4.671
+AB B qwen3vl shot_pydocs_2160.png 572718 52.642 16.226
+AB B qwen3vl shot_wiki_1080.png 456379 15.019 5.974
+AB B qwen3vl shot_wiki_2160.png 934321 55.808 19.414
+AB B qwen3vl shot_wiki_2160_pil9.png 940400 55.236 18.915
+AB B qwen3vl splash_1536.png 1009435 8.746 6.107
+AB B qwen3vl synth_2160.png 9263410 96.098 59.616
+RUN A qwen3vl load 1.02
+AB A qwen3vl blog_1920.png 810856 21.900 16.850
+AB A qwen3vl chart_mem_4860.png 3228072 163.653 78.331
+AB A qwen3vl chart_rgba_2160.png 381460 60.386 37.564
+AB A qwen3vl deck_chart_3187.png 357565 79.512 39.383
+AB A qwen3vl icon_3200.png 2351645 87.097 68.907
+AB A qwen3vl mac_screenshot_retina.png 884085 66.812 24.171
+AB A qwen3vl mpl_chart_2720.png 472977 54.173 29.906
+AB A qwen3vl photo_2160.png 17466919 226.550 191.091
+AB A qwen3vl photo_2160_l6.png 17943114 194.926 158.937
+AB A qwen3vl shot_github_1080.png 244758 20.299 11.270
+AB A qwen3vl shot_github_2160.png 579162 78.480 42.723
+AB A qwen3vl shot_github_2160_pil9.png 583255 77.652 41.907
+AB A qwen3vl shot_hn_1080.png 270156 20.141 11.123
+AB A qwen3vl shot_hn_2160.png 625423 82.193 46.414
+AB A qwen3vl shot_pydocs_1080.png 246300 18.705 9.726
+AB A qwen3vl shot_pydocs_2160.png 572718 73.546 37.777
+AB A qwen3vl shot_wiki_1080.png 456379 23.679 14.717
+AB A qwen3vl shot_wiki_2160.png 934321 86.324 50.509
+AB A qwen3vl shot_wiki_2160_pil9.png 940400 84.484 48.748
+AB A qwen3vl splash_1536.png 1009435 16.844 14.274
+AB A qwen3vl synth_2160.png 9263410 210.042 174.170
+RUN A siglip load 1.06
+AB A siglip blog_1920.png 810856 23.058 16.872
+AB A siglip chart_mem_4860.png 3228072 101.477 78.893
+AB A siglip chart_rgba_2160.png 381460 60.987 37.520
+AB A siglip deck_chart_3187.png 357565 54.153 39.475
+AB A siglip icon_3200.png 2351645 88.188 69.317
+AB A siglip mac_screenshot_retina.png 884085 40.373 24.154
+AB A siglip mpl_chart_2720.png 472977 43.518 29.916
+AB A siglip photo_2160.png 17466919 206.356 190.610
+AB A siglip photo_2160_l6.png 17943114 174.371 158.927
+AB A siglip shot_github_1080.png 244758 16.171 11.314
+AB A siglip shot_github_2160.png 579162 58.153 42.702
+AB A siglip shot_github_2160_pil9.png 583255 57.306 41.885
+AB A siglip shot_hn_1080.png 270156 16.005 11.112
+AB A siglip shot_hn_2160.png 625423 61.806 46.387
+AB A siglip shot_pydocs_1080.png 246300 14.598 9.708
+AB A siglip shot_pydocs_2160.png 572718 53.193 37.741
+AB A siglip shot_wiki_1080.png 456379 19.547 14.686
+AB A siglip shot_wiki_2160.png 934321 65.942 50.525
+AB A siglip shot_wiki_2160_pil9.png 940400 64.111 48.718
+AB A siglip splash_1536.png 1009435 18.332 14.270
+AB A siglip synth_2160.png 9263410 190.346 174.795
+RUN B siglip load 1.03
+AB B siglip blog_1920.png 810856 12.848 6.649
+AB B siglip chart_mem_4860.png 3228072 65.471 45.101
+AB B siglip chart_rgba_2160.png 381460 40.469 16.256
+AB B siglip deck_chart_3187.png 357565 26.472 11.226
+AB B siglip icon_3200.png 2351645 58.174 39.363
+AB B siglip mac_screenshot_retina.png 884085 27.360 10.444
+AB B siglip mpl_chart_2720.png 472977 25.134 10.956
+AB B siglip photo_2160.png 17466919 108.170 92.116
+AB B siglip photo_2160_l6.png 17943114 87.355 71.440
+AB B siglip shot_github_1080.png 244758 9.788 4.858
+AB B siglip shot_github_2160.png 579162 33.436 17.448
+AB B siglip shot_github_2160_pil9.png 583255 33.098 17.075
+AB B siglip shot_hn_1080.png 270156 10.312 5.385
+AB B siglip shot_hn_2160.png 625423 34.763 18.791
+AB B siglip shot_pydocs_1080.png 246300 9.593 4.664
+AB B siglip shot_pydocs_2160.png 572718 32.236 16.219
+AB B siglip shot_wiki_1080.png 456379 10.904 5.980
+AB B siglip shot_wiki_2160.png 934321 35.384 19.420
+AB B siglip shot_wiki_2160_pil9.png 940400 34.871 18.919
+AB B siglip splash_1536.png 1009435 10.209 6.122
+AB B siglip synth_2160.png 9263410 75.512 59.588
+RUN B siglip load 1.03
+AB B siglip blog_1920.png 810856 12.840 6.635
+AB B siglip chart_mem_4860.png 3228072 65.618 44.790
+AB B siglip chart_rgba_2160.png 381460 40.494 16.255
+AB B siglip deck_chart_3187.png 357565 26.506 11.197
+AB B siglip icon_3200.png 2351645 58.204 39.082
+AB B siglip mac_screenshot_retina.png 884085 27.347 10.462
+AB B siglip mpl_chart_2720.png 472977 25.140 10.994
+AB B siglip photo_2160.png 17466919 108.153 92.150
+AB B siglip photo_2160_l6.png 17943114 87.388 71.431
+AB B siglip shot_github_1080.png 244758 9.789 4.854
+AB B siglip shot_github_2160.png 579162 33.418 17.438
+AB B siglip shot_github_2160_pil9.png 583255 33.072 17.079
+AB B siglip shot_hn_1080.png 270156 10.299 5.368
+AB B siglip shot_hn_2160.png 625423 34.747 18.795
+AB B siglip shot_pydocs_1080.png 246300 9.605 4.668
+AB B siglip shot_pydocs_2160.png 572718 32.224 16.216
+AB B siglip shot_wiki_1080.png 456379 10.891 5.971
+AB B siglip shot_wiki_2160.png 934321 35.368 19.399
+AB B siglip shot_wiki_2160_pil9.png 940400 34.862 18.924
+AB B siglip splash_1536.png 1009435 10.206 6.115
+AB B siglip synth_2160.png 9263410 75.519 59.592
+RUN A siglip load 1.02
+AB A siglip blog_1920.png 810856 23.064 16.867
+AB A siglip chart_mem_4860.png 3228072 101.560 80.693
+AB A siglip chart_rgba_2160.png 381460 61.034 37.560
+AB A siglip deck_chart_3187.png 357565 54.152 39.518
+AB A siglip icon_3200.png 2351645 88.367 69.358
+AB A siglip mac_screenshot_retina.png 884085 40.395 24.133
+AB A siglip mpl_chart_2720.png 472977 43.560 29.897
+AB A siglip photo_2160.png 17466919 206.163 190.762
+AB A siglip photo_2160_l6.png 17943114 174.331 158.868
+AB A siglip shot_github_1080.png 244758 16.171 11.297
+AB A siglip shot_github_2160.png 579162 58.086 42.709
+AB A siglip shot_github_2160_pil9.png 583255 57.256 41.895
+AB A siglip shot_hn_1080.png 270156 16.006 11.105
+AB A siglip shot_hn_2160.png 625423 61.791 46.387
+AB A siglip shot_pydocs_1080.png 246300 14.605 9.701
+AB A siglip shot_pydocs_2160.png 572718 53.158 37.733
+AB A siglip shot_wiki_1080.png 456379 19.547 14.681
+AB A siglip shot_wiki_2160.png 934321 65.902 50.513
+AB A siglip shot_wiki_2160_pil9.png 940400 64.084 48.706
+AB A siglip splash_1536.png 1009435 18.367 14.288
+AB A siglip synth_2160.png 9263410 190.216 174.924
+RUN A stages load 1.01
+STAGE {"tag": "A", "id": "qwen25vl-2160p", "model": "Qwen2.5-VL", "input": "3840x2160 PNG", "blob_bytes": 5598389, "blob_sha256": "ccde551dfee14431", "out_sha256": "befc079d34866ad1", "reps": 11, "decode_ms": 130.537, "resize_ms": 44.16, "patch_ms": 14.887, "fused_ms": 187.969, "load": "1.01->1.01"}
+STAGE {"tag": "A", "id": "qwen3vl-2160p", "model": "Qwen3-VL", "input": "3840x2160 PNG", "blob_bytes": 5598389, "blob_sha256": "ccde551dfee14431", "out_sha256": "914a8c3dd39ce91d", "reps": 11, "decode_ms": 130.505, "resize_ms": 23.671, "patch_ms": 13.773, "fused_ms": 166.888, "load": "1.01->1.01"}
+STAGE {"tag": "A", "id": "kimik31-2160p", "model": "Kimi K3.1", "input": "3840x2160 PNG", "blob_bytes": 5598389, "blob_sha256": "ccde551dfee14431", "out_sha256": "d2d9649d9874c200", "reps": 11, "decode_ms": 130.514, "resize_ms": 1.517, "patch_ms": 14.706, "fused_ms": 145.596, "load": "1.01->1.01"}
+STAGE {"tag": "A", "id": "gemma4-2160p", "model": "Gemma 4", "input": "3840x2160 PNG", "blob_bytes": 5598389, "blob_sha256": "ccde551dfee14431", "out_sha256": "c93a295b3a64a540", "reps": 11, "decode_ms": 130.478, "resize_ms": 20.258, "patch_ms": 0.781, "fused_ms": 150.978, "load": "1.01->1.09"}
+STAGE {"tag": "A", "id": "glm45v-1080", "model": "GLM-4.5V", "input": "1920x1080 PNG", "blob_bytes": 1418847, "blob_sha256": "c0cc137efc5b54a8", "out_sha256": "ddc34cd6ffdd36d4", "reps": 21, "decode_ms": 32.701, "resize_ms": 11.168, "patch_ms": 3.84, "fused_ms": 47.597, "load": "1.09->1.08"}
+STAGE {"tag": "A", "id": "siglip-1080", "model": "SigLIP-384", "input": "1920x1080 PNG", "blob_bytes": 1418847, "blob_sha256": "c0cc137efc5b54a8", "out_sha256": "8f24935f67544933", "reps": 21, "decode_ms": 32.694, "resize_ms": 4.741, "patch_ms": 0.193, "fused_ms": 37.698, "load": "1.08->1.08"}
+RUN B stages load 1.08
+STAGE {"tag": "B", "id": "qwen25vl-2160p", "model": "Qwen2.5-VL", "input": "3840x2160 PNG", "blob_bytes": 5598389, "blob_sha256": "ccde551dfee14431", "out_sha256": "befc079d34866ad1", "reps": 11, "decode_ms": 34.978, "resize_ms": 44.003, "patch_ms": 15.05, "fused_ms": 92.69, "load": "1.07->1.07"}
+STAGE {"tag": "B", "id": "qwen3vl-2160p", "model": "Qwen3-VL", "input": "3840x2160 PNG", "blob_bytes": 5598389, "blob_sha256": "ccde551dfee14431", "out_sha256": "914a8c3dd39ce91d", "reps": 11, "decode_ms": 34.991, "resize_ms": 23.636, "patch_ms": 13.679, "fused_ms": 70.961, "load": "1.07->1.07"}
+STAGE {"tag": "B", "id": "kimik31-2160p", "model": "Kimi K3.1", "input": "3840x2160 PNG", "blob_bytes": 5598389, "blob_sha256": "ccde551dfee14431", "out_sha256": "d2d9649d9874c200", "reps": 11, "decode_ms": 34.918, "resize_ms": 1.345, "patch_ms": 14.554, "fused_ms": 50.185, "load": "1.07->1.22"}
+STAGE {"tag": "B", "id": "gemma4-2160p", "model": "Gemma 4", "input": "3840x2160 PNG", "blob_bytes": 5598389, "blob_sha256": "ccde551dfee14431", "out_sha256": "c93a295b3a64a540", "reps": 11, "decode_ms": 34.969, "resize_ms": 20.199, "patch_ms": 0.79, "fused_ms": 55.746, "load": "1.22->1.22"}
+STAGE {"tag": "B", "id": "glm45v-1080", "model": "GLM-4.5V", "input": "1920x1080 PNG", "blob_bytes": 1418847, "blob_sha256": "c0cc137efc5b54a8", "out_sha256": "ddc34cd6ffdd36d4", "reps": 21, "decode_ms": 8.796, "resize_ms": 11.134, "patch_ms": 3.886, "fused_ms": 23.516, "load": "1.22->1.22"}
+STAGE {"tag": "B", "id": "siglip-1080", "model": "SigLIP-384", "input": "1920x1080 PNG", "blob_bytes": 1418847, "blob_sha256": "c0cc137efc5b54a8", "out_sha256": "8f24935f67544933", "reps": 21, "decode_ms": 8.802, "resize_ms": 4.744, "patch_ms": 0.196, "fused_ms": 13.697, "load": "1.22->1.20"}
+RUN B stages load 1.20
+STAGE {"tag": "B", "id": "qwen25vl-2160p", "model": "Qwen2.5-VL", "input": "3840x2160 PNG", "blob_bytes": 5598389, "blob_sha256": "ccde551dfee14431", "out_sha256": "befc079d34866ad1", "reps": 11, "decode_ms": 35.027, "resize_ms": 43.907, "patch_ms": 15.139, "fused_ms": 92.602, "load": "1.19->1.19"}
+STAGE {"tag": "B", "id": "qwen3vl-2160p", "model": "Qwen3-VL", "input": "3840x2160 PNG", "blob_bytes": 5598389, "blob_sha256": "ccde551dfee14431", "out_sha256": "914a8c3dd39ce91d", "reps": 11, "decode_ms": 35.002, "resize_ms": 23.739, "patch_ms": 14.208, "fused_ms": 71.269, "load": "1.19->1.17"}
+STAGE {"tag": "B", "id": "kimik31-2160p", "model": "Kimi K3.1", "input": "3840x2160 PNG", "blob_bytes": 5598389, "blob_sha256": "ccde551dfee14431", "out_sha256": "d2d9649d9874c200", "reps": 11, "decode_ms": 34.969, "resize_ms": 1.372, "patch_ms": 14.595, "fused_ms": 50.19, "load": "1.17->1.17"}
+STAGE {"tag": "B", "id": "gemma4-2160p", "model": "Gemma 4", "input": "3840x2160 PNG", "blob_bytes": 5598389, "blob_sha256": "ccde551dfee14431", "out_sha256": "c93a295b3a64a540", "reps": 11, "decode_ms": 34.979, "resize_ms": 20.265, "patch_ms": 0.793, "fused_ms": 55.715, "load": "1.17->1.17"}
+STAGE {"tag": "B", "id": "glm45v-1080", "model": "GLM-4.5V", "input": "1920x1080 PNG", "blob_bytes": 1418847, "blob_sha256": "c0cc137efc5b54a8", "out_sha256": "ddc34cd6ffdd36d4", "reps": 21, "decode_ms": 8.797, "resize_ms": 11.146, "patch_ms": 3.91, "fused_ms": 23.493, "load": "1.17->1.16"}
+STAGE {"tag": "B", "id": "siglip-1080", "model": "SigLIP-384", "input": "1920x1080 PNG", "blob_bytes": 1418847, "blob_sha256": "c0cc137efc5b54a8", "out_sha256": "8f24935f67544933", "reps": 21, "decode_ms": 8.799, "resize_ms": 4.746, "patch_ms": 0.199, "fused_ms": 13.691, "load": "1.16->1.16"}
+RUN A stages load 1.16
+STAGE {"tag": "A", "id": "qwen25vl-2160p", "model": "Qwen2.5-VL", "input": "3840x2160 PNG", "blob_bytes": 5598389, "blob_sha256": "ccde551dfee14431", "out_sha256": "befc079d34866ad1", "reps": 11, "decode_ms": 130.533, "resize_ms": 43.967, "patch_ms": 15.18, "fused_ms": 187.99, "load": "1.14->1.13"}
+STAGE {"tag": "A", "id": "qwen3vl-2160p", "model": "Qwen3-VL", "input": "3840x2160 PNG", "blob_bytes": 5598389, "blob_sha256": "ccde551dfee14431", "out_sha256": "914a8c3dd39ce91d", "reps": 11, "decode_ms": 130.636, "resize_ms": 23.629, "patch_ms": 13.735, "fused_ms": 166.738, "load": "1.13->1.12"}
+STAGE {"tag": "A", "id": "kimik31-2160p", "model": "Kimi K3.1", "input": "3840x2160 PNG", "blob_bytes": 5598389, "blob_sha256": "ccde551dfee14431", "out_sha256": "d2d9649d9874c200", "reps": 11, "decode_ms": 130.482, "resize_ms": 1.351, "patch_ms": 14.619, "fused_ms": 145.648, "load": "1.12->1.11"}
+STAGE {"tag": "A", "id": "gemma4-2160p", "model": "Gemma 4", "input": "3840x2160 PNG", "blob_bytes": 5598389, "blob_sha256": "ccde551dfee14431", "out_sha256": "c93a295b3a64a540", "reps": 11, "decode_ms": 130.527, "resize_ms": 20.208, "patch_ms": 0.782, "fused_ms": 150.923, "load": "1.11->1.10"}
+STAGE {"tag": "A", "id": "glm45v-1080", "model": "GLM-4.5V", "input": "1920x1080 PNG", "blob_bytes": 1418847, "blob_sha256": "c0cc137efc5b54a8", "out_sha256": "ddc34cd6ffdd36d4", "reps": 21, "decode_ms": 32.71, "resize_ms": 11.172, "patch_ms": 3.927, "fused_ms": 47.596, "load": "1.10->1.09"}
+STAGE {"tag": "A", "id": "siglip-1080", "model": "SigLIP-384", "input": "1920x1080 PNG", "blob_bytes": 1418847, "blob_sha256": "c0cc137efc5b54a8", "out_sha256": "8f24935f67544933", "reps": 21, "decode_ms": 32.722, "resize_ms": 4.733, "patch_ms": 0.189, "fused_ms": 37.761, "load": "1.09->1.09"}
+UPTIME  16:11:49 up 20 days, 22:22,  1 user,  load average: 1.09, 1.07, 1.08
