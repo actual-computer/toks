@@ -4,7 +4,7 @@
  *
  * dec_png.c decodes a well-formed non-interlaced stream through its fast source (whole-stream inflate, 8-row group
  * unfilter) and falls back to the exact per-row decoder for anything that source does not vouch for. This program
- * links the shipped decoder and a second copy built with the fast source compiled out (png_exact.c), generates
+ * links the shipped decoder and a second copy whose fast source never starts (png_exact.c), generates
  * PNGs (every colour type and depth, every filter mix, stored / fixed / dynamic deflate blocks, IDAT split
  * anywhere, late tRNS, interlaced, short and long streams) plus corrupted copies of each, and requires the two to
  * agree exactly: the same return code, the same decoded raster and metadata, the same streamed RGB8 and f32 encode
@@ -24,6 +24,7 @@
 int64_t timg_dec_png_exact(const toks_img_ctx *ctx, const uint8_t *buf, uint64_t len, toks_img_raw *out);
 int64_t timg_png_encode_stream_exact(const toks_img_ctx *ctx, const uint8_t *buf, uint64_t len,
                                      int out_kind, void *out, uint64_t cap, toks_img_geo *geo);
+extern unsigned long png_exact_refusals;   /* png_exact.c: times its fast source was refused */
 
 static int g_fail;
 static int g_checks;
@@ -779,6 +780,7 @@ int main(int argc, char **argv)
         }
         free(v.p);
     }
+    CHECK(png_exact_refusals > 0u, "the exact copy never refused its fast source: is it still exact-only?");
     toks_img_unload(ctxs[0]);
     toks_img_unload(ctxs[1]);
     printf("test_png_fast: %d checks, %d failures\n", g_checks, g_fail);

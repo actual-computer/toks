@@ -20,12 +20,6 @@
 #include "inflate.h"
 #include "pinf.h"
 
-/* tests/img/png_exact.c builds this file again with TIMG_PNG_FAST 0: the exact source alone, the reference the
- * fast source is checked against byte for byte (tests/img/test_png_fast.c). */
-#ifndef TIMG_PNG_FAST
-#define TIMG_PNG_FAST 1
-#endif
-
 #include <stdlib.h>
 #include <string.h>
 
@@ -1427,7 +1421,7 @@ int64_t timg_dec_png(const toks_img_ctx *ctx, const uint8_t *buf, uint64_t len, 
 
     /* Non-interlaced, whole-byte pixels: try the fast source; on anything it does not vouch for, the raster is
      * cleared and the exact per-row loop below decodes it instead. */
-    if (TIMG_PNG_FAST && m.lace == 0u && (m.bits_pp & 7u) == 0u) {
+    if (m.lace == 0u && (m.bits_pp & 7u) == 0u) {
         if (png_dec_fast(ctx, buf, len, pos, idat_rem, &m, pix) == 0) {
             goto post_idat;
         }
@@ -2261,8 +2255,7 @@ int64_t timg_png_encode_stream(const toks_img_ctx *ctx, const uint8_t *buf, uint
 
     /* Fast source first; on anything it does not vouch for, start over with the exact source. */
     timg_png_fast fast;
-    if (TIMG_PNG_FAST &&
-        png_fast_open(&fast, buf, len, pos, idat_rem, img_w, img_h, img_fbpp, ctx->tier, ctx->cpu_features) == 0) {
+    if (png_fast_open(&fast, buf, len, pos, idat_rem, img_w, img_h, img_fbpp, ctx->tier, ctx->cpu_features) == 0) {
         int64_t fret;
         if (out == NULL && cap == 0u) {
             fret = (png_fast_drain(&fast) == 0) ? (int64_t)required : TOKS_IMG_E_FORMAT;
