@@ -1,15 +1,14 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /*
- * bench_png.c: PNG decode and bytes-to-tensor time, per file, for A/B runs of two libtoks_img builds
- * (docs/bench/png.md).
+ * tools/bench/png_ab.c: PNG decode and bytes-to-tensor time, per file, for A/B runs of two libtoks_img builds.
+ * tools/bench/png_ab.sh builds it once against each build's libtoks_img.a and runs it pinned; its output is the
+ * raw log behind docs/bench/png.md.
  *
- *   cc -O2 -Iinclude tests/img/bench_png.c build/<os>-<isa>/libtoks_img.a -lm -pthread -o bench_png
- *   taskset -c <cpu> ./bench_png <preprocessor_config.json> <reps> <png>...
+ *   png_ab <preprocessor_config.json> <reps> <png>...
  *
  * One line per file: its name, its size, then the median over reps of toks_img_encode_f32 (bytes to the model's
  * tensor, into a caller buffer) and of toks_img_decode (bytes to the decoded raster, freed outside the timer), in
- * milliseconds. Each is run once untimed first. Not part of make test: run it pinned on a lab host and record the
- * load.
+ * milliseconds. Each is run once untimed first. A file that fails prints its return code instead.
  */
 #if !defined(_WIN32)
 #  define _POSIX_C_SOURCE 200809L
@@ -43,12 +42,12 @@ static double median(double *v, int n)
 int main(int argc, char **argv)
 {
     if (argc < 4) {
-        fprintf(stderr, "usage: bench_png <preprocessor_config.json> <reps> <png>...\n");
+        fprintf(stderr, "usage: png_ab <preprocessor_config.json> <reps> <png>...\n");
         return 2;
     }
     toks_img_ctx *ctx = NULL;
     if (toks_img_load(&ctx, argv[1], NULL) != 0) {
-        fprintf(stderr, "bench_png: cannot load %s\n", argv[1]);
+        fprintf(stderr, "png_ab: cannot load %s\n", argv[1]);
         return 1;
     }
     int reps = atoi(argv[2]);
@@ -63,7 +62,7 @@ int main(int argc, char **argv)
     for (int i = 3; i < argc; i++) {
         FILE *f = fopen(argv[i], "rb");
         if (f == NULL) {
-            fprintf(stderr, "bench_png: cannot open %s\n", argv[i]);
+            fprintf(stderr, "png_ab: cannot open %s\n", argv[i]);
             return 1;
         }
         fseek(f, 0, SEEK_END);
