@@ -1785,6 +1785,7 @@ typedef struct timg_png_fast {
     uint8_t  *zbuf;       /* the concatenated IDAT data when there is more than one chunk */
     uint8_t  *win;        /* PNG_F_HIST + cap + PNG_F_SLACK bytes */
     size_t    cap;
+    size_t    wlen;       /* window bytes before the slack: PNG_F_HIST + cap, or the whole stream if smaller */
     uint8_t  *out;        /* inflate position in win */
     uint8_t  *row;        /* the first raw row not yet unfiltered (filter byte first) */
     uint64_t  base;       /* stream offset of win[0] */
@@ -1877,7 +1878,9 @@ static int png_fast_open(timg_png_fast *f, const uint8_t *buf, uint64_t len, uin
     f->cap = (size_t)262144u > 10u * stride ? (size_t)262144u : 10u * stride;
     f->pitch = ((size_t)f->rb + PNG_F_FRONT + 128u + 63u) & ~(size_t)63u;
     f->st = timg_pinf_open(z, (size_t)zlen, cpu);
-    f->win = (uint8_t *)calloc(1u, PNG_F_HIST + f->cap + PNG_F_SLACK);
+    /* a stream that fits whole never slides, so its window is just the stream (small images: no 300 KB to zero) */
+    f->wlen = (uint64_t)(PNG_F_HIST + f->cap) > f->total ? (size_t)f->total : PNG_F_HIST + f->cap;
+    f->win = (uint8_t *)calloc(1u, f->wlen + PNG_F_SLACK);
     f->ring = (uint8_t *)calloc(PNG_F_RING, f->pitch);
     f->zero = (uint8_t *)calloc(1u, f->pitch);
     f->scratch = (uint8_t *)calloc(2u, f->pitch);
@@ -1916,7 +1919,7 @@ static int png_fast_inflate(timg_png_fast *f, size_t need)
             f->row -= drop;
         }
         uint64_t left = f->total - (f->base + (uint64_t)(f->out - f->win));
-        uint8_t *wend = f->win + PNG_F_HIST + f->cap;
+        uint8_t *wend = f->win + f->wlen;
         int fin = (uint64_t)(wend - f->out) >= left;
         uint8_t *end = fin ? f->out + left : wend;
         timg_pinf_set_window(f->st, f->win, f->out, end, fin);
