@@ -61,25 +61,16 @@ icon), where allocating and writing the full raster is a larger share, and on Su
 
 ## Where the time goes: stage breakdown, before and after
 
-The [`docs/image.md`](../image.md) stage-breakdown chart, drawn for PNG input at `master` (`7bdb41a`) and at
-`4aaba1d` on one shared millisecond scale. The input is the bench's synthetic PNG (`parity.make_photo` at
+The [`docs/image.md`](../image.md) stage-breakdown chart, drawn for PNG input: `master` (`7bdb41a`) above,
+`4aaba1d` below, on one shared millisecond scale. The input is the bench's synthetic PNG (`parity.make_photo` at
 3840x2160 and 1920x1080, the fixture `tools/bench/img_bench.py` uses), not a screenshot. Each bar is the median of
 21 reps (11 above 2.5 MP) after 3 warmups, averaged over two runs, on one pinned core. The separate-stage output
 equals the fused output, and master's output equals the fast source's, bit for bit on every row. Raw output, with
 commands and load: `raw/png-breakdown-7bdb41a-4aaba1d-*.log`.
 
-**Before** (`master` `7bdb41a`):
-
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../img/png-breakdown-before-dark.svg">
-  <img alt="PNG stage breakdown on master: decode is 80 to 95 percent of each model's time, 91 to 107 ms per 2160p image." src="../img/png-breakdown-before-light.svg">
-</picture>
-
-**After** (`4aaba1d`):
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../img/png-breakdown-after-dark.svg">
-  <img alt="PNG stage breakdown with the fast source: 27 to 42 ms per 2160p image on the same scale." src="../img/png-breakdown-after-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="../img/png-breakdown-dark.svg">
+  <img alt="PNG stage breakdown, master above and the fast source below on one scale: 91 to 107 ms per 2160p image before, 27 to 42 ms after; decode falls from 80 to 95 percent of the time to 48 to 84 percent." src="../img/png-breakdown-light.svg">
 </picture>
 
 Bytes to tensor (`toks_img_encode_f32`), master to fast:
