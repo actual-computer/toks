@@ -1,4 +1,4 @@
-# PNG decode: master vs the fast source
+# PNG decode and tokenization: master vs the fast source
 
 `master` (`7bdb41a`) against `18b77fb`, the commit that adds the fast PNG source (whole-stream `pinf.c` inflate,
 8-row wavefront unfilter). Both are built on the host with the same compiler and timed by the same program,

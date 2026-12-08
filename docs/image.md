@@ -93,9 +93,9 @@ SIMD kernels, normalize in registers, and write large tensors with 64-byte-align
 9970X (AVX2), `libjpeg-turbo` entropy decode alone accounts for 50% of Qwen3-VL 2160p (17.9 ms), 67% of Kimi K3.1
 2160p (13.4 ms), 69% of Gemma 4 2160p (12.8 ms), and 68% of SigLIP-384 1080p (3.3 ms).*
 
-### PNG decode speed
+### PNG speed: decode and tokenization
 
-Bytes to model tensor (`toks_img_encode_f32`), one pinned core, against the per-row decoder it replaces. The inputs
+Whole PNG tokenization, bytes to model tensor (`toks_img_encode_f32`), one pinned core, against the per-row decoder it replaces. The inputs
 are 21 PNGs: web, docs and macOS screenshots at 1080p to 2160p, charts, slides, icons and photos. The figure is the
 change in total time; negative is faster. The receipts are in [`docs/bench/png.md`](bench/png.md).
 
