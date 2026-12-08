@@ -30,9 +30,22 @@ directory containing one.
 
 ## Codecs and exactness
 
-- **PNG** (`dec_png.c` + `inflate.c`): built-in pure C17 streaming RFC 1950/1951 inflate and
+- **PNG** (`dec_png.c` + `pinf.c` + `inflate.c`): built-in pure C17 RFC 1950/1951 inflate and
   Pillow-compatible decoder (all 15 `(color_type, bit_depth)` combinations, 5 row filters with
   NEON/AVX2 unfilters, Adam7, `PLTE`, simple/array/late `tRNS`, APNG frame 0). Zero external deps.
+  Two paths, one result:
+  - **Fast path** (non-interlaced, whole-byte pixels): `pinf.c` inflates the whole IDAT stream into a
+    cache-sized sliding window (about 300 KB, not a full frame) and checks its Adler-32. The row
+    filters are undone 8 rows at a time: a wavefront that has 8 rows in flight in two SIMD
+    registers, row `r` running 2 pixels behind row `r - 1`. Paeth and Avg rows, serial within a
+    row, then decode at SIMD width.
+  - **Exact path** (`inflate.c`): one inflate step per row, which is what reproduces Pillow on
+    malformed input (truncated streams, data after the last row, an unreached trailer).
+
+  The fast path only keeps a stream it decodes completely: exactly `height` rows, the final
+  block, a matching Adler-32, and valid filter bytes. For anything else it starts over on the
+  exact path, so results and error codes are identical by construction. `make test` checks this
+  byte for byte (`tests/img/test_png_fast.c`).
 - **GIF** (`dec_gif.c`): built-in pure C17 frame-0 LZW decoder matching Pillow's `GifDecode.c`,
   GCE transparency, interlacing, and palette/gray-ramp rules. Zero external deps.
 - **JPEG** (`dec_jpeg.c`): runtime-bound `libjpeg-turbo` (`libjpeg.so.8` / `libjpeg.so.62` /
@@ -80,6 +93,26 @@ SIMD kernels, normalize in registers, and write large tensors with 64-byte-align
 9970X (AVX2), `libjpeg-turbo` entropy decode alone accounts for 50% of Qwen3-VL 2160p (17.9 ms), 67% of Kimi K3.1
 2160p (13.4 ms), 69% of Gemma 4 2160p (12.8 ms), and 68% of SigLIP-384 1080p (3.3 ms).*
 
+### PNG decode speed
+
+Bytes to model tensor (`toks_img_encode_f32`), one pinned core, against the per-row decoder it
+replaces. The inputs are 21 PNGs: web, docs and macOS screenshots at 1080p to 2160p, charts, slides,
+icons and photos. The figure is the change in total time; negative is faster.
+
+| model | arm64 NEON (NVIDIA GB10, Cortex-X925) | x86-64 AVX2 (AMD Threadripper 9970X, Zen 5) |
+|---|---:|---:|
+| SigLIP | -58% | -56% |
+| Gemma 4 | -56% | -54% |
+| CLIP | -54% | -53% |
+| Kimi K3.1 | -52% | -53% |
+| Qwen3-VL | -50% | -49% |
+| GLM-4.5V | -47% | -47% |
+| Qwen2.5-VL | -44% | -45% |
+
+Decode alone (rows delivered) is about 3.7x as fast on arm64: 2160p screenshots about 4x,
+photos about 2.5x. The gain is smallest (about -33%) on PNGs that use only the Sub filter,
+such as macOS screenshots, where unfiltering was already cheap.
+
 ## Tiers, building, and testing
 
 - SIMD dispatch is selected at `toks_img_load()` (`SCALAR`, `NEON`, `AVX2`) and overridable via
@@ -88,7 +121,8 @@ SIMD kernels, normalize in registers, and write large tensors with 64-byte-align
 - Build and test:
   ```sh
   make img          # build libtoks_img.a and libtoks_img.{so,dylib}
-  make test-img     # run standalone C ABI, multi-family, guard-page, thread, and fuzz suite
+  make test-img     # run standalone C ABI, multi-family, guard-page, thread, and fuzz suite,
+                    # and the PNG fast path against the exact path, byte for byte
   ```
 - Differential parity, hostile fuzzing, and benchmarks against HuggingFace `transformers` / Pillow:
   ```sh

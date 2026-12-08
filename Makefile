@@ -114,6 +114,7 @@ IMG_CPPFLAGS := -Iinclude -Isrc/img
 IMG_SRC_C    := $(wildcard src/img/*.c)
 IMG_OBJS     := $(patsubst %.c,$(BUILD_DIR)/img_obj/%.o,$(IMG_SRC_C))
 IMG_TEST_BIN := $(BUILD_DIR)/tests/test_img
+IMG_PNGF_BIN := $(BUILD_DIR)/tests/test_png_fast
 
 TEST_COMMON := tests/common/guard.c tests/common/abicheck_$(ISA).S
 TEST_SRCS   := $(wildcard tests/c/*.c)
@@ -124,7 +125,7 @@ BPE_TIERS   := $(sort $(patsubst k5_%,%,$(patsubst k6_%,%,$(basename $(filter k5
 BPE_BINS    := $(BPE_TIERS:%=$(BUILD_DIR)/tests/test_bpe_%)
 TEST_BINS   += $(BPE_BINS)
 ifneq ($(IMG_SRC_C),)
-  TEST_BINS += $(IMG_TEST_BIN)
+  TEST_BINS += $(IMG_TEST_BIN) $(IMG_PNGF_BIN)
 endif
 
 .PHONY: all lib img test test-img test-guard guard-run asm asmcheck size fuzz proof clean
@@ -172,9 +173,16 @@ $(IMG_TEST_BIN): tests/img/test_img.c $(IMG_LIB)
 	@mkdir -p $(dir $@)
 	$(CC) $(TFLAGS) $(CTEST) $(HARDEN) $(IMG_CPPFLAGS) -o $@ $< $(IMG_LIB) $(IMG_LIBS) $(PAR_LIBS)
 
-test-img: $(IMG_TEST_BIN)
+# test_png_fast: the shipped PNG decoder against a second copy of dec_png.c built exact-only (tests/img/png_exact.c)
+$(IMG_PNGF_BIN): tests/img/test_png_fast.c tests/img/png_exact.c src/img/dec_png.c $(IMG_LIB)
+	@mkdir -p $(dir $@)
+	$(CC) $(TFLAGS) $(CTEST) $(HARDEN) $(IMG_CPPFLAGS) -o $@ tests/img/test_png_fast.c tests/img/png_exact.c $(IMG_LIB) $(IMG_LIBS) $(PAR_LIBS)
+
+test-img: $(IMG_TEST_BIN) $(IMG_PNGF_BIN)
 	@echo "== $(IMG_TEST_BIN)"
 	@$(IMG_TEST_BIN)
+	@echo "== $(IMG_PNGF_BIN)"
+	@$(IMG_PNGF_BIN)
 
 $(BUILD_DIR)/tests/%: tests/c/%.c $(TEST_COMMON) $(LIB) $(wildcard tests/c/*.inc)
 	@mkdir -p $(dir $@)

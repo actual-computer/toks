@@ -11,11 +11,20 @@
  *  - Consecutive IDAT/DDAT chunks fed in <= 64 KiB slices (never spanning two chunks), one inflate
  *    step per row; clean stream end on row boundary leaves trailing rows zeroed; mid-row end refused.
  *  - Post-IDAT load_end chunk walk for late tRNS (stopping on IEND / IHDR / fcTL / non-word tag / EOF).
+ *  - A fast source for well-formed non-interlaced streams (whole-stream pinf.c inflate, 8-row wavefront unfilter)
+ *    that hands anything it does not fully vouch for back to the exact per-row path above, so results are the same.
  *  - All 5 PNG row filters (NEON / AVX2 vectorized Up & Avg with bit-exact scalar fallback) + Adam7.
  *  - Zero writable globals; every read bounded by len; 64-bit overflow checks; decompression bomb limit.
  */
 #include "img.h"
 #include "inflate.h"
+#include "pinf.h"
+
+/* tests/img/png_exact.c builds this file again with TIMG_PNG_FAST 0: the exact source alone, the reference the
+ * fast source is checked against byte for byte (tests/img/test_png_fast.c). */
+#ifndef TIMG_PNG_FAST
+#define TIMG_PNG_FAST 1
+#endif
 
 #include <stdlib.h>
 #include <string.h>
@@ -651,6 +660,356 @@ static TIMG_TARGET_AVX2 void png_unfilter_paeth_avx2(uint8_t *row, const uint8_t
 }
 #endif /* TIMG_ARCH_X86_64 */
 
+/* ---- 8-row wavefront unfilter (NEON, 8-bit samples, 1..4 bytes per pixel) -----------------------------
+ *
+ * Paeth is serial along a row (each pixel needs its left neighbour), which caps a one-row kernel at one pixel per
+ * dependency chain (~19 cycles on Cortex-X925). But row r only needs row r-1 to be a couple of pixels ahead, so 8
+ * rows run as a skewed wavefront: register g, 4-byte lane group k holds row r = 4g + k at pixel x - 2r. A row's up
+ * (b) and up-left (c) are row r-1's results from 2 and 3 steps earlier, a one-group shift of older result registers,
+ * so only row 0 reads the previous row from memory, and the two registers are two independent chains per step.
+ *
+ * Paeth in 8 bits: with s = a - c and t = b - c, pa = |t|, pb = |s|, pc = |s + t|.
+ *   same signs, (s >= 0) == (t >= 0): |s + t| = |s| + |t|, so a if |t| <= |s|, else b
+ *   opposite signs:                     |s + t| = ||s| - |t||, so a if |s| >= 2|t|, b if |t| >= 2|s|, else c
+ * 2|t| saturates at 255 harmlessly: with opposite signs |s| = 255 and |t| >= 128 cannot both hold.
+ * The other filters ride the same kernel through per-lane masks: Sub and Avg force "a" (pt = 0) and Avg swaps in
+ * (a + b) >> 1; Up makes every candidate b; None makes every candidate 0.
+ *
+ * raw[r]: row r's filter byte followed by its bytes, readable to raw[r] + 1 + (w + 16) * bpp + 4. prev: the unfiltered
+ * row above row 0, readable from prev - 4 to prev + (w + 16) * bpp + 4. dst[r]: writable to dst[r] + (w + 16) * bpp + 4
+ * (lanes run on past the row end into that pad). Rows from nrows on go to the scratch row. -1 on a bad filter type. */
+#if defined(TIMG_ARCH_ARM64)
+#define PNG_W_RROWS 8u
+
+#define PNG_W_LD(v, p, k) \
+    vreinterpretq_u8_u32(vld1q_lane_u32((const uint32_t *)(const void *)(p), vreinterpretq_u32_u8(v), (k)))
+#define PNG_W_ST(p, v, k) vst1q_lane_u32((uint32_t *)(void *)(p), vreinterpretq_u32_u8(v), (k))
+
+static inline __attribute__((always_inline)) uint8x16_t png_w_ld(uint8x16_t x, const uint8_t *p, uint32_t k)
+{
+    switch (k) {
+    case 0u: return PNG_W_LD(x, p, 0);
+    case 1u: return PNG_W_LD(x, p, 1);
+    case 2u: return PNG_W_LD(x, p, 2);
+    default: return PNG_W_LD(x, p, 3);
+    }
+}
+
+static inline __attribute__((always_inline)) void png_w_st(uint8_t *p, uint8x16_t v, uint32_t k)
+{
+    switch (k) {
+    case 0u: PNG_W_ST(p, v, 0); break;
+    case 1u: PNG_W_ST(p, v, 1); break;
+    case 2u: PNG_W_ST(p, v, 2); break;
+    default: PNG_W_ST(p, v, 3); break;
+    }
+}
+
+static inline __attribute__((always_inline)) int png_unfilter_w8_t(const uint8_t *const *raw_in, const uint8_t *prev,
+                                                                   uint8_t *const *dst_in, size_t w, size_t bpp,
+                                                                   uint32_t nrows, uint8_t *scratch,
+                                                                   const int paeth_only)
+{
+    const uint8_t *raw[PNG_W_RROWS];
+    uint8_t *dst[PNG_W_RROWS];
+    uint8_t mz[16u * 2u], mu[16u * 2u], mn[16u * 2u], mv[16u * 2u];
+    for (uint32_t r = 0u; r < PNG_W_RROWS; r++) {
+        uint32_t ft = 0u;
+        if (r < nrows) {
+            raw[r] = raw_in[r] + 1;
+            dst[r] = dst_in[r];
+            ft = raw_in[r][0];
+        } else {
+            raw[r] = scratch;
+            dst[r] = scratch;
+        }
+        if (ft > 4u) {
+            return -1;
+        }
+        memset(mz + 4u * r, (ft == 1u || ft == 3u) ? 0xff : 0, 4u);
+        memset(mu + 4u * r, ft == 2u ? 0xff : 0, 4u);
+        memset(mn + 4u * r, ft == 0u ? 0xff : 0, 4u);
+        memset(mv + 4u * r, ft == 3u ? 0xff : 0, 4u);
+    }
+    uint8x16_t mZ[2], mU[2], mN[2], mAvg[2], mUN[2], o1[2], o2[2], o3[2];
+    for (uint32_t g = 0u; g < 2u; g++) {
+        mZ[g] = vld1q_u8(mz + 16u * g);
+        mU[g] = vld1q_u8(mu + 16u * g);
+        mN[g] = vld1q_u8(mn + 16u * g);
+        mAvg[g] = vld1q_u8(mv + 16u * g);
+        mUN[g] = vorrq_u8(mU[g], mN[g]);
+        o1[g] = o2[g] = o3[g] = vdupq_n_u8(0);
+    }
+    const size_t pro = 2u * (PNG_W_RROWS - 1u);   /* steps 0..pro: some row is at x <= 0 */
+    const size_t steps = w + pro;
+    for (size_t i = 0u; i < steps; i++) {
+        uint8x16_t res[2];
+        const int prologue = i <= pro;
+        for (uint32_t g = 0u; g < 2u; g++) {
+            uint8x16_t bsrc, csrc;
+            if (g == 0u) {
+                bsrc = vreinterpretq_u8_u32(vld1q_dup_u32((const uint32_t *)(const void *)(prev + i * bpp)));
+                csrc = vreinterpretq_u8_u32(vld1q_dup_u32((const uint32_t *)(const void *)(prev + i * bpp - bpp)));
+            } else {
+                bsrc = o2[0];
+                csrc = o3[0];
+            }
+            uint8x16_t b = vextq_u8(bsrc, o2[g], 12), c = vextq_u8(csrc, o3[g], 12), a = o1[g];
+            uint8x16_t x;
+            const size_t r0 = 4u * g;
+            if (__builtin_expect(prologue, 0)) {
+                /* rows not started yet (x < 0) load and store nothing; at x == 0 left and up-left are zero */
+                uint8_t ma[16];
+                x = vdupq_n_u8(0);
+                for (uint32_t k = 0u; k < 4u; k++) {
+                    size_t lag = 2u * (r0 + k);
+                    memset(ma + 4u * k, i > lag ? 0xff : 0, 4u);
+                    if (i >= lag) {
+                        x = png_w_ld(x, raw[r0 + k] + (i - lag) * bpp, k);
+                    }
+                }
+                uint8x16_t m = vld1q_u8(ma);
+                a = vandq_u8(a, m);
+                c = vandq_u8(c, m);
+            } else {
+                /* a fresh register each step (dup, then lane inserts): no dependency chain through x */
+                x = vreinterpretq_u8_u32(vld1q_dup_u32((const uint32_t *)(const void *)(raw[r0] + (i - 2u * r0) * bpp)));
+                x = PNG_W_LD(x, raw[r0 + 1u] + (i - 2u * (r0 + 1u)) * bpp, 1);
+                x = PNG_W_LD(x, raw[r0 + 2u] + (i - 2u * (r0 + 2u)) * bpp, 2);
+                x = PNG_W_LD(x, raw[r0 + 3u] + (i - 2u * (r0 + 3u)) * bpp, 3);
+            }
+            uint8x16_t pt = vabdq_u8(b, c), st = vcgeq_u8(b, c);
+            if (!paeth_only) {
+                pt = vbicq_u8(pt, mZ[g]);
+            }
+            uint8x16_t pt2 = vshrq_n_u8(pt, 1), ptd = vqaddq_u8(pt, pt);
+            uint8x16_t xb = vaddq_u8(x, b), xc = vaddq_u8(x, c), xa = vaddq_u8(x, a);
+            if (!paeth_only) {
+                xc = vbslq_u8(mN[g], x, vbslq_u8(mU[g], xb, xc));
+                xb = vbslq_u8(mN[g], x, xb);
+                xa = vbslq_u8(mAvg[g], vaddq_u8(x, vhaddq_u8(a, b)), xa);
+                xa = vbslq_u8(mUN[g], xb, xa);
+            }
+            uint8x16_t ps = vabdq_u8(a, c), diff = veorq_u8(vcgeq_u8(a, c), st);   /* s, t of opposite signs */
+            uint8x16_t condA = vcgeq_u8(ps, vbslq_u8(diff, ptd, pt));
+            uint8x16_t condB = vornq_u8(vcgeq_u8(pt2, ps), diff);                    /* same signs, or |t| >= 2|s| */
+            res[g] = vbslq_u8(condA, xa, vbslq_u8(condB, xb, xc));
+            if (__builtin_expect(prologue, 0)) {
+                for (uint32_t k = 0u; k < 4u; k++) {
+                    size_t lag = 2u * (r0 + k);
+                    if (i >= lag) {
+                        png_w_st(dst[r0 + k] + (i - lag) * bpp, res[g], k);
+                    }
+                }
+            } else {
+                PNG_W_ST(dst[r0] + (i - 2u * r0) * bpp, res[g], 0);
+                PNG_W_ST(dst[r0 + 1u] + (i - 2u * (r0 + 1u)) * bpp, res[g], 1);
+                PNG_W_ST(dst[r0 + 2u] + (i - 2u * (r0 + 2u)) * bpp, res[g], 2);
+                PNG_W_ST(dst[r0 + 3u] + (i - 2u * (r0 + 3u)) * bpp, res[g], 3);
+            }
+        }
+        for (uint32_t g = 0u; g < 2u; g++) {
+            o3[g] = o2[g];
+            o2[g] = o1[g];
+            o1[g] = res[g];
+        }
+    }
+    return 0;
+}
+
+static int png_unfilter_w8_neon(const uint8_t *const *raw, const uint8_t *prev, uint8_t *const *dst, size_t w,
+                                size_t bpp, uint32_t nrows, uint8_t *scratch)
+{
+    int all_paeth = nrows == PNG_W_RROWS;
+    for (uint32_t r = 0u; r < nrows; r++) {
+        all_paeth &= raw[r][0] == 4u;
+    }
+    if (all_paeth) {
+        return png_unfilter_w8_t(raw, prev, dst, w, bpp, nrows, scratch, 1);
+    }
+    return png_unfilter_w8_t(raw, prev, dst, w, bpp, nrows, scratch, 0);
+}
+#endif /* TIMG_ARCH_ARM64 */
+
+/* ---- the same 8-row wavefront for x86-64 (SSE4.1 ops, compiled for the AVX2 tier) ------------------------
+ * A lane-for-lane port of png_unfilter_w8_t above: unsigned |x - y| as two saturating subtractions, x >= y as
+ * max(x, y) == x, floor((x + y) / 2) as the rounding average less the carried-out low bit. Same buffer contract. */
+#if defined(TIMG_ARCH_X86_64)
+#define PNG_W_RROWS 8u
+
+static TIMG_TARGET_AVX2 inline __m128i png_wx_ld32(const uint8_t *p)
+{
+    int32_t v;
+    memcpy(&v, p, 4u);
+    return _mm_cvtsi32_si128(v);
+}
+
+static TIMG_TARGET_AVX2 inline __m128i png_wx_dup32(const uint8_t *p)
+{
+    int32_t v;
+    memcpy(&v, p, 4u);
+    return _mm_set1_epi32(v);
+}
+
+static TIMG_TARGET_AVX2 inline __m128i png_wx_ins(__m128i x, const uint8_t *p, uint32_t k)
+{
+    int32_t v;
+    memcpy(&v, p, 4u);
+    switch (k) {
+    case 0u: return _mm_insert_epi32(x, v, 0);
+    case 1u: return _mm_insert_epi32(x, v, 1);
+    case 2u: return _mm_insert_epi32(x, v, 2);
+    default: return _mm_insert_epi32(x, v, 3);
+    }
+}
+
+static TIMG_TARGET_AVX2 inline void png_wx_st(uint8_t *p, __m128i v, uint32_t k)
+{
+    int32_t x;
+    switch (k) {
+    case 0u: x = _mm_cvtsi128_si32(v); break;
+    case 1u: x = _mm_extract_epi32(v, 1); break;
+    case 2u: x = _mm_extract_epi32(v, 2); break;
+    default: x = _mm_extract_epi32(v, 3); break;
+    }
+    memcpy(p, &x, 4u);
+}
+
+static TIMG_TARGET_AVX2 inline __m128i png_wx_abd(__m128i x, __m128i y)
+{
+    return _mm_or_si128(_mm_subs_epu8(x, y), _mm_subs_epu8(y, x));
+}
+
+static TIMG_TARGET_AVX2 inline __m128i png_wx_cge(__m128i x, __m128i y)
+{
+    return _mm_cmpeq_epi8(_mm_max_epu8(x, y), x);
+}
+
+static TIMG_TARGET_AVX2 inline __attribute__((always_inline)) int
+png_unfilter_w8x_t(const uint8_t *const *raw_in, const uint8_t *prev, uint8_t *const *dst_in, size_t w, size_t bpp,
+                   uint32_t nrows, uint8_t *scratch, const int paeth_only)
+{
+    const uint8_t *raw[PNG_W_RROWS];
+    uint8_t *dst[PNG_W_RROWS];
+    uint8_t mz[16u * 2u], mu[16u * 2u], mn[16u * 2u], mv[16u * 2u];
+    for (uint32_t r = 0u; r < PNG_W_RROWS; r++) {
+        uint32_t ft = 0u;
+        if (r < nrows) {
+            raw[r] = raw_in[r] + 1;
+            dst[r] = dst_in[r];
+            ft = raw_in[r][0];
+        } else {
+            raw[r] = scratch;
+            dst[r] = scratch;
+        }
+        if (ft > 4u) {
+            return -1;
+        }
+        memset(mz + 4u * r, (ft == 1u || ft == 3u) ? 0xff : 0, 4u);
+        memset(mu + 4u * r, ft == 2u ? 0xff : 0, 4u);
+        memset(mn + 4u * r, ft == 0u ? 0xff : 0, 4u);
+        memset(mv + 4u * r, ft == 3u ? 0xff : 0, 4u);
+    }
+    const __m128i ones = _mm_set1_epi8(-1), lo7 = _mm_set1_epi8(0x7f), one = _mm_set1_epi8(1);
+    __m128i mZ[2], mU[2], mN[2], mAvg[2], mUN[2], o1[2], o2[2], o3[2];
+    for (uint32_t g = 0u; g < 2u; g++) {
+        mZ[g] = _mm_loadu_si128((const __m128i *)(const void *)(mz + 16u * g));
+        mU[g] = _mm_loadu_si128((const __m128i *)(const void *)(mu + 16u * g));
+        mN[g] = _mm_loadu_si128((const __m128i *)(const void *)(mn + 16u * g));
+        mAvg[g] = _mm_loadu_si128((const __m128i *)(const void *)(mv + 16u * g));
+        mUN[g] = _mm_or_si128(mU[g], mN[g]);
+        o1[g] = o2[g] = o3[g] = _mm_setzero_si128();
+    }
+    const size_t pro = 2u * (PNG_W_RROWS - 1u);
+    const size_t steps = w + pro;
+    for (size_t i = 0u; i < steps; i++) {
+        __m128i res[2];
+        const int prologue = i <= pro;
+        for (uint32_t g = 0u; g < 2u; g++) {
+            __m128i bsrc, csrc;
+            if (g == 0u) {
+                bsrc = png_wx_dup32(prev + i * bpp);
+                csrc = png_wx_dup32(prev + i * bpp - bpp);
+            } else {
+                bsrc = o2[0];
+                csrc = o3[0];
+            }
+            __m128i b = _mm_alignr_epi8(o2[g], bsrc, 12), c = _mm_alignr_epi8(o3[g], csrc, 12), a = o1[g];
+            __m128i x;
+            const size_t r0 = 4u * g;
+            if (__builtin_expect(prologue, 0)) {
+                uint8_t ma[16];
+                x = _mm_setzero_si128();
+                for (uint32_t k = 0u; k < 4u; k++) {
+                    size_t lag = 2u * (r0 + k);
+                    memset(ma + 4u * k, i > lag ? 0xff : 0, 4u);
+                    if (i >= lag) {
+                        x = png_wx_ins(x, raw[r0 + k] + (i - lag) * bpp, k);
+                    }
+                }
+                __m128i m = _mm_loadu_si128((const __m128i *)(const void *)ma);
+                a = _mm_and_si128(a, m);
+                c = _mm_and_si128(c, m);
+            } else {
+                x = png_wx_ld32(raw[r0] + (i - 2u * r0) * bpp);
+                x = png_wx_ins(x, raw[r0 + 1u] + (i - 2u * (r0 + 1u)) * bpp, 1u);
+                x = png_wx_ins(x, raw[r0 + 2u] + (i - 2u * (r0 + 2u)) * bpp, 2u);
+                x = png_wx_ins(x, raw[r0 + 3u] + (i - 2u * (r0 + 3u)) * bpp, 3u);
+            }
+            __m128i pt = png_wx_abd(b, c), st = png_wx_cge(b, c);
+            if (!paeth_only) {
+                pt = _mm_andnot_si128(mZ[g], pt);
+            }
+            __m128i pt2 = _mm_and_si128(_mm_srli_epi16(pt, 1), lo7), ptd = _mm_adds_epu8(pt, pt);
+            __m128i xb = _mm_add_epi8(x, b), xc = _mm_add_epi8(x, c), xa = _mm_add_epi8(x, a);
+            if (!paeth_only) {
+                __m128i avg = _mm_sub_epi8(_mm_avg_epu8(a, b), _mm_and_si128(_mm_xor_si128(a, b), one));
+                xc = _mm_blendv_epi8(_mm_blendv_epi8(xc, xb, mU[g]), x, mN[g]);
+                xb = _mm_blendv_epi8(xb, x, mN[g]);
+                xa = _mm_blendv_epi8(xa, _mm_add_epi8(x, avg), mAvg[g]);
+                xa = _mm_blendv_epi8(xa, xb, mUN[g]);
+            }
+            __m128i ps = png_wx_abd(a, c), diff = _mm_xor_si128(png_wx_cge(a, c), st);
+            __m128i condA = png_wx_cge(ps, _mm_blendv_epi8(pt, ptd, diff));
+            __m128i condB = _mm_or_si128(png_wx_cge(pt2, ps), _mm_xor_si128(diff, ones));
+            res[g] = _mm_blendv_epi8(_mm_blendv_epi8(xc, xb, condB), xa, condA);
+            if (__builtin_expect(prologue, 0)) {
+                for (uint32_t k = 0u; k < 4u; k++) {
+                    size_t lag = 2u * (r0 + k);
+                    if (i >= lag) {
+                        png_wx_st(dst[r0 + k] + (i - lag) * bpp, res[g], k);
+                    }
+                }
+            } else {
+                png_wx_st(dst[r0] + (i - 2u * r0) * bpp, res[g], 0u);
+                png_wx_st(dst[r0 + 1u] + (i - 2u * (r0 + 1u)) * bpp, res[g], 1u);
+                png_wx_st(dst[r0 + 2u] + (i - 2u * (r0 + 2u)) * bpp, res[g], 2u);
+                png_wx_st(dst[r0 + 3u] + (i - 2u * (r0 + 3u)) * bpp, res[g], 3u);
+            }
+        }
+        for (uint32_t g = 0u; g < 2u; g++) {
+            o3[g] = o2[g];
+            o2[g] = o1[g];
+            o1[g] = res[g];
+        }
+    }
+    return 0;
+}
+
+static TIMG_TARGET_AVX2 int png_unfilter_w8_avx2(const uint8_t *const *raw, const uint8_t *prev, uint8_t *const *dst,
+                                                 size_t w, size_t bpp, uint32_t nrows, uint8_t *scratch)
+{
+    int all_paeth = nrows == PNG_W_RROWS;
+    for (uint32_t r = 0u; r < nrows; r++) {
+        all_paeth &= raw[r][0] == 4u;
+    }
+    if (all_paeth) {
+        return png_unfilter_w8x_t(raw, prev, dst, w, bpp, nrows, scratch, 1);
+    }
+    return png_unfilter_w8x_t(raw, prev, dst, w, bpp, nrows, scratch, 0);
+}
+#endif /* TIMG_ARCH_X86_64 */
+
 static int png_unfilter(uint32_t tier, uint8_t *row, const uint8_t *prior,
                         size_t n, uint32_t bpp, uint8_t ftype)
 {
@@ -917,6 +1276,9 @@ static int png_is_cid(const uint8_t tag[4])
 
 /* ---- Entry point ------------------------------------------------------------------------------------- */
 
+static int png_dec_fast(const toks_img_ctx *ctx, const uint8_t *buf, uint64_t len, uint64_t pos, uint64_t idat_rem,
+                        const png_meta *m, uint8_t *pix);
+
 int64_t timg_dec_png(const toks_img_ctx *ctx, const uint8_t *buf, uint64_t len, toks_img_raw *out)
 {
     if (buf == NULL || out == NULL) {
@@ -1063,6 +1425,15 @@ int64_t timg_dec_png(const toks_img_ctx *ctx, const uint8_t *buf, uint64_t len, 
     }
     timg_inf_init(inf);
 
+    /* Non-interlaced, whole-byte pixels: try the fast source; on anything it does not vouch for, the raster is
+     * cleared and the exact per-row loop below decodes it instead. */
+    if (TIMG_PNG_FAST && m.lace == 0u && (m.bits_pp & 7u) == 0u) {
+        if (png_dec_fast(ctx, buf, len, pos, idat_rem, &m, pix) == 0) {
+            goto post_idat;
+        }
+        memset(pix, 0, (size_t)m.h * (size_t)m.pitch);
+    }
+
     const uint8_t (*passes)[4] = (m.lace != 0u) ? k_pass_adam7 : k_pass_one;
     uint32_t npass = (m.lace != 0u) ? 7u : 1u;
     uint32_t pidx = 0u;
@@ -1167,7 +1538,10 @@ int64_t timg_dec_png(const toks_img_ctx *ctx, const uint8_t *buf, uint64_t len, 
         prvb = tmp;
     }
 
-    /* ---- Post-IDAT load_end walk for late tRNS (matching Pillow PngImageFile.load_end) ---- */
+    /* ---- Post-IDAT load_end walk for late tRNS (matching Pillow PngImageFile.load_end) ----
+     * After the fast source this starts at the end of the first IDAT rather than wherever the exact loop would have
+     * stopped; the chunks in between are IDAT / DDAT, which the walk steps over, so it finds the same chunks. */
+post_idat:
     {
         uint64_t file_left = len - pos;
         uint64_t skip = (idat_rem < file_left) ? idat_rem : file_left;
@@ -1396,6 +1770,316 @@ static int64_t timg_png_drain_rows(timg_png_stream_state *ps)
     return 0;
 }
 
+/* ---- Fast stream source: whole-stream inflate in a sliding window, 8-row group unfilter ---------------
+ *
+ * The exact source above steps zlib once per scanline, which is what gives Pillow's edge-case behaviour
+ * (truncated streams, data after the last row, a trailer that is never reached). For a well-formed stream all of
+ * that is moot, so this source inflates the concatenated IDAT data with timg_pinf into a cache-sized window, checks
+ * the Adler-32 as it goes, unfilters 8 rows at a time into a small padded ring and hands rows over from there. It only
+ * vouches for a stream it decodes completely: exactly h rows, final block, matching Adler-32, valid filter bytes.
+ * Anything else sets bad, and the caller starts over with the exact source, so results and error codes are those of
+ * the exact source. */
+
+#define PNG_F_HIST   32768u      /* deflate window kept behind the inflate position */
+#define PNG_F_RING   16u         /* padded rows in the unfilter ring */
+#define PNG_F_GROUP  8u
+#define PNG_F_FRONT  16u         /* bytes before each ring row (the wavefront reads prev - 4) */
+#define PNG_F_SLACK  4096u       /* readable bytes past the window end */
+
+typedef struct timg_png_fast {
+    timg_pinf_state *st;
+    uint8_t  *zbuf;       /* the concatenated IDAT data when there is more than one chunk */
+    uint8_t  *win;        /* PNG_F_HIST + cap + PNG_F_SLACK bytes */
+    size_t    cap;
+    uint8_t  *out;        /* inflate position in win */
+    uint8_t  *row;        /* the first raw row not yet unfiltered (filter byte first) */
+    uint64_t  base;       /* stream offset of win[0] */
+    uint64_t  total;      /* h * stride */
+    uint8_t  *ring;
+    size_t    pitch;
+    uint8_t  *zero;       /* the zero row above row 0 */
+    uint8_t  *scratch;    /* stand-in rows for a short last group */
+    uint64_t  rb;         /* bytes per row, without the filter byte */
+    uint64_t  stride;     /* rb + 1 */
+    uint64_t  cpu;
+    uint32_t  h, w, bpp, tier;
+    uint32_t  rows_unf;   /* rows unfiltered (or, when draining, checked) */
+    uint32_t  rows_out;   /* rows handed over */
+    uint32_t  adler;
+    int       ended;      /* inflate reached the end of the final block */
+    int       bad;
+} timg_png_fast;
+
+static uint8_t *png_fast_ring_row(const timg_png_fast *f, uint32_t y)
+{
+    return f->ring + (size_t)(y % PNG_F_RING) * f->pitch + PNG_F_FRONT;
+}
+
+static void png_fast_close(timg_png_fast *f)
+{
+    timg_pinf_close(f->st);
+    free(f->zbuf);
+    free(f->win);
+    free(f->ring);
+    free(f->zero);
+    free(f->scratch);
+    memset(f, 0, sizeof *f);
+}
+
+/* 0 ready, -1 not taken (no memory, or a size this source does not handle): use the exact source. */
+static int png_fast_open(timg_png_fast *f, const uint8_t *buf, uint64_t len, uint64_t pos, uint64_t idat_rem,
+                         uint32_t w, uint32_t h, uint32_t bpp, uint32_t tier, uint64_t cpu)
+{
+    memset(f, 0, sizeof *f);
+    f->rb = (uint64_t)w * bpp;
+    f->stride = f->rb + 1u;
+    f->total = f->stride * h;
+    /* rows over 4 MiB (a million RGBA pixels): the ring and window would hold tens of rows of them */
+    if (f->stride > ((uint64_t)4u << 20) || f->total > (uint64_t)SIZE_MAX / 2u) {
+        return -1;
+    }
+
+    /* the zlib stream: this IDAT's data, then each directly following IDAT / DDAT chunk, as the exact source reads
+     * it (chunk CRCs unread, each chunk clipped to the file) */
+    uint64_t first = idat_rem < len - pos ? idat_rem : len - pos;
+    uint64_t zlen = first;
+    uint32_t nchunks = 1u;
+    uint64_t p = pos + idat_rem;
+    while (p <= len && len - p >= 12u) {
+        uint32_t clen = timg_be32(buf + p + 4u);
+        uint32_t tag = timg_be32(buf + p + 8u);
+        if (tag != PNG_TAG('I', 'D', 'A', 'T') && tag != PNG_TAG('D', 'D', 'A', 'T')) {
+            break;
+        }
+        p += 12u;
+        zlen += clen < len - p ? clen : len - p;
+        nchunks++;
+        p += clen;
+    }
+    const uint8_t *z = buf + pos;
+    if (nchunks > 1u) {
+        if (zlen > (uint64_t)SIZE_MAX) {
+            return -1;
+        }
+        f->zbuf = (uint8_t *)malloc((size_t)zlen + 1u);
+        if (f->zbuf == NULL) {
+            return -1;
+        }
+        memcpy(f->zbuf, buf + pos, (size_t)first);
+        uint64_t q = first;
+        p = pos + idat_rem;
+        for (uint32_t c = 1u; c < nchunks; c++) {
+            uint32_t clen = timg_be32(buf + p + 4u);
+            p += 12u;
+            uint64_t take = clen < len - p ? clen : len - p;
+            memcpy(f->zbuf + q, buf + p, (size_t)take);
+            q += take;
+            p += clen;
+        }
+        z = f->zbuf;
+    }
+
+    size_t stride = (size_t)f->stride;
+    f->cap = (size_t)262144u > 10u * stride ? (size_t)262144u : 10u * stride;
+    f->pitch = ((size_t)f->rb + PNG_F_FRONT + 128u + 63u) & ~(size_t)63u;
+    f->st = timg_pinf_open(z, (size_t)zlen, cpu);
+    f->win = (uint8_t *)calloc(1u, PNG_F_HIST + f->cap + PNG_F_SLACK);
+    f->ring = (uint8_t *)calloc(PNG_F_RING, f->pitch);
+    f->zero = (uint8_t *)calloc(1u, f->pitch);
+    f->scratch = (uint8_t *)calloc(2u, f->pitch);
+    if (f->st == NULL || f->win == NULL || f->ring == NULL || f->zero == NULL || f->scratch == NULL) {
+        png_fast_close(f);
+        return -1;
+    }
+    f->out = f->win;
+    f->row = f->win;
+    f->h = h;
+    f->w = w;
+    f->bpp = bpp;
+    f->tier = tier;
+    f->cpu = cpu;
+    f->adler = 1u;
+    return 0;
+}
+
+/* Inflate until n whole raw rows are in the window from f->row on. 0 ok, -1 bad. */
+static int png_fast_inflate(timg_png_fast *f, size_t need)
+{
+    while ((size_t)(f->out - f->row) < need) {
+        if (f->ended) {
+            return -1;   /* the stream ended short */
+        }
+        /* slide: keep the deflate window and the unconsumed rows */
+        uint8_t *keep = (size_t)(f->out - f->win) > PNG_F_HIST ? f->out - PNG_F_HIST : f->win;
+        if (keep > f->row) {
+            keep = f->row;
+        }
+        size_t drop = (size_t)(keep - f->win);
+        if (drop != 0u) {
+            memmove(f->win, keep, (size_t)(f->out - keep));
+            f->base += drop;
+            f->out -= drop;
+            f->row -= drop;
+        }
+        uint64_t left = f->total - (f->base + (uint64_t)(f->out - f->win));
+        uint8_t *wend = f->win + PNG_F_HIST + f->cap;
+        int fin = (uint64_t)(wend - f->out) >= left;
+        uint8_t *end = fin ? f->out + left : wend;
+        timg_pinf_set_window(f->st, f->win, f->out, end, fin);
+        int r = timg_pinf_run(f->st, fin ? end : end - 300);
+        f->out = timg_pinf_out(f->st);
+        if (r < 0 || (r == 0 && fin)) {
+            return -1;
+        }
+        if (r == 1) {
+            f->ended = 1;
+        }
+    }
+    return 0;
+}
+
+/* Unfilter the next group of up to 8 rows into the ring (or, with check_only, just validate it). 0 ok, -1 bad. */
+static int png_fast_group(timg_png_fast *f, int check_only)
+{
+    uint32_t n = f->h - f->rows_unf;
+    if (n > PNG_F_GROUP) {
+        n = PNG_F_GROUP;
+    }
+    size_t stride = (size_t)f->stride;
+    if (png_fast_inflate(f, (size_t)n * stride) != 0) {
+        return -1;
+    }
+    f->adler = timg_pinf_adler32(f->adler, f->row, (size_t)n * stride, f->cpu);
+    /* Paeth and Avg rows go through the 8-row wavefront: 3 or 4 bytes per pixel (one 4-byte lane each; 16-bit
+     * samples take the row kernels), and only where that beats row at a time */
+    int heavy = 0;
+    for (uint32_t k = 0u; k < n; k++) {
+        uint8_t ft = f->row[(size_t)k * stride];
+        if (ft > 4u) {
+            return -1;
+        }
+        heavy |= ft == 3u || ft == 4u;
+    }
+    if (!check_only) {
+        uint32_t y0 = f->rows_unf;
+        const uint8_t *prev = y0 != 0u ? png_fast_ring_row(f, y0 - 1u) : f->zero + PNG_F_FRONT;
+#if defined(TIMG_ARCH_ARM64)
+        if (heavy && (f->bpp == 3u || f->bpp == 4u) && f->tier == TOKS_IMG_TIER_NEON) {
+            const uint8_t *raw[PNG_F_GROUP];
+            uint8_t *dst[PNG_F_GROUP];
+            for (uint32_t k = 0u; k < n; k++) {
+                raw[k] = f->row + (size_t)k * stride;
+                dst[k] = png_fast_ring_row(f, y0 + k);
+            }
+            if (png_unfilter_w8_neon(raw, prev, dst, f->w, f->bpp, n, f->scratch + PNG_F_FRONT) != 0) {
+                return -1;
+            }
+            heavy = -1;
+        }
+#elif defined(TIMG_ARCH_X86_64)
+        if (heavy && (f->bpp == 3u || f->bpp == 4u) && f->tier == TOKS_IMG_TIER_AVX2) {
+            const uint8_t *raw[PNG_F_GROUP];
+            uint8_t *dst[PNG_F_GROUP];
+            for (uint32_t k = 0u; k < n; k++) {
+                raw[k] = f->row + (size_t)k * stride;
+                dst[k] = png_fast_ring_row(f, y0 + k);
+            }
+            if (png_unfilter_w8_avx2(raw, prev, dst, f->w, f->bpp, n, f->scratch + PNG_F_FRONT) != 0) {
+                return -1;
+            }
+            heavy = -1;
+        }
+#endif
+        if (heavy >= 0) {
+            for (uint32_t k = 0u; k < n; k++) {
+                const uint8_t *raw = f->row + (size_t)k * stride;
+                uint8_t *dst = png_fast_ring_row(f, y0 + k);
+                memcpy(dst, raw + 1, (size_t)f->rb);
+                if (png_unfilter(f->tier, dst, prev, (size_t)f->rb, f->bpp, raw[0]) != 0) {
+                    return -1;
+                }
+                prev = dst;
+            }
+        }
+    }
+    f->row += (size_t)n * stride;
+    f->rows_unf += n;
+    if (f->rows_unf == f->h) {
+        /* the whole image: the stream must end right here (a fin window always runs to the final block), with
+         * its checksum */
+        if (f->out != f->row || f->ended == 0 || f->adler != timg_pinf_adler_want(f->st)) {
+            return -1;
+        }
+    }
+    return 0;
+}
+
+static int64_t timg_png_fast_next_rows(void *ud, uint8_t *dst, uint32_t max_rows, uint32_t *got_rows)
+{
+    timg_png_fast *f = (timg_png_fast *)ud;
+    if (got_rows != NULL) {
+        *got_rows = 0u;
+    }
+    if (f == NULL || dst == NULL || got_rows == NULL || max_rows == 0u) {
+        return TOKS_IMG_E_ARG;
+    }
+    if (f->bad || f->rows_out >= f->h) {
+        f->bad = 1;
+        return TOKS_IMG_E_FORMAT;
+    }
+    if (f->rows_out == f->rows_unf && png_fast_group(f, 0) != 0) {
+        f->bad = 1;
+        return TOKS_IMG_E_FORMAT;
+    }
+    uint32_t n = f->rows_unf - f->rows_out;
+    if (n > max_rows) {
+        n = max_rows;
+    }
+    for (uint32_t k = 0u; k < n; k++) {
+        memcpy(dst + (uint64_t)k * f->rb, png_fast_ring_row(f, f->rows_out + k), (size_t)f->rb);
+    }
+    f->rows_out += n;
+    *got_rows = n;
+    return 0;
+}
+
+/* Validate the rest of the stream without handing rows over. 0 ok, -1 bad. */
+static int png_fast_drain(timg_png_fast *f)
+{
+    while (f->rows_unf < f->h) {
+        if (png_fast_group(f, 1) != 0) {
+            f->bad = 1;
+            return -1;
+        }
+    }
+    return 0;
+}
+
+/* Full-frame decode through the fast source: every row unpacked into pix. 0 done, -1 use the exact loop. */
+static int png_dec_fast(const toks_img_ctx *ctx, const uint8_t *buf, uint64_t len, uint64_t pos, uint64_t idat_rem,
+                        const png_meta *m, uint8_t *pix)
+{
+    uint32_t tier = (ctx != NULL) ? ctx->tier : TOKS_IMG_TIER_SCALAR;
+    uint64_t cpu = (ctx != NULL) ? ctx->cpu_features : 0u;
+    timg_png_fast f;
+    if (png_fast_open(&f, buf, len, pos, idat_rem, m->w, m->h, m->fbpp, tier, cpu) != 0) {
+        return -1;
+    }
+    int rc = 0;
+    while (f.rows_unf < f.h) {
+        uint32_t y0 = f.rows_unf;
+        if (png_fast_group(&f, 0) != 0) {
+            rc = -1;
+            break;
+        }
+        for (uint32_t y = y0; y < f.rows_unf; y++) {
+            png_unpack(m->kind, png_fast_ring_row(&f, y), pix + (uint64_t)y * m->pitch, m->w, 0u, 1u);
+        }
+    }
+    png_fast_close(&f);
+    return rc;
+}
+
 static int png_valid_ctype_depth(uint8_t ctype, uint8_t depth)
 {
     switch (ctype) {
@@ -1564,6 +2248,42 @@ int64_t timg_png_encode_stream(const toks_img_ctx *ctx, const uint8_t *buf, uint
         return TOKS_IMG_E_NOMEM;
     }
 
+    timg_stream_src s;
+    memset(&s, 0, sizeof s);
+    s.w = img_w;
+    s.h = img_h;
+    s.mode = img_mode;
+    s.has_trns = 0u;
+    s.trns_v = 0u;
+    s.pcore = 0u;
+    s.is_rgbx = 0u;
+    s.pal = NULL;
+
+    /* Fast source first; on anything it does not vouch for, start over with the exact source. */
+    timg_png_fast fast;
+    if (TIMG_PNG_FAST &&
+        png_fast_open(&fast, buf, len, pos, idat_rem, img_w, img_h, img_fbpp, ctx->tier, ctx->cpu_features) == 0) {
+        int64_t fret;
+        if (out == NULL && cap == 0u) {
+            fret = (png_fast_drain(&fast) == 0) ? (int64_t)required : TOKS_IMG_E_FORMAT;
+        } else {
+            s.next_rows = timg_png_fast_next_rows;
+            s.ud = &fast;
+            fret = timg_stream_encode(ctx, &s, &g, out_kind, out, cap);
+            if (fret >= 0 && fast.rows_unf < img_h) {
+                (void)png_fast_drain(&fast);
+            }
+        }
+        int fast_bad = fast.bad;
+        png_fast_close(&fast);
+        if (!fast_bad) {
+            if (fret >= 0 && geo != NULL) {
+                *geo = g;
+            }
+            return fret;
+        }
+    }
+
     uint8_t  *curb = (uint8_t *)calloc(1u, (size_t)(row_bytes + 1ull));
     uint8_t  *prvb = (uint8_t *)calloc(1u, (size_t)(row_bytes + 1ull));
     timg_inf *inf  = (timg_inf *)malloc(sizeof(timg_inf));
@@ -1600,16 +2320,6 @@ int64_t timg_png_encode_stream(const toks_img_ctx *ctx, const uint8_t *buf, uint
         int64_t drc = timg_png_drain_rows(&ps);
         ret = (drc != 0) ? drc : (int64_t)required;
     } else {
-        timg_stream_src s;
-        memset(&s, 0, sizeof s);
-        s.w = img_w;
-        s.h = img_h;
-        s.mode = img_mode;
-        s.has_trns = 0u;
-        s.trns_v = 0u;
-        s.pcore = 0u;
-        s.is_rgbx = 0u;
-        s.pal = NULL;
         s.next_rows = timg_png_next_rows;
         s.ud = &ps;
 
