@@ -95,9 +95,9 @@ SIMD kernels, normalize in registers, and write large tensors with 64-byte-align
 
 ### PNG speed: decode and tokenization
 
-Whole PNG tokenization, bytes to model tensor (`toks_img_encode_f32`), one pinned core, against the per-row decoder it replaces. The inputs
-are 21 PNGs: web, docs and macOS screenshots at 1080p to 2160p, charts, slides, icons and photos. The figure is the
-change in total time; negative is faster. The receipts are in [`docs/bench/png.md`](bench/png.md).
+Whole PNG tokenization, bytes to model tensor (`toks_img_encode_f32`), one pinned core, against the per-row decoder
+it replaces. The inputs are 21 PNGs: web, docs and macOS screenshots at 1080p to 2160p, charts, slides, icons and
+photos. The figure is the change in total time; negative is faster. The receipts are in [`docs/bench/png.md`](bench/png.md).
 
 | model | arm64 NEON (`gb10`, Cortex-X925) | x86-64 AVX2 (`tr9970x`, Zen 5) |
 |---|---:|---:|
