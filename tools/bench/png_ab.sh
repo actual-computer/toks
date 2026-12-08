@@ -27,6 +27,7 @@ PIN=""
 [ -n "${PINCPU:-}" ] && [ "$(uname)" = Linux ] && PIN="taskset -c $PINCPU"
 mkvar() { (cd "$1" && printf 'print-%%:\n\t@echo $($*)\n' | make -s -f Makefile -f - "print-$2"); }
 host_lines
+[ -n "$PIN" ] && echo "CORE cpu $PINCPU $(lscpu -p=CPU,MODELNAME 2>/dev/null | grep "^$PINCPU," | cut -d, -f2)"
 echo "COMPILER $($CC --version | head -1)"
 echo "PYTHON $($PY -c 'import platform, numpy, PIL; print(platform.python_version(), "numpy", numpy.__version__, "pillow", PIL.__version__)')"
 echo "PIN '$PIN' REPS $REPS"
