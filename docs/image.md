@@ -95,23 +95,22 @@ SIMD kernels, normalize in registers, and write large tensors with 64-byte-align
 
 ### PNG decode speed
 
-Bytes to model tensor (`toks_img_encode_f32`), one pinned core, against the per-row decoder it
-replaces. The inputs are 21 PNGs: web, docs and macOS screenshots at 1080p to 2160p, charts, slides,
-icons and photos. The figure is the change in total time; negative is faster.
+Bytes to model tensor (`toks_img_encode_f32`), one pinned core, against the per-row decoder it replaces. The inputs
+are 21 PNGs: web, docs and macOS screenshots at 1080p to 2160p, charts, slides, icons and photos. The figure is the
+change in total time; negative is faster. The receipts are in [`docs/bench/png.md`](bench/png.md).
 
-| model | arm64 NEON (NVIDIA GB10, Cortex-X925) | x86-64 AVX2 (AMD Threadripper 9970X, Zen 5) |
+| model | arm64 NEON (`gb10`, Cortex-X925) | x86-64 AVX2 (`tr9970x`, Zen 5) |
 |---|---:|---:|
-| SigLIP | -58% | -56% |
+| SigLIP | -58% | -55% |
 | Gemma 4 | -56% | -54% |
-| CLIP | -54% | -53% |
+| CLIP | -55% | -53% |
 | Kimi K3.1 | -52% | -53% |
 | Qwen3-VL | -50% | -49% |
 | GLM-4.5V | -47% | -47% |
 | Qwen2.5-VL | -44% | -45% |
 
-Decode alone (rows delivered) is about 3.7x as fast on arm64: 2160p screenshots about 4x,
-photos about 2.5x. The gain is smallest (about -33%) on PNGs that use only the Sub filter,
-such as macOS screenshots, where unfiltering was already cheap.
+Decode alone (`toks_img_decode`) is 2.8x as fast over all 21 files on arm64 and 2.5x on x86-64. On the median file
+it is 3.4x and 2.8x, from 1.8x on the largest images to 4.9x on a slide chart.
 
 ## Tiers, building, and testing
 

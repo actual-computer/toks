@@ -1,0 +1,345 @@
+## host: AMD Ryzen Threadripper 9970X 32-Cores pinned cpu 12
+## os: Linux 6.8.0-117-generic (x86_64)
+## compiler: clang version 21.1.8 (https://github.com/llvm/llvm-project 2078da43e25a4623cab2d0d60decddf709aaea28)
+## libtoks_img sha256 master: f646d3adfcd96bb8f50a3cf3f895f80e524d86969d157a004cf6e9d0b89f98d1
+## libtoks_img sha256 toks: 15b8e19560067e1912f00ce81cb0f6f05f3d06d3c5b746045eedfed447d167c0
+## fixtures:
+##   chart_rgba_2160.png 381460 8e1f8f0e8d5b8012
+##   blog_1920.png 810856 83b47fecb0737360
+##   chart_mem_4860.png 3228072 db773adeea79104d
+##   deck_chart_3187.png 357565 316c82ed30de0b83
+##   icon_3200.png 2351645 e0c9884c6bbb3be9
+##   mac_screenshot_retina.png 884085 09282e1e68a4e032
+##   mpl_chart_2720.png 472977 ae7d92bdd8494c24
+##   splash_1536.png 1009435 9f2d158436fa15a4
+##   photo_2160_l6.png 17943114 87f28b2573e413ca
+##   photo_2160.png 17466919 49510d7632001ffd
+##   shot_github_1080.png 244758 610182abd64599f3
+##   shot_github_2160_pil9.png 583255 b847b4e9216b6c74
+##   shot_github_2160.png 579162 e6a4f6528a1049fd
+##   shot_hn_1080.png 270156 eea6a6512fd2821e
+##   shot_hn_2160.png 625423 da444a39b0f2fd9c
+##   shot_pydocs_1080.png 246300 c65d2d1a8608ccff
+##   shot_pydocs_2160.png 572718 0846f03f8fb0d838
+##   shot_wiki_1080.png 456379 b7ff24fca7d5aa9c
+##   shot_wiki_2160_pil9.png 940400 bcae61562dc83118
+##   shot_wiki_2160.png 934321 02b598c704af2c53
+##   synth_2160.png 9263410 713b6c2dd118f2da
+## configs:
+##   clip.json d253881f65322dc5
+##   gemma4.json 32bdf45d2ad4cc29
+##   glm45v.json d71bebc1307f2d1e
+##   kimik31.json 4be333605990c53a
+##   qwen25vl.json f2058c716eef96cc
+##   qwen3vl.json 27225450ac9c6529
+##   siglip.json f59da2f87c3cd079
+## load before: 1.62 1.31 1.24 1/1530 1914118
+$ taskset -c 12 ./bp_master cfgs/clip.json 11 <fixtures>
+clip master chart_rgba_2160.png 381460 26.058 18.129
+clip master blog_1920.png 810856 12.327 10.269
+clip master chart_mem_4860.png 3228072 55.355 43.226
+clip master deck_chart_3187.png 357565 23.803 18.980
+clip master icon_3200.png 2351645 49.590 40.007
+clip master mac_screenshot_retina.png 884085 16.927 11.960
+clip master mpl_chart_2720.png 472977 18.672 14.441
+clip master splash_1536.png 1009435 10.237 9.221
+clip master photo_2160_l6.png 17943114 102.482 98.211
+clip master photo_2160.png 17466919 124.239 119.800
+clip master shot_github_1080.png 244758 6.950 5.604
+clip master shot_github_2160_pil9.png 583255 24.017 19.933
+clip master shot_github_2160.png 579162 24.557 20.475
+clip master shot_hn_1080.png 270156 6.996 5.638
+clip master shot_hn_2160.png 625423 26.434 22.283
+clip master shot_pydocs_1080.png 246300 6.281 4.933
+clip master shot_pydocs_2160.png 572718 22.266 18.190
+clip master shot_wiki_1080.png 456379 8.995 7.645
+clip master shot_wiki_2160_pil9.png 940400 28.045 23.928
+clip master shot_wiki_2160.png 934321 29.181 25.065
+clip master synth_2160.png 9263410 110.298 106.161
+$ taskset -c 12 ./bp_toks cfgs/clip.json 11 <fixtures>
+clip toks chart_rgba_2160.png 381460 14.234 6.402
+clip toks blog_1920.png 810856 5.527 3.410
+clip toks chart_mem_4860.png 3228072 37.360 23.617
+clip toks deck_chart_3187.png 357565 8.979 4.583
+clip toks icon_3200.png 2351645 28.487 18.985
+clip toks mac_screenshot_retina.png 884085 9.919 5.349
+clip toks mpl_chart_2720.png 472977 8.444 4.504
+clip toks splash_1536.png 1009435 4.200 3.235
+clip toks photo_2160_l6.png 17943114 50.037 45.462
+clip toks photo_2160.png 17466919 54.175 49.600
+clip toks shot_github_1080.png 244758 3.325 2.043
+clip toks shot_github_2160_pil9.png 583255 10.713 6.665
+clip toks shot_github_2160.png 579162 10.999 6.935
+clip toks shot_hn_1080.png 270156 3.565 2.284
+clip toks shot_hn_2160.png 625423 11.601 7.529
+clip toks shot_pydocs_1080.png 246300 3.257 1.975
+clip toks shot_pydocs_2160.png 572718 10.542 6.489
+clip toks shot_wiki_1080.png 456379 4.028 2.748
+clip toks shot_wiki_2160_pil9.png 940400 11.988 7.821
+clip toks shot_wiki_2160.png 934321 12.291 8.223
+clip toks synth_2160.png 9263410 41.345 36.874
+$ taskset -c 12 ./bp_master cfgs/gemma4.json 11 <fixtures>
+gemma4 master chart_rgba_2160.png 381460 26.502 18.056
+gemma4 master blog_1920.png 810856 12.582 10.292
+gemma4 master chart_mem_4860.png 3228072 47.931 43.645
+gemma4 master deck_chart_3187.png 357565 24.759 18.996
+gemma4 master icon_3200.png 2351645 43.815 40.185
+gemma4 master mac_screenshot_retina.png 884085 17.706 12.125
+gemma4 master mpl_chart_2720.png 472977 19.204 14.460
+gemma4 master splash_1536.png 1009435 10.642 9.237
+gemma4 master photo_2160_l6.png 17943114 102.840 98.308
+gemma4 master photo_2160.png 17466919 124.152 119.725
+gemma4 master shot_github_1080.png 244758 7.564 5.609
+gemma4 master shot_github_2160_pil9.png 583255 24.753 19.973
+gemma4 master shot_github_2160.png 579162 25.300 20.494
+gemma4 master shot_hn_1080.png 270156 7.606 5.637
+gemma4 master shot_hn_2160.png 625423 27.387 22.354
+gemma4 master shot_pydocs_1080.png 246300 6.900 4.926
+gemma4 master shot_pydocs_2160.png 572718 23.041 18.222
+gemma4 master shot_wiki_1080.png 456379 9.608 7.658
+gemma4 master shot_wiki_2160_pil9.png 940400 29.038 23.954
+gemma4 master shot_wiki_2160.png 934321 30.015 25.101
+gemma4 master synth_2160.png 9263410 110.471 106.560
+$ taskset -c 12 ./bp_toks cfgs/gemma4.json 11 <fixtures>
+gemma4 toks chart_rgba_2160.png 381460 14.742 6.383
+gemma4 toks blog_1920.png 810856 5.601 3.406
+gemma4 toks chart_mem_4860.png 3228072 26.508 23.705
+gemma4 toks deck_chart_3187.png 357565 9.589 4.597
+gemma4 toks icon_3200.png 2351645 22.164 19.012
+gemma4 toks mac_screenshot_retina.png 884085 10.333 5.126
+gemma4 toks mpl_chart_2720.png 472977 9.120 4.566
+gemma4 toks splash_1536.png 1009435 4.669 3.226
+gemma4 toks photo_2160_l6.png 17943114 49.675 45.531
+gemma4 toks photo_2160.png 17466919 53.826 49.695
+gemma4 toks shot_github_1080.png 244758 3.770 2.045
+gemma4 toks shot_github_2160_pil9.png 583255 11.433 6.711
+gemma4 toks shot_github_2160.png 579162 11.721 6.927
+gemma4 toks shot_hn_1080.png 270156 4.016 2.283
+gemma4 toks shot_hn_2160.png 625423 12.756 7.548
+gemma4 toks shot_pydocs_1080.png 246300 3.711 1.974
+gemma4 toks shot_pydocs_2160.png 572718 11.299 6.472
+gemma4 toks shot_wiki_1080.png 456379 4.488 2.749
+gemma4 toks shot_wiki_2160_pil9.png 940400 12.693 7.860
+gemma4 toks shot_wiki_2160.png 934321 13.035 8.242
+gemma4 toks synth_2160.png 9263410 41.103 36.825
+$ taskset -c 12 ./bp_master cfgs/glm45v.json 11 <fixtures>
+glm45v master chart_rgba_2160.png 381460 32.913 17.857
+glm45v master blog_1920.png 810856 14.555 10.267
+glm45v master chart_mem_4860.png 3228072 54.454 43.218
+glm45v master deck_chart_3187.png 357565 29.962 19.010
+glm45v master icon_3200.png 2351645 50.793 39.994
+glm45v master mac_screenshot_retina.png 884085 23.826 12.096
+glm45v master mpl_chart_2720.png 472977 24.553 14.453
+glm45v master splash_1536.png 1009435 12.304 9.205
+glm45v master photo_2160_l6.png 17943114 109.630 98.363
+glm45v master photo_2160.png 17466919 131.375 119.870
+glm45v master shot_github_1080.png 244758 9.464 5.606
+glm45v master shot_github_2160_pil9.png 583255 31.146 19.946
+glm45v master shot_github_2160.png 579162 31.783 20.475
+glm45v master shot_hn_1080.png 270156 9.524 5.630
+glm45v master shot_hn_2160.png 625423 33.553 22.310
+glm45v master shot_pydocs_1080.png 246300 8.816 4.945
+glm45v master shot_pydocs_2160.png 572718 29.431 18.224
+glm45v master shot_wiki_1080.png 456379 11.522 7.648
+glm45v master shot_wiki_2160_pil9.png 940400 35.148 23.950
+glm45v master shot_wiki_2160.png 934321 36.332 25.069
+glm45v master synth_2160.png 9263410 117.355 106.095
+$ taskset -c 12 ./bp_toks cfgs/glm45v.json 11 <fixtures>
+glm45v toks chart_rgba_2160.png 381460 21.294 6.509
+glm45v toks blog_1920.png 810856 7.569 3.399
+glm45v toks chart_mem_4860.png 3228072 32.945 22.962
+glm45v toks deck_chart_3187.png 357565 15.097 4.605
+glm45v toks icon_3200.png 2351645 29.534 18.919
+glm45v toks mac_screenshot_retina.png 884085 16.553 5.146
+glm45v toks mpl_chart_2720.png 472977 14.421 4.519
+glm45v toks splash_1536.png 1009435 6.289 3.229
+glm45v toks photo_2160_l6.png 17943114 56.289 45.492
+glm45v toks photo_2160.png 17466919 60.652 49.586
+glm45v toks shot_github_1080.png 244758 5.915 2.039
+glm45v toks shot_github_2160_pil9.png 583255 17.850 6.685
+glm45v toks shot_github_2160.png 579162 18.137 6.948
+glm45v toks shot_hn_1080.png 270156 6.137 2.279
+glm45v toks shot_hn_2160.png 625423 18.693 7.542
+glm45v toks shot_pydocs_1080.png 246300 5.827 1.977
+glm45v toks shot_pydocs_2160.png 572718 17.783 6.497
+glm45v toks shot_wiki_1080.png 456379 6.598 2.752
+glm45v toks shot_wiki_2160_pil9.png 940400 19.149 7.891
+glm45v toks shot_wiki_2160.png 934321 19.527 8.250
+glm45v toks synth_2160.png 9263410 47.808 36.729
+$ taskset -c 12 ./bp_master cfgs/kimik31.json 11 <fixtures>
+kimik31 master chart_rgba_2160.png 381460 27.336 18.191
+kimik31 master blog_1920.png 810856 12.300 10.293
+kimik31 master chart_mem_4860.png 3228072 50.906 43.348
+kimik31 master deck_chart_3187.png 357565 24.587 19.013
+kimik31 master icon_3200.png 2351645 45.630 40.196
+kimik31 master mac_screenshot_retina.png 884085 18.132 12.095
+kimik31 master mpl_chart_2720.png 472977 19.514 14.502
+kimik31 master splash_1536.png 1009435 10.079 9.241
+kimik31 master photo_2160_l6.png 17943114 102.382 98.398
+kimik31 master photo_2160.png 17466919 124.139 119.906
+kimik31 master shot_github_1080.png 244758 6.673 5.607
+kimik31 master shot_github_2160_pil9.png 583255 24.163 20.154
+kimik31 master shot_github_2160.png 579162 24.665 20.662
+kimik31 master shot_hn_1080.png 270156 6.731 5.697
+kimik31 master shot_hn_2160.png 625423 26.460 22.378
+kimik31 master shot_pydocs_1080.png 246300 6.005 4.924
+kimik31 master shot_pydocs_2160.png 572718 22.436 18.263
+kimik31 master shot_wiki_1080.png 456379 8.736 7.656
+kimik31 master shot_wiki_2160_pil9.png 940400 28.122 24.175
+kimik31 master shot_wiki_2160.png 934321 29.255 25.186
+kimik31 master synth_2160.png 9263410 110.787 107.166
+$ taskset -c 12 ./bp_toks cfgs/kimik31.json 11 <fixtures>
+kimik31 toks chart_rgba_2160.png 381460 16.245 6.713
+kimik31 toks blog_1920.png 810856 5.450 3.415
+kimik31 toks chart_mem_4860.png 3228072 30.774 22.179
+kimik31 toks deck_chart_3187.png 357565 10.302 4.650
+kimik31 toks icon_3200.png 2351645 24.713 19.520
+kimik31 toks mac_screenshot_retina.png 884085 11.448 5.368
+kimik31 toks mpl_chart_2720.png 472977 9.696 4.543
+kimik31 toks splash_1536.png 1009435 4.037 3.242
+kimik31 toks photo_2160_l6.png 17943114 49.944 46.088
+kimik31 toks photo_2160.png 17466919 54.347 50.733
+kimik31 toks shot_github_1080.png 244758 3.230 2.072
+kimik31 toks shot_github_2160_pil9.png 583255 11.417 6.752
+kimik31 toks shot_github_2160.png 579162 11.668 7.245
+kimik31 toks shot_hn_1080.png 270156 3.490 2.312
+kimik31 toks shot_hn_2160.png 625423 12.377 7.695
+kimik31 toks shot_pydocs_1080.png 246300 3.168 2.008
+kimik31 toks shot_pydocs_2160.png 572718 11.201 6.631
+kimik31 toks shot_wiki_1080.png 456379 3.804 2.755
+kimik31 toks shot_wiki_2160_pil9.png 940400 12.460 8.221
+kimik31 toks shot_wiki_2160.png 934321 12.785 8.338
+kimik31 toks synth_2160.png 9263410 41.240 37.101
+$ taskset -c 12 ./bp_master cfgs/qwen25vl.json 11 <fixtures>
+qwen25vl master chart_rgba_2160.png 381460 36.465 18.119
+qwen25vl master blog_1920.png 810856 14.821 10.384
+qwen25vl master chart_mem_4860.png 3228072 64.978 43.922
+qwen25vl master deck_chart_3187.png 357565 29.777 19.118
+qwen25vl master icon_3200.png 2351645 56.500 40.302
+qwen25vl master mac_screenshot_retina.png 884085 23.903 11.912
+qwen25vl master mpl_chart_2720.png 472977 24.594 14.527
+qwen25vl master splash_1536.png 1009435 12.331 9.229
+qwen25vl master photo_2160_l6.png 17943114 114.274 98.829
+qwen25vl master photo_2160.png 17466919 135.247 121.363
+qwen25vl master shot_github_1080.png 244758 9.637 5.623
+qwen25vl master shot_github_2160_pil9.png 583255 34.827 19.953
+qwen25vl master shot_github_2160.png 579162 34.688 20.454
+qwen25vl master shot_hn_1080.png 270156 9.519 5.646
+qwen25vl master shot_hn_2160.png 625423 36.483 22.335
+qwen25vl master shot_pydocs_1080.png 246300 8.822 4.933
+qwen25vl master shot_pydocs_2160.png 572718 32.385 18.213
+qwen25vl master shot_wiki_1080.png 456379 11.557 7.655
+qwen25vl master shot_wiki_2160_pil9.png 940400 38.110 23.934
+qwen25vl master shot_wiki_2160.png 934321 39.195 25.058
+qwen25vl master synth_2160.png 9263410 120.589 106.167
+$ taskset -c 12 ./bp_toks cfgs/qwen25vl.json 11 <fixtures>
+qwen25vl toks chart_rgba_2160.png 381460 24.100 6.472
+qwen25vl toks blog_1920.png 810856 7.570 3.429
+qwen25vl toks chart_mem_4860.png 3228072 41.833 22.886
+qwen25vl toks deck_chart_3187.png 357565 15.179 4.584
+qwen25vl toks icon_3200.png 2351645 35.026 19.035
+qwen25vl toks mac_screenshot_retina.png 884085 16.636 5.331
+qwen25vl toks mpl_chart_2720.png 472977 14.427 4.497
+qwen25vl toks splash_1536.png 1009435 6.291 3.224
+qwen25vl toks photo_2160_l6.png 17943114 59.339 45.544
+qwen25vl toks photo_2160.png 17466919 63.766 49.716
+qwen25vl toks shot_github_1080.png 244758 5.917 2.043
+qwen25vl toks shot_github_2160_pil9.png 583255 20.979 6.671
+qwen25vl toks shot_github_2160.png 579162 21.289 6.939
+qwen25vl toks shot_hn_1080.png 270156 6.166 2.282
+qwen25vl toks shot_hn_2160.png 625423 21.769 7.547
+qwen25vl toks shot_pydocs_1080.png 246300 5.976 1.995
+qwen25vl toks shot_pydocs_2160.png 572718 21.060 6.541
+qwen25vl toks shot_wiki_1080.png 456379 6.687 2.784
+qwen25vl toks shot_wiki_2160_pil9.png 940400 22.318 7.952
+qwen25vl toks shot_wiki_2160.png 934321 22.778 8.386
+qwen25vl toks synth_2160.png 9263410 51.765 37.473
+$ taskset -c 12 ./bp_master cfgs/qwen3vl.json 11 <fixtures>
+qwen3vl master chart_rgba_2160.png 381460 27.161 18.088
+qwen3vl master blog_1920.png 810856 12.635 10.294
+qwen3vl master chart_mem_4860.png 3228072 62.725 43.928
+qwen3vl master deck_chart_3187.png 357565 29.504 19.015
+qwen3vl master icon_3200.png 2351645 46.625 40.588
+qwen3vl master mac_screenshot_retina.png 884085 24.346 12.298
+qwen3vl master mpl_chart_2720.png 472977 21.821 14.547
+qwen3vl master splash_1536.png 1009435 10.750 9.301
+qwen3vl master photo_2160_l6.png 17943114 108.123 99.488
+qwen3vl master photo_2160.png 17466919 130.640 122.369
+qwen3vl master shot_github_1080.png 244758 8.223 5.661
+qwen3vl master shot_github_2160_pil9.png 583255 29.101 20.402
+qwen3vl master shot_github_2160.png 579162 29.731 20.888
+qwen3vl master shot_hn_1080.png 270156 8.273 5.707
+qwen3vl master shot_hn_2160.png 625423 31.644 22.822
+qwen3vl master shot_pydocs_1080.png 246300 7.677 5.014
+qwen3vl master shot_pydocs_2160.png 572718 27.586 18.657
+qwen3vl master shot_wiki_1080.png 456379 10.422 7.769
+qwen3vl master shot_wiki_2160_pil9.png 940400 33.167 24.214
+qwen3vl master shot_wiki_2160.png 934321 34.419 25.780
+qwen3vl master synth_2160.png 9263410 115.661 107.557
+$ taskset -c 12 ./bp_toks cfgs/qwen3vl.json 11 <fixtures>
+qwen3vl toks chart_rgba_2160.png 381460 16.836 6.736
+qwen3vl toks blog_1920.png 810856 5.781 3.410
+qwen3vl toks chart_mem_4860.png 3228072 40.418 23.681
+qwen3vl toks deck_chart_3187.png 357565 14.999 4.587
+qwen3vl toks icon_3200.png 2351645 24.606 19.109
+qwen3vl toks mac_screenshot_retina.png 884085 16.879 5.319
+qwen3vl toks mpl_chart_2720.png 472977 11.364 4.497
+qwen3vl toks splash_1536.png 1009435 4.651 3.238
+qwen3vl toks photo_2160_l6.png 17943114 53.996 45.574
+qwen3vl toks photo_2160.png 17466919 58.332 49.713
+qwen3vl toks shot_github_1080.png 244758 4.595 2.041
+qwen3vl toks shot_github_2160_pil9.png 583255 15.661 6.678
+qwen3vl toks shot_github_2160.png 579162 15.682 6.974
+qwen3vl toks shot_hn_1080.png 270156 4.834 2.285
+qwen3vl toks shot_hn_2160.png 625423 16.362 7.553
+qwen3vl toks shot_pydocs_1080.png 246300 4.528 1.986
+qwen3vl toks shot_pydocs_2160.png 572718 15.478 6.504
+qwen3vl toks shot_wiki_1080.png 456379 5.295 2.755
+qwen3vl toks shot_wiki_2160_pil9.png 940400 16.684 7.873
+qwen3vl toks shot_wiki_2160.png 934321 17.071 8.271
+qwen3vl toks synth_2160.png 9263410 45.634 36.939
+$ taskset -c 12 ./bp_master cfgs/siglip.json 11 <fixtures>
+siglip master chart_rgba_2160.png 381460 24.658 17.948
+siglip master blog_1920.png 810856 11.930 10.314
+siglip master chart_mem_4860.png 3228072 46.697 43.556
+siglip master deck_chart_3187.png 357565 23.175 19.060
+siglip master icon_3200.png 2351645 42.489 40.216
+siglip master mac_screenshot_retina.png 884085 16.623 12.200
+siglip master mpl_chart_2720.png 472977 18.314 14.504
+siglip master splash_1536.png 1009435 10.054 9.229
+siglip master photo_2160_l6.png 17943114 101.409 98.359
+siglip master photo_2160.png 17466919 123.355 120.185
+siglip master shot_github_1080.png 244758 6.608 5.614
+siglip master shot_github_2160_pil9.png 583255 23.054 19.976
+siglip master shot_github_2160.png 579162 23.598 20.516
+siglip master shot_hn_1080.png 270156 6.637 5.647
+siglip master shot_hn_2160.png 625423 25.422 22.326
+siglip master shot_pydocs_1080.png 246300 5.932 4.932
+siglip master shot_pydocs_2160.png 572718 21.309 18.215
+siglip master shot_wiki_1080.png 456379 8.650 7.665
+siglip master shot_wiki_2160_pil9.png 940400 27.039 23.982
+siglip master shot_wiki_2160.png 934321 28.184 25.113
+siglip master synth_2160.png 9263410 109.846 106.720
+$ taskset -c 12 ./bp_toks cfgs/siglip.json 11 <fixtures>
+siglip toks chart_rgba_2160.png 381460 13.192 6.510
+siglip toks blog_1920.png 810856 4.971 3.400
+siglip toks chart_mem_4860.png 3228072 24.950 23.681
+siglip toks deck_chart_3187.png 357565 9.577 4.591
+siglip toks icon_3200.png 2351645 23.126 19.079
+siglip toks mac_screenshot_retina.png 884085 10.509 5.343
+siglip toks mpl_chart_2720.png 472977 9.044 4.508
+siglip toks splash_1536.png 1009435 4.056 3.231
+siglip toks photo_2160_l6.png 17943114 48.240 45.476
+siglip toks photo_2160.png 17466919 52.506 49.656
+siglip toks shot_github_1080.png 244758 3.055 2.041
+siglip toks shot_github_2160_pil9.png 583255 9.837 6.713
+siglip toks shot_github_2160.png 579162 10.119 6.977
+siglip toks shot_hn_1080.png 270156 3.282 2.282
+siglip toks shot_hn_2160.png 625423 10.709 7.548
+siglip toks shot_pydocs_1080.png 246300 2.985 1.975
+siglip toks shot_pydocs_2160.png 572718 9.646 6.531
+siglip toks shot_wiki_1080.png 456379 3.753 2.747
+siglip toks shot_wiki_2160_pil9.png 940400 11.036 7.881
+siglip toks shot_wiki_2160.png 934321 11.430 8.259
+siglip toks synth_2160.png 9263410 39.770 36.914
+## load after: 1.28 1.29 1.25 1/1534 1915495
