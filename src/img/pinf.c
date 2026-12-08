@@ -10,6 +10,10 @@
  *  - The output buffer is the window: matches copy with 16/8-byte overlapping stores (output margin),
  *    distance 1 as a splat, distances 2..7 as a repeated 16-byte pattern.
  *  - arm64: match-heavy Huffman blocks decode as four speculative chains in lockstep (mc_block below).
+ *
+ * Lineage (ideas, no code): the branchless refill, the packed entries and the literal-pair root entries follow
+ * techniques published for libdeflate and zlib-ng; the subtable sizing is zlib's "enough" bound. The multi-chain
+ * decode relies on Huffman codes resynchronizing, as in published speculative-parallel inflate work.
  */
 #include "img.h"
 #include "pinf.h"
