@@ -59,6 +59,42 @@ Over all 21 files, decode is 2.80x as fast on gb10 (753.2 to 268.7 ms; median fi
 (647.7 to 255.3 ms; median file 2.80x). The smallest gains are on the two largest images (4860 px chart, 3200 px
 icon), where allocating and writing the full raster is a larger share, and on Sub-filtered Mac images.
 
+## Where the time goes: stage breakdown, before and after
+
+The [`docs/image.md`](../image.md) stage-breakdown chart, drawn for PNG input at `master` (`7bdb41a`) and at
+`4aaba1d` on one shared millisecond scale. The input is the bench's synthetic PNG (`parity.make_photo` at
+3840x2160 and 1920x1080, the fixture `tools/bench/img_bench.py` uses), not a screenshot. Each bar is the median of
+21 reps (11 above 2.5 MP) after 3 warmups, averaged over two runs, on one pinned core. The separate-stage output
+equals the fused output, and master's output equals the fast source's, bit for bit on every row. Raw output, with
+commands and load: `raw/png-breakdown-7bdb41a-4aaba1d-*.log`.
+
+**Before** (`master` `7bdb41a`):
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../img/png-breakdown-before-dark.svg">
+  <img alt="PNG stage breakdown on master: decode is 80 to 95 percent of each model's time, 91 to 107 ms per 2160p image." src="../img/png-breakdown-before-light.svg">
+</picture>
+
+**After** (`4aaba1d`):
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../img/png-breakdown-after-dark.svg">
+  <img alt="PNG stage breakdown with the fast source: 27 to 42 ms per 2160p image on the same scale." src="../img/png-breakdown-after-light.svg">
+</picture>
+
+Bytes to tensor (`toks_img_encode_f32`), master to fast:
+
+| model · input | gb10 (Cortex-X925) | tr9970x (Zen 5) |
+|---|---:|---:|
+| Qwen2.5-VL · 2160p | 106.6 → 42.4 ms (-60%) | 91.8 → 35.2 ms (-62%) |
+| Qwen3-VL · 2160p | 97.8 → 33.7 ms (-65%) | 86.5 → 29.9 ms (-65%) |
+| Kimi K3.1 · 2160p | 95.7 → 31.7 ms (-67%) | 82.1 → 25.2 ms (-69%) |
+| Gemma 4 · 2160p | 91.1 → 27.3 ms (-70%) | 82.5 → 26.2 ms (-68%) |
+| GLM-4.5V · 1080p | 26.9 → 10.8 ms (-60%) | 23.7 → 9.3 ms (-61%) |
+| SigLIP-384 · 1080p | 22.9 → 6.8 ms (-70%) | 20.7 → 6.3 ms (-69%) |
+
+The synthetic image decodes faster than the 21-file average, so these gains are larger than the totals above.
+
 ## Receipts
 
 ### gb10 (one of `gb10a` .. `gb10e`; identical units): `raw/png-7bdb41a-18b77fb-gb10.log`

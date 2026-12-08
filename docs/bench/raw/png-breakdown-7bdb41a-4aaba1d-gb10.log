@@ -1,0 +1,71 @@
+## host: Cortex-X925 pinned cpu 8
+## os: Linux 6.17.0-1021-nvidia aarch64
+## compiler: clang version 21.1.8 (https://github.com/llvm/llvm-project 2078da43e25a4623cab2d0d60decddf709aaea28)
+## libtoks_img.so sha256 master 7bdb41a: 49e13b7a7b15f0e7e1283b97e5a0dcbfc5ba97652187c5801bf20c6d43e21823
+## libtoks_img.so sha256 fast 4aaba1d: bdb7f7cc2ac206a2fa8e300e831e16297638884c2eb55ecdefc718f87a6ca11c
+## python: numpy 2.5.5, Pillow 13.0.0
+## fixtures (synth = parity.make_photo 3840x2160 and 1920x1080 PNG; photo = the files below):
+##   photo_1080.png 66bffff5d720a4db
+##   photo_2160.png 49510d7632001ffd
+##   synth_2160.png 713b6c2dd118f2da
+## command, per tree, run 1 then run 2, in the order master synth, master photo, fast synth, fast photo:
+##   taskset -c 8 python breakdown_bench.py --repo <tree> --lib <tree>/build/<target>/libtoks_img.so --configs-dir cfgs --fmt PNG --label synth#<run>
+##   taskset -c 8 python breakdown_bench.py ... --fmt PNG --label photo#<run> --file-2160 photo_2160.png --file-1080 photo_1080.png
+load start 0.10 0.28 0.54
+## run 1: master synth
+  synth#1    Qwen2.5-VL  3840x2160: fused 106.63 | dec 84.76 res 15.54 patch  8.65 = 108.95 | PIL dec 86.24 | 5.6 MB | out befc079d34866ad1 | load 0.17->0.24
+  synth#1    Qwen3-VL    3840x2160: fused  97.76 | dec 84.54 res  7.61 patch  7.33 =  99.48 | PIL dec 86.24 | 5.6 MB | out 914a8c3dd39ce91d | load 0.24->0.24
+  synth#1    Kimi K3.1   3840x2160: fused  95.72 | dec 84.62 res  1.38 patch 12.05 =  98.04 | PIL dec 86.24 | 5.6 MB | out d2d9649d9874c200 | load 0.24->0.30
+  synth#1    Gemma 4     3840x2160: fused  91.12 | dec 84.47 res  7.38 patch  0.30 =  92.15 | PIL dec 86.24 | 5.6 MB | out c93a295b3a64a540 | load 0.30->0.36
+  synth#1    GLM-4.5V    1920x1080: fused  26.91 | dec 21.16 res  3.72 patch  2.25 =  27.13 | PIL dec 22.73 | 1.4 MB | out ddc34cd6ffdd36d4 | load 0.36->0.36
+  synth#1    SigLIP-384  1920x1080: fused  22.85 | dec 21.16 res  1.62 patch  0.08 =  22.85 | PIL dec 22.73 | 1.4 MB | out 8f24935f67544933 | load 0.36->0.36
+## run 1: master photo
+  photo#1    Qwen2.5-VL  3840x2160: fused 146.36 | dec 124.72 res 15.54 patch  8.71 = 148.97 | PIL dec 141.83 | 17.5 MB | out dbf4a09f43fd5de0 | load 0.41->0.46
+  photo#1    Qwen3-VL    3840x2160: fused 137.88 | dec 125.12 res  7.66 patch  7.47 = 140.25 | PIL dec 141.83 | 17.5 MB | out 70dd16cf35900e72 | load 0.46->0.50
+  photo#1    Kimi K3.1   3840x2160: fused 136.08 | dec 124.67 res  1.39 patch 11.95 = 138.02 | PIL dec 141.83 | 17.5 MB | out b7ff2ba1d5a768fc | load 0.50->0.54
+  photo#1    Gemma 4     3840x2160: fused 131.41 | dec 125.08 res  7.35 patch  0.29 = 132.72 | PIL dec 141.83 | 17.5 MB | out 708a46b6d3f2d20c | load 0.54->0.58
+  photo#1    GLM-4.5V    1920x1080: fused  36.17 | dec 30.39 res  3.70 patch  2.28 =  36.38 | PIL dec 35.15 | 4.4 MB | out 100c7e6d70e0ca9a | load 0.58->0.61
+  photo#1    SigLIP-384  1920x1080: fused  32.09 | dec 30.40 res  1.62 patch  0.08 =  32.10 | PIL dec 35.15 | 4.4 MB | out babb450d365f10c9 | load 0.61->0.61
+## run 1: fast synth
+  synth#1    Qwen2.5-VL  3840x2160: fused  42.48 | dec 20.74 res 15.56 patch  8.68 =  44.99 | PIL dec 86.19 | 5.6 MB | out befc079d34866ad1 | load 0.64->0.64
+  synth#1    Qwen3-VL    3840x2160: fused  33.75 | dec 20.78 res  7.59 patch  7.62 =  35.99 | PIL dec 86.19 | 5.6 MB | out 914a8c3dd39ce91d | load 0.64->0.64
+  synth#1    Kimi K3.1   3840x2160: fused  31.67 | dec 20.69 res  1.37 patch 12.58 =  34.65 | PIL dec 86.19 | 5.6 MB | out d2d9649d9874c200 | load 0.67->0.67
+  synth#1    Gemma 4     3840x2160: fused  27.29 | dec 20.73 res  7.36 patch  0.28 =  28.37 | PIL dec 86.19 | 5.6 MB | out c93a295b3a64a540 | load 0.67->0.67
+  synth#1    GLM-4.5V    1920x1080: fused  10.75 | dec  5.16 res  3.72 patch  2.29 =  11.16 | PIL dec 22.55 | 1.4 MB | out ddc34cd6ffdd36d4 | load 0.67->0.67
+  synth#1    SigLIP-384  1920x1080: fused   6.80 | dec  5.14 res  1.62 patch  0.08 =   6.83 | PIL dec 22.55 | 1.4 MB | out 8f24935f67544933 | load 0.67->0.67
+## run 1: fast photo
+  photo#1    Qwen2.5-VL  3840x2160: fused  68.48 | dec 46.72 res 15.46 patch  8.73 =  70.92 | PIL dec 142.92 | 17.5 MB | out dbf4a09f43fd5de0 | load 0.70->0.72
+  photo#1    Qwen3-VL    3840x2160: fused  59.79 | dec 46.77 res  7.66 patch  8.04 =  62.46 | PIL dec 142.92 | 17.5 MB | out 70dd16cf35900e72 | load 0.72->0.72
+  photo#1    Kimi K3.1   3840x2160: fused  57.61 | dec 46.64 res  1.39 patch 12.63 =  60.66 | PIL dec 142.92 | 17.5 MB | out b7ff2ba1d5a768fc | load 0.72->0.75
+  photo#1    Gemma 4     3840x2160: fused  53.46 | dec 46.85 res  7.37 patch  0.35 =  54.57 | PIL dec 142.92 | 17.5 MB | out 708a46b6d3f2d20c | load 0.75->0.75
+  photo#1    GLM-4.5V    1920x1080: fused  16.99 | dec 11.35 res  3.69 patch  2.30 =  17.35 | PIL dec 35.13 | 4.4 MB | out 100c7e6d70e0ca9a | load 0.75->0.75
+  photo#1    SigLIP-384  1920x1080: fused  12.91 | dec 11.36 res  1.62 patch  0.08 =  13.05 | PIL dec 35.13 | 4.4 MB | out babb450d365f10c9 | load 0.75->0.77
+## run 2: master synth
+  synth#2    Qwen2.5-VL  3840x2160: fused 106.59 | dec 84.80 res 15.36 patch  8.77 = 108.93 | PIL dec 86.06 | 5.6 MB | out befc079d34866ad1 | load 0.77->0.79
+  synth#2    Qwen3-VL    3840x2160: fused  97.82 | dec 84.59 res  7.58 patch  7.31 =  99.48 | PIL dec 86.06 | 5.6 MB | out 914a8c3dd39ce91d | load 0.79->0.80
+  synth#2    Kimi K3.1   3840x2160: fused  95.75 | dec 84.65 res  1.37 patch 12.08 =  98.10 | PIL dec 86.06 | 5.6 MB | out d2d9649d9874c200 | load 0.80->0.82
+  synth#2    Gemma 4     3840x2160: fused  91.15 | dec 84.58 res  7.38 patch  0.30 =  92.27 | PIL dec 86.06 | 5.6 MB | out c93a295b3a64a540 | load 0.82->0.82
+  synth#2    GLM-4.5V    1920x1080: fused  26.88 | dec 21.17 res  3.71 patch  2.28 =  27.16 | PIL dec 22.72 | 1.4 MB | out ddc34cd6ffdd36d4 | load 0.82->0.83
+  synth#2    SigLIP-384  1920x1080: fused  22.87 | dec 21.17 res  1.61 patch  0.08 =  22.86 | PIL dec 22.72 | 1.4 MB | out 8f24935f67544933 | load 0.83->0.83
+## run 2: master photo
+  photo#2    Qwen2.5-VL  3840x2160: fused 146.40 | dec 124.76 res 15.50 patch  8.73 = 148.99 | PIL dec 141.87 | 17.5 MB | out dbf4a09f43fd5de0 | load 0.85->0.86
+  photo#2    Qwen3-VL    3840x2160: fused 137.93 | dec 125.14 res  7.67 patch  7.48 = 140.29 | PIL dec 141.87 | 17.5 MB | out 70dd16cf35900e72 | load 0.86->0.87
+  photo#2    Kimi K3.1   3840x2160: fused 136.04 | dec 124.62 res  1.39 patch 12.15 = 138.16 | PIL dec 141.87 | 17.5 MB | out b7ff2ba1d5a768fc | load 0.87->0.88
+  photo#2    Gemma 4     3840x2160: fused 131.56 | dec 125.11 res  7.35 patch  0.29 = 132.75 | PIL dec 141.87 | 17.5 MB | out 708a46b6d3f2d20c | load 0.88->0.89
+  photo#2    GLM-4.5V    1920x1080: fused  36.22 | dec 30.46 res  3.71 patch  2.27 =  36.44 | PIL dec 35.15 | 4.4 MB | out 100c7e6d70e0ca9a | load 0.89->0.89
+  photo#2    SigLIP-384  1920x1080: fused  32.09 | dec 30.41 res  1.63 patch  0.08 =  32.12 | PIL dec 35.15 | 4.4 MB | out babb450d365f10c9 | load 0.89->0.89
+## run 2: fast synth
+  synth#2    Qwen2.5-VL  3840x2160: fused  42.39 | dec 20.73 res 15.53 patch  8.70 =  44.96 | PIL dec 86.22 | 5.6 MB | out befc079d34866ad1 | load 0.90->0.91
+  synth#2    Qwen3-VL    3840x2160: fused  33.74 | dec 20.85 res  7.67 patch  8.04 =  36.57 | PIL dec 86.22 | 5.6 MB | out 914a8c3dd39ce91d | load 0.91->0.91
+  synth#2    Kimi K3.1   3840x2160: fused  31.64 | dec 20.67 res  1.37 patch 12.52 =  34.57 | PIL dec 86.22 | 5.6 MB | out d2d9649d9874c200 | load 0.91->0.91
+  synth#2    Gemma 4     3840x2160: fused  27.38 | dec 20.80 res  7.37 patch  0.35 =  28.52 | PIL dec 86.22 | 5.6 MB | out c93a295b3a64a540 | load 0.91->0.91
+  synth#2    GLM-4.5V    1920x1080: fused  10.77 | dec  5.14 res  3.70 patch  2.29 =  11.14 | PIL dec 22.55 | 1.4 MB | out ddc34cd6ffdd36d4 | load 0.91->0.92
+  synth#2    SigLIP-384  1920x1080: fused   6.77 | dec  5.13 res  1.62 patch  0.08 =   6.83 | PIL dec 22.55 | 1.4 MB | out 8f24935f67544933 | load 0.92->0.92
+## run 2: fast photo
+  photo#2    Qwen2.5-VL  3840x2160: fused  68.49 | dec 46.74 res 15.51 patch  8.71 =  70.96 | PIL dec 142.96 | 17.5 MB | out dbf4a09f43fd5de0 | load 0.92->0.92
+  photo#2    Qwen3-VL    3840x2160: fused  59.79 | dec 46.80 res  7.67 patch  8.36 =  62.83 | PIL dec 142.96 | 17.5 MB | out 70dd16cf35900e72 | load 0.92->0.93
+  photo#2    Kimi K3.1   3840x2160: fused  57.55 | dec 46.70 res  1.38 patch 12.57 =  60.64 | PIL dec 142.96 | 17.5 MB | out b7ff2ba1d5a768fc | load 0.93->0.93
+  photo#2    Gemma 4     3840x2160: fused  53.47 | dec 46.60 res  7.39 patch  0.34 =  54.33 | PIL dec 142.96 | 17.5 MB | out 708a46b6d3f2d20c | load 0.93->1.02
+  photo#2    GLM-4.5V    1920x1080: fused  16.96 | dec 11.32 res  3.69 patch  2.29 =  17.31 | PIL dec 35.14 | 4.4 MB | out 100c7e6d70e0ca9a | load 1.02->1.02
+  photo#2    SigLIP-384  1920x1080: fused  12.93 | dec 11.35 res  1.63 patch  0.08 =  13.05 | PIL dec 35.14 | 4.4 MB | out babb450d365f10c9 | load 1.02->1.02
+load end 1.02 0.59 0.62
