@@ -116,6 +116,15 @@ IMG_OBJS     := $(patsubst %.c,$(BUILD_DIR)/img_obj/%.o,$(IMG_SRC_C))
 IMG_TEST_BIN := $(BUILD_DIR)/tests/test_img
 IMG_PNGF_BIN := $(BUILD_DIR)/tests/test_png_fast
 
+# libtoks_chat (DRAFT, greenfield): chat templates. Its own objects in $(BUILD_DIR)/chat_obj/, not part of `all`
+# or `lib` until its abi settles; `make chat` builds the archive and tools/chat/chat_run (parity / timing driver:
+# tools/bench/chat_parity.py).
+CHAT_LIB      := $(BUILD_DIR)/libtoks_chat.a
+CHAT_CPPFLAGS := -Iinclude -Isrc/chat
+CHAT_SRC_C    := $(wildcard src/chat/*.c)
+CHAT_OBJS     := $(patsubst %.c,$(BUILD_DIR)/chat_obj/%.o,$(CHAT_SRC_C))
+CHAT_RUN      := $(BUILD_DIR)/chat_run
+
 TEST_COMMON := tests/common/guard.c tests/common/abicheck_$(ISA).S
 TEST_SRCS   := $(wildcard tests/c/*.c)
 TEST_BINS   := $(patsubst tests/c/%.c,$(BUILD_DIR)/tests/%,$(TEST_SRCS))
@@ -128,10 +137,11 @@ ifneq ($(IMG_SRC_C),)
   TEST_BINS += $(IMG_TEST_BIN) $(IMG_PNGF_BIN)
 endif
 
-.PHONY: all lib img test test-img test-guard guard-run asm asmcheck size fuzz proof clean
+.PHONY: all lib img chat test test-img test-guard guard-run asm asmcheck size fuzz proof clean
 all: lib $(TEST_BINS)
 lib: $(LIB) $(SHLIB) $(if $(IMG_SRC_C),$(IMG_LIB) $(IMG_SHLIB))
 img: $(IMG_LIB) $(IMG_SHLIB)
+chat: $(CHAT_LIB) $(CHAT_RUN)
 
 # size: SPEC T10's budgets (tools/size.sh): source lines per budget, code and generated-table bytes of this build
 size: $(OBJS) $(IMG_OBJS)
@@ -165,6 +175,18 @@ $(IMG_LIB): $(IMG_OBJS)
 	@mkdir -p $(dir $@)
 	rm -f $@
 	$(AR) rcs $@ $(IMG_OBJS)
+
+$(BUILD_DIR)/chat_obj/%.o: %.c Makefile
+	@mkdir -p $(dir $@)
+	$(CC) $(TFLAGS) $(IMG_CSTRICT) $(PIC) $(HARDEN) -fvisibility=hidden $(CHAT_CPPFLAGS) -MMD -MP -c $< -o $@
+
+$(CHAT_LIB): $(CHAT_OBJS)
+	@mkdir -p $(dir $@)
+	rm -f $@
+	$(AR) rcs $@ $(CHAT_OBJS)
+
+$(CHAT_RUN): tools/chat/chat_run.c $(CHAT_LIB) $(LIB)
+	$(CC) $(TFLAGS) $(IMG_CSTRICT) $(HARDEN) $(CHAT_CPPFLAGS) -o $@ $< $(CHAT_LIB) $(LIB) -lm $(PAR_LIBS)
 
 $(IMG_SHLIB): $(IMG_OBJS)
 	$(CC) $(TFLAGS) $(SHFLAGS) $(HARDEN) -o $@ $(IMG_OBJS) $(IMG_LIBS)
