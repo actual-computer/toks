@@ -83,6 +83,34 @@ def check_lossless_predictors(lib, auto, scalar):
             assert check(lib, ctx, blob, "decode", 1, 0) == ((4, 3, 2, 2), digest), predictor
 
 
+def check_lossless_category_tables(lib, auto, scalar):
+    # Predictor 1 accumulates differences along this single grayscale row.
+    differences = (0, 1, -1, 2, -3, 0, 3) * 6 + (1,)
+    pixels = bytearray()
+    value = 128
+    for diff in differences:
+        value = (value + diff) & 255
+        pixels.append(value)
+    frame = bytes.fromhex("ffd8 ffc3 000b 08 0001") + len(pixels).to_bytes(2, "big") + bytes.fromhex("01 01 11 00")
+    scan = bytes.fromhex("ffda 0008 01 01 00 01 00 00")
+    expected = ((len(pixels), 1, 2, 2), hashlib.sha256(pixels).digest())
+    for width, categories in ((2, (0, 1, 2)), (3, (0, 1, 2)), (4, (0, 1, 2)), (3, (2, 0, 1))):
+        counts = bytearray(16)
+        counts[width - 1] = len(categories)
+        table = bytes.fromhex("ffc4 0016 00") + counts + bytes(categories)
+        bits = ""
+        for diff in differences:
+            category = abs(diff).bit_length()
+            bits += format(categories.index(category), f"0{width}b")
+            if category:
+                bits += format(diff if diff > 0 else (1 << category) - 1 + diff, f"0{category}b")
+        bits += "1" * (-len(bits) % 8)
+        data = int(bits, 2).to_bytes(len(bits) // 8, "big").replace(b"\xff", b"\xff\x00")
+        blob = frame + table + scan + data + bytes.fromhex("ffd9")
+        for ctx in (auto, scalar):
+            assert check(lib, ctx, blob, "decode", 1, 0) == expected, (width, categories)
+
+
 def check_coded_fixtures(lib, auto, scalar):
     fixtures = Path(__file__).with_name("fixtures")
     # Arithmetic transcodes preserve the source DCT coefficients. The lossless
@@ -189,6 +217,7 @@ def main():
     lib = bind_lib(str(args.lib.resolve()))
     auto, scalar, info = load_ctx_pair(lib, str(args.config))
     check_lossless_predictors(lib, auto, scalar)
+    check_lossless_category_tables(lib, auto, scalar)
     check_coded_fixtures(lib, auto, scalar)
     if args.without_libjpeg:
         try:

@@ -498,6 +498,7 @@ static portable_component *component_by_id(portable_jpeg *j, unsigned id)
 
 /* DC tables do not otherwise use prefix_value. Build a single lookup for
  * the Huffman category and the following signed prediction difference. */
+#if defined(TIMG_ARCH_X86_64)
 static void prepare_lossless_prefix(portable_huff *table)
 {
     if (!table->lookup)
@@ -511,6 +512,8 @@ static void prepare_lossless_prefix(portable_huff *table)
         table->lookup->prefix_value[i] = ((bits + width) << 24) | (uint16_t)diff;
     }
 }
+
+#endif
 
 static inline int lossless_diff(bit_reader *reader, const portable_huff *table)
 {
@@ -559,6 +562,86 @@ static void restore_lossless_row(uint8_t *row, size_t pitch, unsigned cols, unsi
 #undef RESTORE_ROW
 }
 
+/* An equal-width canonical table with symbol i == i stores the difference
+ * category directly in the prefix. A four-bit prefix can address categories
+ * 0 through 15, which excludes the special lossless category 16. */
+static unsigned fixed_category_width(const portable_huff *t)
+{
+    for (unsigned width = 1; width <= 4; width++) {
+        if (!t->size || t->count[width] != t->size)
+            continue;
+        for (unsigned i = 0; i < t->size; i++)
+            if (t->values[i] != i)
+                return 0;
+        return width;
+    }
+    return 0;
+}
+
+static inline unsigned fixed_value(uint64_t *head, unsigned width, unsigned *used, unsigned *largest)
+{
+    unsigned category = (unsigned)(*head >> (64 - width));
+    unsigned bits = width + category;
+    unsigned mask = (1u << category) - 1u;
+    unsigned value = (unsigned)(*head >> (64 - bits)) & mask;
+    if (category > *largest)
+        *largest = category;
+    *used += bits;
+    *head <<= bits;
+    return value - (value < ((mask + 1u) >> 1) ? mask : 0u);
+}
+
+/* Three samples fit in one reservoir, including three maximal four-bit
+ * prefixes. At a restart or the end of a row the bounded reader handles
+ * the final short group and validates each individual category. */
+static inline int fixed_samples(bit_reader *reader, unsigned width, unsigned count, uint8_t *a, uint8_t *b, uint8_t *c)
+{
+    unsigned need = 3 * (width + count - 1u);
+    if (reader->available < need)
+        fill(reader, need);
+    if (reader->available >= need) {
+        uint64_t head = reader->bits << (64 - reader->available);
+        unsigned used = 0, largest = 0;
+        *a = (uint8_t)fixed_value(&head, width, &used, &largest);
+        *b = (uint8_t)fixed_value(&head, width, &used, &largest);
+        *c = (uint8_t)fixed_value(&head, width, &used, &largest);
+        if (largest >= count)
+            return 0;
+        reader->available -= used;
+        return 1;
+    }
+    uint8_t *out[3] = {a, b, c};
+    for (unsigned i = 0; i < 3; i++) {
+        unsigned n = take(reader, width);
+        if (n >= count)
+            return 0;
+        *out[i] = (uint8_t)amplitude(reader, n);
+    }
+    return !reader->error;
+}
+
+static int read_fixed_row(bit_reader *reader, uint8_t *const *row, unsigned cols, unsigned planes, unsigned width,
+                          unsigned count)
+{
+    if (planes == 3) {
+        for (unsigned x = 0; x < cols; x++)
+            if (!fixed_samples(reader, width, count, row[0] + x, row[1] + x, row[2] + x))
+                return 0;
+    } else {
+        unsigned x = 0;
+        for (; x + 3 <= cols; x += 3)
+            if (!fixed_samples(reader, width, count, row[0] + x, row[0] + x + 1, row[0] + x + 2))
+                return 0;
+        for (; x < cols; x++) {
+            unsigned n = take(reader, width);
+            if (n >= count)
+                return 0;
+            row[0][x] = (uint8_t)amplitude(reader, n);
+        }
+    }
+    return !reader->error;
+}
+
 /* Annex H codes one prediction difference per sample. Keep transformed
  * samples in the planes so subsequent predictions need no point shift. */
 static int read_lossless_scan(portable_jpeg *j, const uint8_t *p, size_t len, const uint8_t **next, const uint8_t *end)
@@ -572,14 +655,7 @@ static int read_lossless_scan(portable_jpeg *j, const uint8_t *p, size_t len, co
     if (!predictor || predictor > 7 || p[len - 2] || shift >= j->sample_bits)
         return TOKS_IMG_E_FORMAT;
     portable_component *scan[4];
-    unsigned prepared = 0;
-    /* x86 benefits from restoring a whole row at once. ARM spends less
-     * time reading and writing each sample once in the predictor below. */
-#if defined(TIMG_ARCH_X86_64)
     int unit = 1;
-#else
-    int unit = 0;
-#endif
     for (unsigned i = 0; i < n; i++) {
         portable_component *c = scan[i] = component_by_id(j, p[2 * i + 1]);
         unsigned tables = p[2 * i + 2], dc = tables >> 4;
@@ -588,15 +664,29 @@ static int read_lossless_scan(portable_jpeg *j, const uint8_t *p, size_t len, co
         c->pixels = malloc((size_t)c->pitch * c->block_rows);
         if (!c->pixels)
             return TOKS_IMG_E_NOMEM;
-        if (unit && !(prepared & (1u << dc))) {
-            prepare_lossless_prefix(&j->tables[0][dc]);
-            prepared |= 1u << dc;
-        }
         if (n > 1 && (c->sx != 1 || c->sy != 1))
             unit = 0;
         c->dc = dc;
         c->precision[0] = (int)shift;
     }
+    unsigned category_width = unit && (n == 1 || n == 3) ? fixed_category_width(&j->tables[0][scan[0]->dc]) : 0;
+    for (unsigned i = 1; i < n; i++)
+        if (scan[i]->dc != scan[0]->dc)
+            category_width = 0;
+#if defined(TIMG_ARCH_X86_64)
+    if (unit && !category_width) {
+        unsigned prepared = 0;
+        for (unsigned i = 0; i < n; i++) {
+            unsigned dc = scan[i]->dc;
+            if (!(prepared & (1u << dc)))
+                prepare_lossless_prefix(&j->tables[0][dc]);
+            prepared |= 1u << dc;
+        }
+    }
+#else
+    /* Other tables favor reconstruction in place on ARM. */
+    unit = category_width != 0;
+#endif
     unsigned cols = n == 1 ? scan[0]->width : j->mcu_cols, rows = n == 1 ? scan[0]->height : j->mcu_rows;
     if (j->interval && j->interval % cols)
         return TOKS_IMG_E_FORMAT;
@@ -621,9 +711,14 @@ static int read_lossless_scan(portable_jpeg *j, const uint8_t *p, size_t len, co
                 row[i] = scan[i]->pixels + (size_t)y * scan[i]->pitch;
                 table[i] = &j->tables[0][scan[i]->dc];
             }
-            for (unsigned x = 0; x < cols; x++)
-                for (unsigned i = 0; i < n; i++)
-                    row[i][x] = (uint8_t)lossless_diff(&reader, table[i]);
+            if (category_width) {
+                if (!read_fixed_row(&reader, row, cols, n, category_width, table[0]->size))
+                    return TOKS_IMG_E_FORMAT;
+            } else {
+                for (unsigned x = 0; x < cols; x++)
+                    for (unsigned i = 0; i < n; i++)
+                        row[i][x] = (uint8_t)lossless_diff(&reader, table[i]);
+            }
             if (reader.error)
                 return TOKS_IMG_E_FORMAT;
             for (unsigned i = 0; i < n; i++)
