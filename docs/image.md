@@ -34,11 +34,12 @@ directory containing one.
   Pillow-compatible decoder (all 15 `(color_type, bit_depth)` combinations, 5 row filters with
   NEON/AVX2 unfilters, Adam7, `PLTE`, simple/array/late `tRNS`, APNG frame 0). Zero external deps.
   Two paths, one result:
-  - **Fast path** (non-interlaced, whole-byte pixels): `pinf.c` inflates the whole IDAT stream into a
+  - **Fast path** (every non-interlaced PNG): `pinf.c` inflates the whole IDAT stream into a
     cache-sized sliding window (about 300 KB, not a full frame) and checks its Adler-32. The row
-    filters are undone 8 rows at a time: a wavefront that has 8 rows in flight in two SIMD
-    registers, row `r` running 2 pixels behind row `r - 1`. Paeth and Avg rows, serial within a
-    row, then decode at SIMD width.
+    filters are undone 8 rows at a time: a wavefront that has 8 rows in flight in SIMD registers
+    (two of them for pixels of 1 to 4 bytes, four for 16-bit RGB and RGBA), row `r` running 2
+    pixels behind row `r - 1`. Paeth and Avg rows, serial within a row, then decode at SIMD width.
+    1, 2 and 4-bit images are filtered byte by byte, so they take the same path as 1-byte pixels.
   - **Exact path** (`inflate.c`): one inflate step per row, which is what reproduces Pillow on
     malformed input (truncated streams, data after the last row, an unreached trailer).
 
