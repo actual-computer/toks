@@ -2,12 +2,13 @@
 """Check raw bytes and streamed tensors on large JPEGs with odd MCU and tile edges.
 
 Run with --lib path/to/libtoks_img --config path/to/qwen25vl.json.
-Requires Pillow, NumPy, and a runtime JPEG codec.
+Requires Pillow and NumPy. Use --without-libjpeg to exercise the standalone decoders against Pillow.
 """
 import argparse
 import ctypes as C
 import hashlib
 import io
+import json
 from pathlib import Path
 
 import numpy as np
@@ -38,22 +39,164 @@ def check(lib, ctx, blob, kind, channels, poison):
     return bytes(g), hashlib.sha256(buf).digest()
 
 
+def check_padded_jpeg(lib):
+    config = {"image_processor_type": "Glm5NextImageProcessor", "resize_mode": "pad",
+              "patch_size": 14, "merge_size": 2, "temporal_patch_size": 2,
+              "min_pixels": 784, "max_pixels": 12544000,
+              "image_mean": [0.5] * 3, "image_std": [0.5] * 3}
+    auto, scalar, _ = load_ctx_pair(lib, json.dumps(config), is_mem=True)
+    try:
+        pixels = np.random.default_rng(64).integers(256, size=(119, 191, 3), dtype=np.uint8)
+        for mode in ("L", "RGB"):
+            jpeg = io.BytesIO()
+            Image.fromarray(pixels).convert(mode).save(jpeg, "JPEG", subsampling=1)
+            # PNG supplies exactly the same decoded pixels through another row reader.
+            png = io.BytesIO()
+            Image.open(io.BytesIO(jpeg.getvalue())).convert("RGB").save(png, "PNG")
+            for kind in ("rgb", "bf16", "f32"):
+                expected = check(lib, scalar, png.getvalue(), kind, 3, 0)
+                geo = ToksImgGeo.from_buffer_copy(expected[0])
+                assert (geo.resized_w, geo.resized_h) == (191, 119) and geo.pad_right and geo.pad_bottom
+                assert check(lib, auto, jpeg.getvalue(), kind, len(mode), 255) == expected, (mode, kind)
+    finally:
+        lib.toks_img_unload(auto)
+        lib.toks_img_unload(scalar)
+
+
+def check_coded_fixtures(lib, auto, scalar):
+    fixtures = Path(__file__).with_name("fixtures")
+    # Arithmetic transcodes preserve the source DCT coefficients. The lossless
+    # fixtures use predictor 4, a two-bit point transform and restart intervals.
+    for name, mode, channels, sha in (
+        ("lossless-gray.jpg", 2, 1, "7c0b7f68706f8ac28b36b5abf8fe27b61af0a6282f182a830eb7ba7b5b149b75"),
+        ("lossless-rgb.jpg", 5, 3, "76118d9af4ab82c31a9d2720b909644f554930dc851d2c6ec4e8f8040fc5c545"),
+        ("arithmetic-progressive.jpg", 5, 3, "8d9d82241f82232935fa3a93b7f727be845bc77ad39ff380621b9af899dd238d"),
+        ("arithmetic-cmyk.jpg", 8, 4, "18566746c398d1c0b49f7c1303068a2cc146d70a4cff85b5f8edbe6d48f4567f"),
+    ):
+        blob = (fixtures / name).read_bytes()
+        expected = ((41, 17, mode, 2), bytes.fromhex(sha))
+        for ctx in (auto, scalar):
+            assert check(lib, ctx, blob, "decode", channels, 0) == expected, name
+        for kind in ("rgb", "bf16", "f32"):
+            assert check(lib, auto, blob, kind, channels, 255) == check(lib, scalar, blob, kind, channels, 0), name
+
+
+def check_without_libjpeg(lib, auto, scalar, info):
+    rng = np.random.default_rng(422)
+    count = 0
+    for w, h in ((1, 1), (3, 9), (17, 9), (193, 119)):
+        img = Image.fromarray(rng.integers(256, size=(h, w, 3), dtype=np.uint8))
+        for mode, sampling in (("L", 0), ("RGB", 0), ("RGB", 1), ("RGB", 2)):
+            src = img.convert(mode)
+            for optimized in (False, True):
+                stream = io.BytesIO()
+                src.save(stream, "JPEG", quality=93, subsampling=sampling, optimize=optimized,
+                         restart_marker_blocks=3)
+                blob = stream.getvalue()
+                if optimized:
+                    # Conventional component IDs suffice even without JFIF.
+                    assert blob[2:4] == b"\xff\xe0"
+                    blob = blob[:2] + blob[4 + int.from_bytes(blob[4:6], "big"):]
+                if count == 0:
+                    assert info.codecs & 2, "JPEG must be available on every CPU"
+                ref = Image.open(io.BytesIO(blob))
+                expected = ((w, h, 2 if mode == "L" else 5, 2), hashlib.sha256(ref.tobytes()).digest())
+                for ctx in (scalar, auto):
+                    assert check(lib, ctx, blob, "decode", len(mode), 0) == expected, (w, h, mode, sampling)
+                png = io.BytesIO()
+                ref.save(png, "PNG")
+                for kind in ("rgb", "bf16", "f32"):
+                    assert check(lib, auto, blob, kind, len(mode), 255) == check(
+                        lib, scalar, png.getvalue(), kind, len(mode), 0), (w, h, mode, sampling, kind)
+                if w == 193:
+                    fn = lib.toks_img_encode_f32
+                    geo = ToksImgGeo()
+                    n = fn(auto, blob, len(blob), None, 0, C.byref(geo))
+                    guard = C.create_string_buffer(b"unchanged")
+                    assert fn(auto, blob, len(blob), guard, n - 1, C.byref(geo)) == -8
+                    assert geo.tensor_elems == n and guard.value == b"unchanged"
+                    assert fn(auto, blob, len(blob) // 2, None, 0, None) < 0
+                count += 1
+    for mode in ("RGB", "L", "CMYK"):
+        for progressive in (False, True):
+            stream = io.BytesIO()
+            img.convert(mode).save(stream, "JPEG", progressive=progressive, restart_marker_blocks=3)
+            blob = stream.getvalue()
+            ref = Image.open(io.BytesIO(blob))
+            digest = hashlib.sha256(ref.tobytes()).digest()
+            for ctx in (auto, scalar):
+                assert check(lib, ctx, blob, "decode", len(mode), 0)[1] == digest
+            for kind in ("rgb", "bf16", "f32"):
+                assert check(lib, auto, blob, kind, len(mode), 255) == check(lib, scalar, blob, kind, len(mode), 0)
+            count += 1
+    # The Adobe transform byte selects YCCK for a four-component frame.
+    # Reinterpret valid component samples and compare the conversion with Pillow.
+    encoded = io.BytesIO()
+    img.convert("CMYK").save(encoded, "JPEG", quality=89, subsampling=2)
+    ycck = bytearray(encoded.getvalue())
+    adobe = ycck.index(b"Adobe")
+    assert ycck[adobe + 11] == 0
+    ycck[adobe + 11] = 2
+    ycck = bytes(ycck)
+    raw = Image.open(io.BytesIO(ycck))
+    digest = hashlib.sha256(raw.tobytes()).digest()
+    for ctx in (auto, scalar):
+        assert check(lib, ctx, ycck, "decode", 4, 0)[1] == digest
+    count += 1
+    print(f"{count} standalone JPEG variants passed raw, RGB8, BF16 and FP32 parity")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--lib", type=Path, required=True)
     ap.add_argument("--config", type=Path, required=True)
+    ap.add_argument("--without-libjpeg", action="store_true")
     args = ap.parse_args()
     lib = bind_lib(str(args.lib.resolve()))
-    auto, scalar, _ = load_ctx_pair(lib, str(args.config))
+    auto, scalar, info = load_ctx_pair(lib, str(args.config))
+    check_coded_fixtures(lib, auto, scalar)
+    if args.without_libjpeg:
+        try:
+            check_without_libjpeg(lib, auto, scalar, info)
+            check_padded_jpeg(lib)
+        finally:
+            lib.toks_img_unload(auto)
+            lib.toks_img_unload(scalar)
+        return
+    check_padded_jpeg(lib)
     rng = np.random.default_rng(81024)
     a = np.zeros((1027, 1031, 3), np.uint8)
     a[:, :311] = (22, 153, 211)
     a[18:, 800:] = rng.integers(256, size=a[18:, 800:].shape, dtype=np.uint8)
     rgb = Image.fromarray(a)
     cases = [(rgb, dict(subsampling=k)) for k in (0, 1, 2)]
+    cases.extend((rgb.convert(mode), dict(quality=100, subsampling=k, optimize=opt))
+                 for mode, k, opt in (("L", 0, False), ("RGB", 1, False), ("RGB", 0, True), ("RGB", 2, False)))
     cases += [(Image.fromarray(rng.integers(256, size=a.shape, dtype=np.uint8)), dict(quality=98)),
               (rgb, dict(optimize=True)), (rgb, dict(progressive=True)),
               (rgb, dict(restart_marker_blocks=4)), (rgb.convert("L"), {}), (rgb.convert("CMYK"), {})]
+    # Smooth 8x8 blocks exercise the sparse IDCT. Alternating chroma at MCU
+    # boundaries makes stale ring rows visible, including at the odd right edge.
+    y, x = np.indices((1033, 1049))
+    luma = 76 + 3 * (x % 8) + 2 * (y % 8)
+    band = ((y // 16) % 2) * 29
+    ramp = np.stack((luma + band, luma, luma + 29 - band), axis=-1).astype(np.uint8)
+    smooth = Image.fromarray(ramp)
+    cases.extend((smooth, dict(subsampling=k)) for k in (0, 2))
+    cases.extend((smooth, dict(restart_marker_blocks=k)) for k in (1, 257))
+    # Even widths can end in a partial SIMD group. Keep the last chroma
+    # sample distinct so clamping it to the neighboring sample is observable.
+    edge = ramp[:338, :600].copy()
+    edge[:, -2:] = (231, 13, 75)
+    cases.append((Image.fromarray(edge), dict(subsampling=2)))
+    # The first band is flat enough to enable repeated RGB spans. Change
+    # chroma at tile and band edges, including the partial final tile.
+    y, x = np.indices((1025, 1041))
+    checker = ((x // 16 + y // 16) % 2).astype(bool)
+    bands = np.where(checker[..., None], [201, 43, 86], [28, 166, 91]).astype(np.uint8)
+    bands[16:, 63::128, 2] = (y[16:, 63::128] % 251).astype(np.uint8)
+    tiled = Image.fromarray(bands)
+    cases.extend((tiled, dict(subsampling=k, restart_marker_blocks=5)) for k in (0, 2))
     try:
         for image, opts in cases:
             stream = io.BytesIO()

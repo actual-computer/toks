@@ -22,6 +22,10 @@
 #define TIMG_X86_BMI1         (1ull << 3)
 #define TIMG_X86_BMI2         (1ull << 4)
 #define TIMG_X86_LZCNT        (1ull << 5)
+#define TIMG_X86_AVX512F      (1ull << 6)
+#define TIMG_X86_AVX512BW     (1ull << 7)
+#define TIMG_X86_AVX512VL     (1ull << 8)
+#define TIMG_X86_AVX512VBMI   (1ull << 9)
 #define TIMG_ARM64_NEON       (1ull << 16)
 #define TIMG_ARM64_CRC32      (1ull << 17)
 
@@ -88,21 +92,6 @@ static inline void timg_set_diag(toks_img_diag *diag, int64_t code, const char *
 
 /* ---- runtime-bound optional codec tables (stored inside toks_img_ctx; zero globals) ------------------ */
 
-typedef struct timg_jpeg_vt {
-    void    *handle;
-    int      abi_ver;       /* 80 (libjpeg.so.8 / .8.dylib) or 62 (libjpeg.so.62) */
-    size_t   cinfo_size;    /* 656 for v80, 632 for v62 (LP64 / LLP64 checked at runtime) */
-    void    *(*std_error)(void *err);
-    void     (*create_decompress)(void *cinfo, int version, size_t structsize);
-    void     (*mem_src)(void *cinfo, const unsigned char *inbuffer, unsigned long insize);
-    int      (*read_header)(void *cinfo, int require_image);
-    int      (*start_decompress)(void *cinfo);
-    unsigned int (*read_scanlines)(void *cinfo, unsigned char **scanlines, unsigned int max_lines);
-    int      (*finish_decompress)(void *cinfo);
-    void     (*destroy_decompress)(void *cinfo);
-    int      ready;
-} timg_jpeg_vt;
-
 typedef struct timg_webp_vt {
     void    *handle;
     int      (*get_features)(const uint8_t *data, size_t data_size, void *features, int abi_version);
@@ -148,6 +137,8 @@ typedef struct timg_stream_src {
     /* Pull up to max_rows sequential scanlines into dst (row pitch = w * (is_rgbx ? 4 : bpp(mode))).
      * Returns 0 on success (with *got_rows in [1, max_rows]), or negative TOKS_IMG_E_* on error. */
     int64_t (*next_rows)(void *ud, uint8_t *dst, uint32_t max_rows, uint32_t *got_rows);
+    /* Optional direct pull into a strip with right padding. */
+    int64_t (*next_strided)(void *ud, uint8_t *dst, size_t stride, uint32_t max_rows, uint32_t *got_rows);
     void    *ud;
 } timg_stream_src;
 
@@ -203,8 +194,9 @@ struct toks_img_ctx {
 #endif
     float        norm_f32[3][256];
     uint16_t     norm_bf16[3][256];
-    timg_jpeg_vt jpeg;
     timg_webp_vt webp;
+    const struct timg_jpeg_ops *jpeg_ops;
+    struct timg_jpeg_codebooks *jpeg_codebooks;
 };
 
 /* ---- cross-module internal prototypes ---------------------------------------------------------------- */
@@ -239,10 +231,9 @@ int64_t timg_png_encode_stream(const toks_img_ctx *ctx, const uint8_t *buf, uint
 int64_t timg_dec_gif(const toks_img_ctx *ctx, const uint8_t *buf, uint64_t len, toks_img_raw *out);
 
 /* dec_jpeg.c */
-void    timg_jpeg_bind(timg_jpeg_vt *vt);
-void    timg_jpeg_unbind(timg_jpeg_vt *vt);
+int64_t timg_portable_jpeg_raw(const toks_img_ctx *ctx, const uint8_t *buf, size_t len, toks_img_raw *out);
 int64_t timg_dec_jpeg(const toks_img_ctx *ctx, const uint8_t *buf, uint64_t len, toks_img_raw *out);
-#if defined(TIMG_ARCH_ARM64) && (defined(__clang__) || defined(__GNUC__))
+#if (defined(TIMG_ARCH_ARM64) || defined(TIMG_ARCH_X86_64)) && (defined(__clang__) || defined(__GNUC__))
 #define TIMG_JPEG_NATIVE 1
 typedef struct timg_jpeg_filter timg_jpeg_filter;
 typedef void (*timg_jpeg_span)(void *, uint32_t, uint32_t, uint8_t *);
@@ -250,9 +241,30 @@ timg_jpeg_filter *timg_jpeg_filter_make(const toks_img_ctx *, uint32_t, uint32_t
 typedef int (*timg_jpeg_uniform)(void *, uint32_t, uint32_t, uint32_t *);
 void timg_jpeg_filter_row(timg_jpeg_filter *, void *, timg_jpeg_span, timg_jpeg_uniform, uint8_t *);
 void timg_jpeg_filter_free(timg_jpeg_filter *);
-int64_t timg_native_jpeg_raw(const uint8_t *data, size_t len, toks_img_raw *out);
-int64_t timg_native_jpeg_encode(const toks_img_ctx *ctx, const uint8_t *data, size_t len,
-                                int kind, void *out, uint64_t cap, toks_img_geo *geo);
+/* Sequential scan decoded directly into component planes for the general rasterizer. */
+typedef struct {
+    unsigned sx, sy, dc, ac;
+    size_t pitch;
+    uint8_t *pixels;
+    const uint16_t *quant;
+    const uint8_t *dc_definition, *ac_definition;
+    size_t dc_size, ac_size;
+} timg_jpeg_scan_plane;
+typedef struct timg_jpeg_ops {
+    struct timg_jpeg_codebooks *(*make_codebooks)(void);
+    int64_t (*raw)(const toks_img_ctx *, const uint8_t *, size_t, toks_img_raw *);
+    int64_t (*encode)(const toks_img_ctx *, const uint8_t *, size_t, int, void *, uint64_t, toks_img_geo *);
+    int (*decode_planes)(const toks_img_ctx *, const uint8_t **, const uint8_t *, unsigned, unsigned,
+                         unsigned, unsigned, const timg_jpeg_scan_plane *);
+    int (*reconstruct)(const int16_t *, const uint16_t *, uint8_t *, size_t);
+    void (*upsample_420)(uint8_t *, const uint8_t *, const uint8_t *, unsigned);
+    void (*rgb_row)(uint8_t *, const uint8_t *, const uint8_t *, const uint8_t *, unsigned);
+} timg_jpeg_ops;
+extern const timg_jpeg_ops timg_jpeg_native_ops;
+#if defined(TIMG_ARCH_X86_64)
+extern const timg_jpeg_ops timg_jpeg_avx2_ops;
+#endif
+const timg_jpeg_ops *timg_jpeg_select_ops(const toks_img_ctx *ctx);
 #endif
 int64_t timg_jpeg_encode_stream(const toks_img_ctx *ctx, const uint8_t *buf, uint64_t len,
                                 int out_kind, void *out, uint64_t cap, toks_img_geo *geo);

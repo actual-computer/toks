@@ -994,7 +994,7 @@ static void timg_h8(const toks_img_ctx *ctx, const uint8_t *src, uint8_t *dst,
     }
 }
 
-#if defined(TIMG_JPEG_NATIVE)
+#if defined(TIMG_JPEG_NATIVE) && defined(TIMG_ARCH_ARM64)
 /* Tile-local horizontal filter at the JPEG color conversion boundary.
  * Coefficients are computed for the original full image. Tile-local bounds
  * only rebase the source indices; the per-pixel integer rounding is identical. */
@@ -3227,7 +3227,8 @@ static int64_t timg_stream_encode_ex(const toks_img_ctx *ctx, const timg_stream_
         uint8_t *strip = (uint8_t *)calloc(1u, (size_t)sb64), *pull_buf = NULL;
         if (strip == NULL) { return TOKS_IMG_E_NOMEM; }
 
-        const int direct_pull = (direct_pix == NULL && src->mode == TOKS_IMG_MODE_RGB && pw == nw && strip_bpp == src_bpp);
+        const int direct_pull = direct_pix == NULL && src->mode == TOKS_IMG_MODE_RGB &&
+                                strip_bpp == src_bpp && (pw == nw || src->next_strided != NULL);
         if (!direct_pull && direct_pix == NULL) {
             uint64_t pb = 0ull;
             if (!timg_mul_u64((uint64_t)pull_cap, (uint64_t)src_pitch, &pb)) { free(strip); return TOKS_IMG_E_LIMIT; }
@@ -3241,7 +3242,10 @@ static int64_t timg_stream_encode_ex(const toks_img_ctx *ctx, const timg_stream_
                 uint32_t real = (y_base < nh) ? ((nh - y_base < strip_h) ? (nh - y_base) : strip_h) : 0u;
                 for (uint32_t f = 0u; f < real; ) {
                     uint32_t req = real - f, got = 0u;
-                    if ((rc = src->next_rows(src->ud, strip + (size_t)f * (size_t)ss64, req, &got)) != 0) { free(strip); return rc; }
+                    uint8_t *d = strip + (size_t)f * (size_t)ss64;
+                    rc = (pw != nw) ? src->next_strided(src->ud, d, (size_t)ss64, req, &got)
+                                    : src->next_rows(src->ud, d, req, &got);
+                    if (rc != 0) { free(strip); return rc; }
                     if (got == 0u || got > req) { free(strip); return TOKS_IMG_E_FORMAT; }
                     f += got;
                 }

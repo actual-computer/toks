@@ -87,13 +87,20 @@ uint64_t timg_cpu_features(void)
     timg_cpuid(1u, 0u, r);
     if ((r[2] & (1u << 20)) != 0u) { f |= TIMG_X86_SSE42; }
     if ((r[2] & (1u << 23)) != 0u) { f |= TIMG_X86_POPCNT; }
-    int ymm_ok = ((r[2] & (1u << 28)) != 0u) && ((r[2] & (1u << 27)) != 0u) &&
-                 ((timg_xgetbv0() & 0x6u) == 0x6u);
+    uint64_t xcr0 = 0u;
+    if ((r[2] & (1u << 28)) && (r[2] & (1u << 27))) { xcr0 = timg_xgetbv0(); }
+    int ymm_ok = (xcr0 & 0x6u) == 0x6u;
     if (max_leaf >= 7u) {
         timg_cpuid(7u, 0u, r);
         if ((r[1] & (1u << 3)) != 0u)           { f |= TIMG_X86_BMI1; }
         if ((r[1] & (1u << 8)) != 0u)           { f |= TIMG_X86_BMI2; }
         if (ymm_ok && (r[1] & (1u << 5)) != 0u) { f |= TIMG_X86_AVX2; }
+        if ((xcr0 & 0xe6u) == 0xe6u) {
+            if (r[1] & (1u << 16)) { f |= TIMG_X86_AVX512F; }
+            if (r[1] & (1u << 30)) { f |= TIMG_X86_AVX512BW; }
+            if (r[1] & (1u << 31)) { f |= TIMG_X86_AVX512VL; }
+            if (r[2] & (1u << 1))  { f |= TIMG_X86_AVX512VBMI; }
+        }
     }
     if (max_ext >= 0x80000001u) {
         timg_cpuid(0x80000001u, 0u, r);
@@ -1122,10 +1129,15 @@ TOKS_IMG_API int64_t toks_img_load_mem(toks_img_ctx **out, const void *data, uin
     if (rc < 0) { free(ctx); return fail_diag(opts, rc, why); }
     ctx->tier = (uint32_t)rc;
 
-    ctx->codecs = TOKS_IMG_CODEC_PNG | TOKS_IMG_CODEC_GIF;
-    timg_jpeg_bind(&ctx->jpeg); if (ctx->jpeg.ready) { ctx->codecs |= TOKS_IMG_CODEC_JPEG; }
+    ctx->codecs = TOKS_IMG_CODEC_PNG | TOKS_IMG_CODEC_GIF | TOKS_IMG_CODEC_JPEG;
     timg_webp_bind(&ctx->webp); if (ctx->webp.ready) { ctx->codecs |= TOKS_IMG_CODEC_WEBP; }
 
+#if defined(TIMG_JPEG_NATIVE)
+    ctx->jpeg_ops = timg_jpeg_select_ops(ctx);
+    if (ctx->jpeg_ops) {
+        ctx->jpeg_codebooks = ctx->jpeg_ops->make_codebooks();
+    }
+#endif
     *out = ctx;
     if (opts != NULL) { timg_set_diag(opts->diag, 0, NULL); }
     return 0;
@@ -1227,7 +1239,13 @@ TOKS_IMG_API int64_t toks_img_load(toks_img_ctx **out, const char *path, const t
 }
 
 TOKS_IMG_API void toks_img_unload(toks_img_ctx *ctx)
-{ if (ctx != NULL) { timg_jpeg_unbind(&ctx->jpeg); timg_webp_unbind(&ctx->webp); free(ctx); } }
+{
+    if (ctx != NULL) {
+        timg_webp_unbind(&ctx->webp);
+        free(ctx->jpeg_codebooks);
+        free(ctx);
+    }
+}
 
 TOKS_IMG_API int64_t toks_img_get_info(const toks_img_ctx *ctx, toks_img_info *out)
 {
