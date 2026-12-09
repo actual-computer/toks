@@ -2,6 +2,10 @@
 """tools/bench/png_table.py: generate docs/bench/png.md from tools/bench/png_ab.sh raw logs in docs/bench/raw/.
 
     python3 tools/bench/png_table.py docs/bench/raw/png-<A>-<B>-<host>.log...
+    python3 tools/bench/png_table.py --formats docs/bench/raw/png-formats-<A>-<B>-<host>.log...
+
+The first form writes docs/bench/png.md (the 8-bit RGB / RGBA set); --formats writes docs/bench/png-formats.md (that
+set plus the other PNG kinds, made by tools/bench/png_formats.py).
 
 Every number in png.md comes from these logs; never edit it by hand. A per-file time is the mean of the two runs'
 medians of a build (png_ab.sh runs A B B A). Decode alone does not depend on the model config, so its per-file time
@@ -16,6 +20,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 OUT = ROOT / "docs/bench/png.md"
+OUT_FORMATS = ROOT / "docs/bench/png-formats.md"
 MODELS = (("qwen25vl", "Qwen2.5-VL"), ("qwen3vl", "Qwen3-VL"), ("glm45v", "GLM-4.5V"), ("kimik31", "Kimi K3.1"),
           ("gemma4", "Gemma 4"), ("siglip", "SigLIP"), ("clip", "CLIP"))
 # picture types of the fixture set (the PNG files in each log, by sha256); a file in no group is listed as "other"
@@ -29,6 +34,19 @@ GROUPS = (
     ("slide-deck chart, best case", ("deck_chart_3187.png",)),
     ("2160p photos", ("photo_2160.png", "photo_2160_l6.png")),
     ("icon, splash, blog page, synthetic", ("icon_3200.png", "splash_1536.png", "blog_1920.png", "synth_2160.png")),
+)
+# tools/bench/png_formats.py's files: (name, PNG kind, made from)
+FORMATS = (
+    ("gray8_wiki_2160.png", "8-bit gray", "2160p wiki screenshot"),
+    ("gray8_photo_2160.png", "8-bit gray", "2160p photo"),
+    ("gray16_photo_2160.png", "16-bit gray", "2160p photo, noisy low byte"),
+    ("gray1_wiki_1080.png", "1-bit gray", "1080p wiki screenshot, thresholded"),
+    ("la8_chart_2160.png", "8-bit gray + alpha", "2160p RGBA chart"),
+    ("pal8_github_2160.png", "8-bit palette", "2160p GitHub screenshot, 256 colours"),
+    ("pal4_deck_3187.png", "4-bit palette", "slide-deck chart, 16 colours"),
+    ("rgb16_photo_2160.png", "16-bit RGB", "2160p photo, noisy low byte"),
+    ("rgba16_chart_2160.png", "16-bit RGBA", "2160p RGBA chart"),
+    ("adam7_github_2160.png", "8-bit RGB, interlaced", "2160p GitHub screenshot"),
 )
 
 
@@ -109,14 +127,7 @@ def main():
     if not paths:
         sys.exit("usage: tools/bench/png_table.py <png_ab.sh log>...")
     hs = [parse(p) for p in paths]
-    a_git, b_git = hs[0]["builds"]["A"][0], hs[0]["builds"]["B"][0]
-    for h in hs:
-        assert (h["builds"]["A"][0], h["builds"]["B"][0]) == (a_git, b_git), f"{h['path']}: other builds"
-        assert h["pngs"] == hs[0]["pngs"] and h["configs"] == hs[0]["configs"], f"{h['path']}: other inputs"
-        assert not h["err"] or all(h["err"].get(("A",) + k[1:]) == v for k, v in h["err"].items()), "rc differs"
-        for (t, wid), rows in h["stages"].items():
-            assert len(rows) == 2 and len({r["out_sha256"] for r in rows}) == 1, f"{h['path']}: {wid} runs differ"
-            assert rows[0]["out_sha256"] == h["stages"][("A", wid)][0]["out_sha256"], f"{wid}: A and B outputs differ"
+    a_git, b_git = check(hs)
     keys = [h["key"] for h in hs]
     n = len(hs[0]["pngs"])
     L = []
@@ -230,6 +241,13 @@ def main():
                 d, rz, p, fu = (stage(h, t, wid, k) for k in ("decode_ms", "resize_ms", "patch_ms", "fused_ms"))
                 w(f"| {t} | {wid} | {r0['model']} | {r0['input']} | {d:.2f} | {rz:.2f} | {p:.2f} | {d + rz + p:.2f} |"
                   f" {fu:.2f} | `{r0['out_sha256']}` |")
+    receipts(w, hs)
+    w("")
+    OUT.write_text("\n".join(L), encoding="utf-8")
+    print(f"wrote {OUT.relative_to(ROOT)}")
+
+
+def receipts(w, hs):
     w("")
     w("## Receipts")
     for h in hs:
@@ -246,10 +264,89 @@ def main():
             w(f"- build {t}: `{g}`, libtoks_img.a sha256 `{s[:16]}`")
         w(f"- 1-minute load at each run's start: {min(h['runs']):.2f} to {max(h['runs']):.2f}")
         w("- uptime before and after: " + " / ".join(f"`{u.strip()}`" for u in h["uptime"]))
+
+
+def check(hs):
+    a_git, b_git = hs[0]["builds"]["A"][0], hs[0]["builds"]["B"][0]
+    for h in hs:
+        assert (h["builds"]["A"][0], h["builds"]["B"][0]) == (a_git, b_git), f"{h['path']}: other builds"
+        assert h["pngs"] == hs[0]["pngs"] and h["configs"] == hs[0]["configs"], f"{h['path']}: other inputs"
+        assert not h["err"] or all(h["err"].get(("A",) + k[1:]) == v for k, v in h["err"].items()), "rc differs"
+        for (t, wid), rows in h["stages"].items():
+            assert len(rows) == 2 and len({r["out_sha256"] for r in rows}) == 1, f"{h['path']}: {wid} runs differ"
+            assert rows[0]["out_sha256"] == h["stages"][("A", wid)][0]["out_sha256"], f"{wid}: A and B outputs differ"
+    return a_git, b_git
+
+
+def main_formats(paths):
+    hs = [parse(p) for p in paths]
+    a_git, b_git = check(hs)
+    keys = [h["key"] for h in hs]
+    fmt = [f for f, _, _ in FORMATS if f in hs[0]["pngs"]]
+    rgb = [f for f in files(hs[0]) if f not in fmt]
+    L = []
+    w = L.append
+    w("# PNG kinds beyond 8-bit RGB: two builds of libtoks_img")
     w("")
-    OUT.write_text("\n".join(L), encoding="utf-8")
-    print(f"wrote {OUT.relative_to(ROOT)}")
+    w(f"Generated by `tools/bench/png_table.py --formats` from the raw logs")
+    w(f"`docs/bench/raw/png-formats-{a_git}-{b_git}-*.log` (`tools/bench/png_ab.sh` on each pinned host; never edit")
+    w("the numbers by hand). Host names are chipset keys (see [`docs/machines.md`](../machines.md)); `gb10-a725` is a")
+    w("`gb10` unit pinned to one of its Cortex-A725 cores. Same builds, timer and method as [`png.md`](png.md):")
+    w("the median of 11 reps per file, each build run twice in the order A B B A, one thread on one core.")
+    w("")
+    w(f"- **Builds**: A is `{a_git}` (master), B is `{b_git}` (the 8-row wavefront unfilter for every whole-byte")
+    w("  pixel, 1 to 8 bytes; 1, 2 and 4-bit images on the fast path; whole-byte 16-bit and 1, 2, 4-bit unpack).")
+    w(f"- **Fixtures**: the {len(rgb)} 8-bit RGB / RGBA PNGs of [`png.md`](png.md), whose path this does not change,")
+    w(f"  and {len(fmt)} PNGs of the other kinds, each made from one of those pictures by")
+    w("  `tools/bench/png_formats.py` (deterministic; sha256 in each raw log). Not in the tree.")
+    w("- **Change**: B's time minus A's, over A's time. Negative is faster. Tokenization is bytes to the model's")
+    w("  fp32 tensor (`toks_img_encode_f32`) with each of the 7 model configs; decode is `toks_img_decode` alone.")
+    w("")
+    w("## Summary: totals")
+    w("")
+    w("| | " + " | ".join(keys) + " |")
+    w("|---|" + "---:|" * len(hs))
+    for label, fs in ((f"other PNG kinds ({len(fmt)} files)", fmt), (f"8-bit RGB / RGBA set ({len(rgb)} files)", rgb)):
+        cells = []
+        for h in hs:
+            a, b = total_dec(h, "A", fs), total_dec(h, "B", fs)
+            cells.append(f"**{change(a, b)}** ({a / b:.2f}x)")
+        w(f"| PNG decode, {label} | " + " | ".join(cells) + " |")
+        cells = []
+        for h in hs:
+            per = [change(total_enc(h, "A", m, fs), total_enc(h, "B", m, fs)) for m, _ in MODELS]
+            lo = min(per, key=lambda c: float(c.rstrip("%")))
+            hi = max(per, key=lambda c: float(c.rstrip("%")))
+            cells.append(lo if lo == hi else f"{hi} to {lo}")
+        w(f"| tokenize (7 models), {label} | " + " | ".join(cells) + " |")
+    w("")
+    w("## Per file")
+    w("")
+    w("Decode alone in ms (A, B, change), then the whole tokenization's change over the 7 model configs.")
+    for h in hs:
+        w("")
+        w(f"**{h['key']}** ({core(h)})")
+        w("")
+        w("| file | PNG kind | made from | decode A ms | decode B ms | decode change | tokenize change |")
+        w("|---|---|---|---:|---:|---:|---:|")
+        for f, kind, src in FORMATS:
+            if f not in fmt:
+                continue
+            a, b = dec(h, "A", f), dec(h, "B", f)
+            per = sorted((enc(h, "B", m, f) - enc(h, "A", m, f)) / enc(h, "A", m, f) * 100 for m, _ in MODELS)
+            rng = f"{per[-1]:+.0f}% to {per[0]:+.0f}%".replace("+-", "-")
+            w(f"| {f} | {kind} | {src} | {a:.2f} | {b:.2f} | **{change(a, b)}** | {rng} |")
+        a, b = total_dec(h, "A", rgb), total_dec(h, "B", rgb)
+        w(f"| {len(rgb)} RGB / RGBA files | 8-bit RGB, RGBA | [`png.md`](png.md) | {a:.2f} | {b:.2f} |"
+          f" **{change(a, b)}** | |")
+    receipts(w, hs)
+    w("")
+    OUT_FORMATS.write_text("\n".join(L), encoding="utf-8")
+    print(f"wrote {OUT_FORMATS.relative_to(ROOT)}")
 
 
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:2] == ["--formats"]:
+        main_formats([Path(p) for p in sys.argv[2:]])
+    else:
+        main()
