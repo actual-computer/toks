@@ -28,7 +28,9 @@
 #endif
 #endif
 
-enum { LOOK = 11, LOOK_SIZE = 1 << LOOK };
+/* Short custom scans use 128-entry codebooks. Large scans and the shared
+ * standard definitions amortize the wider two-coefficient lookup. */
+enum { SHORT_LOOK = 7, LOOK = 11, LOOK_SIZE = 1 << LOOK };
 
 /* High-quality images use dense Huffman lookups. A single-symbol 16 KiB
  * table per component class fits the x86 decode loop. ARM benefits from
@@ -43,12 +45,12 @@ typedef uint32_t dense_entry;
 enum { DENSE_SIZE = 1u << DENSE_BITS };
 
 typedef struct {
-    uint16_t fast[LOOK_SIZE]; /* length in high byte, symbol in low byte */
+    uint16_t *fast; /* length in high byte, symbol in low byte */
     uint16_t first[17], base[17], count[17];
     uint8_t symbols[256];
-    unsigned present, zero_width, zero_code;
+    unsigned present, zero_width, zero_code, look;
     /* Consumed bits, symbol, following EOB length, signed 12-bit amplitude. */
-    uint32_t combined[LOOK_SIZE];
+    uint32_t *combined;
     dense_entry *dense;
 } jtable;
 
@@ -56,13 +58,14 @@ typedef struct {
  * processor. Decodes only share immutable tables; custom tables are scan-local. */
 typedef struct timg_jpeg_codebooks {
     jtable tables[2][2];
+    uint16_t fast[2][2][LOOK_SIZE];
+    uint32_t combined[2][2][LOOK_SIZE];
     uint64_t packets[2][LOOK_SIZE];
     dense_entry dense_ac[2][DENSE_SIZE];
 } jpeg_codebooks;
 
 typedef struct {
-    jtable tables[2][4];
-    uint64_t packets[4][LOOK_SIZE];
+    jtable *tables[2][4];
 } custom_codebooks;
 
 typedef struct {
@@ -109,13 +112,10 @@ typedef struct {
     timg_jpeg_filter *filter;
     uint8_t *chroma_rows;
 #endif
-    unsigned components, single_row;
+    unsigned components, single_row, progressive_420;
     unsigned unit_quant[3], small_quant[3];
-#if defined(TIMG_ARCH_ARM64) && defined(__linux__)
-    uint16_t zig_quant[3][64];
-#endif
-#if defined(TIMG_JPEG_AVX2_ONLY)
-    int16_t natural_quant[3][64];
+#if (defined(TIMG_ARCH_ARM64) && defined(__linux__)) || defined(TIMG_JPEG_AVX2_ONLY)
+    uint16_t natural_quant[3][64];
 #endif
     uint8_t *dense_data;
     uint64_t dense_length, dense_pos;
@@ -123,11 +123,15 @@ typedef struct {
 
 static unsigned be16(const uint8_t *p) { return (unsigned)p[0] * 256u + p[1]; }
 
-static int huff_table(jtable *t, const uint8_t *p, size_t avail, unsigned ac)
+static int huff_table(jtable *t, const uint8_t *p, size_t avail, unsigned ac, unsigned look)
 {
     if (avail < 16u)
         return 0;
-    memset(t, 0, sizeof *t);
+    memset(t->fast, 0, (1u << look) * sizeof(*t->fast));
+    memset(t->combined, 0, (1u << look) * sizeof(*t->combined));
+    t->zero_width = t->zero_code = 0;
+    t->dense = NULL;
+    t->look = look;
     unsigned code = 0, n = 0;
     for (unsigned k = 1; k <= 16; k++) {
         unsigned cnt = p[k - 1];
@@ -143,26 +147,33 @@ static int huff_table(jtable *t, const uint8_t *p, size_t avail, unsigned ac)
                 t->zero_width = k;
                 t->zero_code = code + i;
             }
-            if (k <= LOOK) {
-                unsigned reps = 1u << (LOOK - k);
+            if (k <= look) {
+                unsigned reps = 1u << (look - k);
                 for (unsigned j = 0; j < reps; j++)
                     t->fast[(code + i) * reps + j] = (uint16_t)((k << 8) | symbol);
             }
         }
         code = (code + cnt) * 2u;
     }
-    for (unsigned i = 0; i < LOOK_SIZE; i++) {
+    for (unsigned i = 0; i < (1u << look); i++) {
         unsigned f = t->fast[i], width = f >> 8, bits = f & 15u;
-        if (!f || width + bits > LOOK)
+        if (!f)
             continue;
-        int val = (int)((i >> (LOOK - width - bits)) & ((1u << bits) - 1u));
+        if (width + bits > look) {
+            /* The prefix gives the category even if the following magnitude
+             * needs more bits. Keep it for a single lookup on short tables. */
+            if (look < LOOK && bits <= 11)
+                t->combined[i] = ((128u + width) << 24) | ((f & 255u) << 16);
+            continue;
+        }
+        int val = (int)((i >> (look - width - bits)) & ((1u << bits) - 1u));
         if (bits && val < (1 << (bits - 1)))
             val += 1 - (1 << bits);
         unsigned used = width + bits, eob = 0;
-        if (ac && (f & 255u) != 0 && used < LOOK) {
-            unsigned next = t->fast[(i << used) & (LOOK_SIZE - 1)];
+        if (ac && (f & 255u) != 0 && used < look) {
+            unsigned next = t->fast[(i << used) & ((1u << look) - 1)];
             unsigned k = next >> 8;
-            if (!(next & 255u) && used + k <= LOOK)
+            if (!(next & 255u) && used + k <= look)
                 eob = k;
         }
         t->combined[i] = (used << 24) | ((f & 255u) << 16) | (eob << 12) | ((uint16_t)val & 4095u);
@@ -215,21 +226,23 @@ static void build_dense_table(jtable *t, dense_entry *dense)
  * A zero entry takes the existing single-symbol path (e.g. long codes/ZRL). */
 static void build_ac_packets(const jtable *ac, uint64_t *packets)
 {
-    for (unsigned prefix = 0; prefix < LOOK_SIZE; prefix++) {
+    unsigned look = ac->look;
+    unsigned size = 1u << look;
+    for (unsigned prefix = 0; prefix < size; prefix++) {
         unsigned a = ac->combined[prefix], used = a >> 24, symbol = (a >> 16) & 255u;
         packets[prefix] = 0;
-        if (!used || !(symbol & 15u) || (symbol & 15u) > 10u)
+        if (!used || used > look || !(symbol & 15u) || (symbol & 15u) > 10u)
             continue;
         unsigned first = symbol >> 4, last = first, second_value = 0;
         unsigned eob = (a >> 12) & 15u;
-        unsigned b = ac->combined[(prefix << used) & (LOOK_SIZE - 1)];
+        unsigned b = ac->combined[(prefix << used) & (size - 1)];
         unsigned next_width = b >> 24, next_symbol = (b >> 16) & 255u;
-        if (next_width && (next_symbol & 15u) && (next_symbol & 15u) <= 10u && used + next_width <= LOOK) {
+        if (next_width && (next_symbol & 15u) && (next_symbol & 15u) <= 10u && used + next_width <= look) {
             last += 1 + (next_symbol >> 4);
             used += next_width;
             second_value = b & 4095u;
             eob = (b >> 12) & 15u;
-            if (used + eob > LOOK)
+            if (used + eob > look)
                 eob = 0;
         }
         packets[prefix] = ((uint64_t)eob << 56) | ((uint64_t)used << 48) | ((uint64_t)first << 40) |
@@ -277,7 +290,9 @@ static struct timg_jpeg_codebooks *timg_jpeg_codebooks_make(void)
         for (unsigned kind = 0; kind < 2; kind++) {
             for (unsigned id = 0; id < 2; id++) {
                 const huff_definition *def = &standard_definitions[kind][id];
-                huff_table(&common->tables[kind][id], def->data, def->size, kind);
+                common->tables[kind][id].fast = common->fast[kind][id];
+                common->tables[kind][id].combined = common->combined[kind][id];
+                huff_table(&common->tables[kind][id], def->data, def->size, kind, LOOK);
                 if (kind)
                     build_dense_table(&common->tables[kind][id], common->dense_ac[id]);
                 if (kind)
@@ -288,7 +303,18 @@ static struct timg_jpeg_codebooks *timg_jpeg_codebooks_make(void)
     return common;
 }
 
-static int install_huffman(jscan *s, unsigned kind, unsigned id, const uint8_t *p, size_t avail)
+static void free_custom(custom_codebooks *custom)
+{
+    if (custom) {
+        for (unsigned i = 0; i < 4; i++) {
+            free(custom->tables[0][i]);
+            free(custom->tables[1][i]);
+        }
+        free(custom);
+    }
+}
+
+static int install_huffman(jscan *s, unsigned kind, unsigned id, const uint8_t *p, size_t avail, unsigned look)
 {
     if (s->common && id < 2) {
         const huff_definition *def = &standard_definitions[kind][id];
@@ -299,15 +325,23 @@ static int install_huffman(jscan *s, unsigned kind, unsigned id, const uint8_t *
             return (int)def->size;
         }
     }
-    if (!s->custom && !(s->custom = malloc(sizeof *s->custom)))
+    if (!s->custom && !(s->custom = calloc(1, sizeof *s->custom)))
         return 0;
-    jtable *t = &s->custom->tables[kind][id];
-    int used = huff_table(t, p, avail, kind);
+    size_t size = (size_t)1u << look;
+    size_t bytes = sizeof(jtable) + size * (sizeof(uint16_t) + sizeof(uint32_t) + kind * sizeof(uint64_t));
+    jtable *t = realloc(s->custom->tables[kind][id], bytes);
+    if (!t)
+        return 0;
+    s->custom->tables[kind][id] = t;
+    t->fast = (uint16_t *)(t + 1);
+    t->combined = (uint32_t *)(t->fast + size);
+    int used = huff_table(t, p, avail, kind, look);
     if (used && t->present) {
         s->tables[kind][id] = t;
         if (kind) {
-            build_ac_packets(t, s->custom->packets[id]);
-            s->ac_packets[id] = s->custom->packets[id];
+            uint64_t *packets = (uint64_t *)(t->combined + size);
+            build_ac_packets(t, packets);
+            s->ac_packets[id] = packets;
         }
     } else {
         s->tables[kind][id] = NULL;
@@ -317,16 +351,24 @@ static int install_huffman(jscan *s, unsigned kind, unsigned id, const uint8_t *
 
 /* Low six bits are the coefficient offset, high bits select the sparse transform. */
 enum { VERTICAL = 1, HORIZONTAL = 2, HIGH_ROW = 4, HIGH_COLUMN = 8, OUTSIDE_2X2 = 16 };
+#if (defined(TIMG_ARCH_ARM64) && defined(__linux__)) || defined(TIMG_JPEG_AVX2_ONLY)
+enum { OTHER_MIXED = 32 };
+#define MIXED_FLAG(pos) (((pos) / 8 && (pos) % 8 && (pos) != 9) * OTHER_MIXED)
+#else
+#define MIXED_FLAG(pos) 0
+#endif
 #define Z(pos)                                                                                                         \
-    ((pos) | (((((pos) / 8 != 0) * VERTICAL) | (((pos) % 8 != 0) * HORIZONTAL) | (((pos) / 8 >= 4) * HIGH_ROW) |       \
-               (((pos) % 8 >= 4) * HIGH_COLUMN) | (((pos) / 8 >= 2 || (pos) % 8 >= 2) * OUTSIDE_2X2))                  \
-              << 6))
+    ((pos) |                                                                                                           \
+     (((((pos) / 8 != 0) * VERTICAL) | (((pos) % 8 != 0) * HORIZONTAL) | (((pos) / 8 >= 4) * HIGH_ROW) |               \
+       (((pos) % 8 >= 4) * HIGH_COLUMN) | (((pos) / 8 >= 2 || (pos) % 8 >= 2) * OUTSIDE_2X2) | MIXED_FLAG(pos))        \
+      << 6))
 static const uint16_t location[64] = {
     Z(0),  Z(1),  Z(8),  Z(16), Z(9),  Z(2),  Z(3),  Z(10), Z(17), Z(24), Z(32), Z(25), Z(18), Z(11), Z(4),  Z(5),
     Z(12), Z(19), Z(26), Z(33), Z(40), Z(48), Z(41), Z(34), Z(27), Z(20), Z(13), Z(6),  Z(7),  Z(14), Z(21), Z(28),
     Z(35), Z(42), Z(49), Z(56), Z(57), Z(50), Z(43), Z(36), Z(29), Z(22), Z(15), Z(23), Z(30), Z(37), Z(44), Z(51),
     Z(58), Z(59), Z(52), Z(45), Z(38), Z(31), Z(39), Z(46), Z(53), Z(60), Z(61), Z(54), Z(47), Z(55), Z(62), Z(63)};
 #undef Z
+#undef MIXED_FLAG
 
 static int header(jscan *s, const uint8_t *p, size_t len)
 {
@@ -366,12 +408,21 @@ static int header(jscan *s, const uint8_t *p, size_t len)
                 unsigned id = *q++;
                 if ((id >> 4) > 1 || (id & 15u) >= 4)
                     return 0;
-                int used = install_huffman(s, id >> 4, id & 15u, q, (size_t)(p - q));
+                unsigned look = s->w && (uint64_t)s->w * s->h <= 65536 ? SHORT_LOOK : LOOK;
+                int used = install_huffman(s, id >> 4, id & 15u, q, (size_t)(p - q), look);
                 if (!used)
                     return 0;
                 q += used;
             }
             break;
+        case 0xc2:
+        case 0xca:
+            /* A progressive frame completes its coefficient scans before its
+             * rows are available. Large YCbCr images can then stream band by band. */
+            s->progressive_420 = size == 15 && q[0] == 8 && q[5] == 3 && q[7] == 0x22 &&
+                                 q[10] == 0x11 && q[13] == 0x11 &&
+                                 (uint64_t)be16(q + 1) * be16(q + 3) >= 262144;
+            return 0;
         case 0xc0:
             if (s->w || size < 6 || q[0] != 8 || (q[5] != 1 && q[5] != 3) || size != 6u + 3u * q[5])
                 return 0;
@@ -383,7 +434,8 @@ static int header(jscan *s, const uint8_t *p, size_t len)
                 return TOKS_IMG_E_LIMIT;
             s->components = q[5];
             unsigned sampling = q[7];
-            s->single_row = s->components == 1 || sampling == 0x21;
+            s->single_row = s->components == 1 || sampling == 0x21 ||
+                            (sampling == 0x11 && (uint64_t)s->w * s->h <= 65536);
             s->scale = s->components == 3 && sampling != 0x11 ? 2u : 1u;
             for (unsigned c = 0; c < s->components; c++) {
                 component_id[c] = q[6 + 3 * c];
@@ -435,11 +487,8 @@ static int header(jscan *s, const uint8_t *p, size_t len)
                 s->unit_quant[c] = 1;
                 s->small_quant[c] = 1;
                 for (unsigned k = 0; k < 64; k++) {
-#if defined(TIMG_JPEG_AVX2_ONLY)
+#if (defined(TIMG_ARCH_ARM64) && defined(__linux__)) || defined(TIMG_JPEG_AVX2_ONLY)
                     s->natural_quant[c][location[k] & 63u] = s->component[c].quant[k];
-#endif
-#if defined(TIMG_ARCH_ARM64) && defined(__linux__)
-                    s->zig_quant[c][k] = s->component[c].quant[k];
 #endif
                     s->unit_quant[c] &= s->component[c].quant[k] == 1;
                     s->small_quant[c] &= s->component[c].quant[k] <= 16;
@@ -461,7 +510,8 @@ static int header(jscan *s, const uint8_t *p, size_t len)
                         s->flat_code = (s->flat_code << width) | code;
                     }
             }
-            if (s->single_row && (uint64_t)(s->end - p) * 3 > (uint64_t)s->w * s->h)
+            if (s->single_row && (uint64_t)(s->end - p) >
+                    (uint64_t)s->w * s->h / (s->components == 3 && s->scale == 1 ? 8u : 3u))
                 s->flat_len = 33;
             s->p = p;
             return 1;
@@ -528,15 +578,15 @@ static inline unsigned peek(const jscan *s, unsigned n) { return (unsigned)(s->b
 static inline int symbol(jscan *s, const jtable *t)
 {
     refill(s);
-    if (s->nbits >= LOOK) {
-        unsigned f = t->fast[peek(s, LOOK)];
+    if (s->nbits >= t->look) {
+        unsigned f = t->fast[peek(s, t->look)];
         if (f) {
             s->bits <<= f >> 8;
             s->nbits -= f >> 8;
             return (int)(f & 255);
         }
     }
-    for (unsigned k = s->nbits < LOOK ? 1u : LOOK + 1u; k <= 16 && k <= s->nbits; k++) {
+    for (unsigned k = s->nbits < t->look ? 1u : t->look + 1u; k <= 16 && k <= s->nbits; k++) {
         unsigned i = peek(s, k) - t->first[k];
         if (i < t->count[k]) {
             s->bits <<= k;
@@ -572,11 +622,11 @@ static __attribute__((noinline)) int slow_token(jscan *s, const jtable *t, int *
     return code;
 }
 
-static inline __attribute__((always_inline)) int token(jscan *s, const jtable *t, int *val)
+static inline __attribute__((always_inline)) int token(jscan *s, const jtable *t, int *val, unsigned look)
 {
-    if (s->nbits < LOOK)
+    if (s->nbits < look)
         refill(s);
-    unsigned packed = t->combined[peek(s, LOOK)];
+    unsigned packed = t->combined[peek(s, look)];
     unsigned used = packed >> 24;
     if (used && used <= s->nbits) {
         s->bits <<= used;
@@ -584,6 +634,18 @@ static inline __attribute__((always_inline)) int token(jscan *s, const jtable *t
         *val = ((int16_t)(packed << 4)) >> 4;
         unsigned eob = (packed >> 12) & 15u;
         return (int)(((packed >> 16) & 255u) | (eob <= s->nbits ? eob << 8 : 0u));
+    }
+    if (look < LOOK && used >= 128u) {
+        unsigned width = used - 128u, code = (packed >> 16) & 255u, bits = code & 15u;
+        if (s->nbits < width + bits)
+            refill(s);
+        if (s->nbits >= width + bits) {
+            unsigned value = peek(s, width + bits) & ((1u << bits) - 1u);
+            s->bits <<= width + bits;
+            s->nbits -= width + bits;
+            *val = value < (1u << (bits - 1)) ? (int)value + 1 - (1 << bits) : (int)value;
+            return (int)code;
+        }
     }
     return slow_token(s, t, val);
 }
@@ -737,6 +799,57 @@ static inline void idct_axes(int dc, int horizontal, int vertical, uint8_t *dst,
         vst1_u8(dst + i * pitch, vqshrun_n_s16(vaddq_s16(col, vdupq_n_s16(rows[i])), 5));
 }
 
+#if defined(__linux__)
+/* If the only mixed frequency is (1,1), the vertical transform changes
+ * at most two horizontal coefficients per row. All other contributions
+ * to the horizontal transform are identical across its eight rows. */
+static void idct_low_cross(const int16_t *v, uint8_t *dst, size_t pitch)
+{
+    const int16x8_t f1 = {11363, 9633, 6437, 2260, -2260, -6437, -9633, -11363};
+    const int16x8_t f2 = {10703, 4433, -4433, -10703, -10703, -4433, 4433, 10703};
+    const int16x8_t f3 = {9633, -2259, -11362, -6436, 6436, 11362, 2259, -9633};
+    int32x4_t center = vdupq_n_s32((v[0] + 1024) * 8192 + 1024);
+    int32x4_t lo = vmlal_n_s16(center, vget_low_s16(f1), v[8]);
+    int32x4_t hi = vmlal_high_n_s16(center, f1, v[8]);
+    lo = vmlal_n_s16(lo, vget_low_s16(f2), v[16]);
+    hi = vmlal_high_n_s16(hi, f2, v[16]);
+    lo = vmlal_n_s16(lo, vget_low_s16(f3), v[24]);
+    hi = vmlal_high_n_s16(hi, f3, v[24]);
+    int16_t rows[8];
+    vst1q_s16(rows, vcombine_s16(vshrn_n_s32(lo, 11), vshrn_n_s32(hi, 11)));
+    lo = vdupq_n_s32(32768);
+    hi = lo;
+    if (!v[9]) {
+        lo = vmlal_n_s16(lo, vget_low_s16(f1), v[1]);
+        hi = vmlal_high_n_s16(hi, f1, v[1]);
+    }
+    lo = vmlal_n_s16(lo, vget_low_s16(f2), v[2]);
+    hi = vmlal_high_n_s16(hi, f2, v[2]);
+    lo = vmlal_n_s16(lo, vget_low_s16(f3), v[3]);
+    hi = vmlal_high_n_s16(hi, f3, v[3]);
+    if (!v[9]) {
+        int16x8_t col = vcombine_s16(vshrn_n_s32(lo, 11), vshrn_n_s32(hi, 11));
+        for (unsigned y = 0; y < 8; y++)
+            vst1_u8(dst + y * pitch, vqshrun_n_s16(vaddq_s16(col, vdupq_n_s16(rows[y])), 5));
+    } else {
+        lo = vshlq_n_s32(lo, 2);
+        hi = vshlq_n_s32(hi, 2);
+        center = vdupq_n_s32(v[1] * 8192);
+        int32x4_t a = vmlal_n_s16(center, vget_low_s16(f1), v[9]);
+        int32x4_t b = vmlal_high_n_s16(center, f1, v[9]);
+        int16_t slope[8];
+        vst1q_s16(slope, vcombine_s16(vrshrn_n_s32(a, 11), vrshrn_n_s32(b, 11)));
+        for (unsigned y = 0; y < 8; y++) {
+            int32x4_t base = vdupq_n_s32((int)rows[y] * 8192);
+            a = vmlal_n_s16(vaddq_s32(lo, base), vget_low_s16(f1), slope[y]);
+            b = vmlal_high_n_s16(vaddq_s32(hi, base), f1, slope[y]);
+            int16x8_t pixels = vcombine_s16(vmovn_s32(vshrq_n_s32(a, 18)), vmovn_s32(vshrq_n_s32(b, 18)));
+            vst1_u8(dst + y * pitch, vqmovun_s16(pixels));
+        }
+    }
+}
+#endif
+
 #else
 #include "jpeg_x86.h"
 #endif
@@ -746,6 +859,35 @@ static inline void idct_axes(int dc, int horizontal, int vertical, uint8_t *dst,
 static int timg_jpeg_reconstruct_simd(const int16_t *coeff, const uint16_t *quant, uint8_t *dst, size_t pitch)
 {
     int16_t natural[64];
+#if (defined(TIMG_ARCH_ARM64) && defined(__linux__)) || defined(TIMG_JPEG_AVX2_ONLY)
+#if defined(TIMG_JPEG_AVX2_ONLY)
+    __m128i rest = _mm_insert_epi16(_mm_loadu_si128((const void *)(coeff + 8)), 0, 1);
+    for (unsigned i = 16; i < 64; i += 8)
+        rest = _mm_or_si128(rest, _mm_loadu_si128((const void *)(coeff + i)));
+    int sparse = !coeff[7] && _mm_testz_si128(rest, rest);
+#else
+    int16x8_t rest = vsetq_lane_s16(0, vld1q_s16(coeff + 8), 1);
+    for (unsigned i = 16; i < 64; i += 8)
+        rest = vorrq_s16(rest, vld1q_s16(coeff + i));
+    int sparse = !coeff[7] && !vmaxvq_u16(vreinterpretq_u16_s16(rest));
+#endif
+    if (sparse) {
+        static const uint8_t positions[8] = {0, 1, 8, 16, 9, 2, 3, 24};
+        unsigned sum = 0;
+        for (unsigned i = 0; i < 8; i++) {
+            unsigned k = i == 7 ? 9 : i;
+            int product = coeff[k] * (int)quant[k];
+            sum += (unsigned)abs(product);
+            if (sum > 1400)
+                break;
+            natural[positions[i]] = (int16_t)product;
+        }
+        if (sum <= 1400) {
+            idct_low_cross(natural, dst, pitch);
+            return 1;
+        }
+    }
+#endif
 #if defined(TIMG_ARCH_ARM64)
     static const uint8_t order[128] = {
         0,   1,   2,   3,   10,  11,  12,  13,  28, 29, 30,  31,  54,  55,  56,  57,  4,   5,   8,   9,   14,  15,
@@ -833,11 +975,12 @@ static int timg_jpeg_reconstruct_simd(const int16_t *coeff, const uint16_t *quan
 __attribute__((always_inline))
 #endif
 static inline int
-block(jscan *s, unsigned c, uint8_t *dst, size_t pitch, int16_t *flat)
+block_quant(jscan *s, unsigned c, uint8_t *dst, size_t pitch, int16_t *flat, const uint16_t *wide,
+            unsigned dc_look, unsigned ac_look)
 {
     *flat = -1;
     int diff;
-    int n = token(s, s->component[c].dc, &diff);
+    int n = token(s, s->component[c].dc, &diff, dc_look);
     if (n < 0 || n > 11)
         return 0;
     int pred = s->predictor[c] + diff;
@@ -845,14 +988,14 @@ block(jscan *s, unsigned c, uint8_t *dst, size_t pitch, int16_t *flat)
         return 0;
     s->predictor[c] = pred;
     const uint8_t *q = s->component[c].quant;
-    int dc = pred * (int)q[0];
+    int dc = pred * (int)(wide ? wide[0] : q[0]);
     /* Conservatively defer out-of-range blocks to the portable decoder. */
     if (dc < -2048 || dc > 2047)
         return 0;
     const jtable *ac = s->component[c].ac;
     const uint64_t *packets = s->component[c].packets;
     int val;
-    int code = token(s, ac, &val);
+    int code = token(s, ac, &val, ac_look);
     if (code == 0) {
         uint8_t value = clip(128 + ((dc + 4) >> 3));
         *flat = value;
@@ -877,7 +1020,7 @@ block(jscan *s, unsigned c, uint8_t *dst, size_t pitch, int16_t *flat)
             i += run;
             if (i >= 64 || bits > 10)
                 return 0;
-            int deq = val * (int)q[i];
+            int deq = val * (int)(wide ? wide[i] : q[i]);
             if (deq < -2048 || deq > 2047)
                 return 0;
             sum += (unsigned)abs(deq);
@@ -896,16 +1039,16 @@ block(jscan *s, unsigned c, uint8_t *dst, size_t pitch, int16_t *flat)
             uint64_t reservoir = s->bits;
             unsigned available = s->nbits;
             while (i < 64) {
-                if (available < LOOK) {
+                if (available < ac_look) {
                     s->bits = reservoir;
                     s->nbits = available;
                     refill(s);
                     reservoir = s->bits;
                     available = s->nbits;
-                    if (available < LOOK)
+                    if (available < ac_look)
                         break;
                 }
-                uint64_t packet = packets[reservoir >> (64 - LOOK)];
+                uint64_t packet = packets[reservoir >> (64 - ac_look)];
                 unsigned width = (unsigned)(packet >> 48) & 255u;
                 unsigned last = i + ((unsigned)(packet >> 32) & 255u);
                 /* Let token() decide the boundary if the prefix looks ahead
@@ -913,8 +1056,8 @@ block(jscan *s, unsigned c, uint8_t *dst, size_t pitch, int16_t *flat)
                 if (!width || last >= 64)
                     break;
                 unsigned first = i + ((unsigned)(packet >> 40) & 255u);
-                int a = ((int16_t)(packet << 4) >> 4) * (int)q[first];
-                int b = ((int16_t)(packet >> 12) >> 4) * (int)q[last];
+                int a = ((int16_t)(packet << 4) >> 4) * (int)(wide ? wide[first] : q[first]);
+                int b = ((int16_t)(packet >> 12) >> 4) * (int)(wide ? wide[last] : q[last]);
                 if (((unsigned)(a + 2048) | (unsigned)(b + 2048)) > 4095u)
                     return 0;
                 unsigned pa = location[first], pb = location[last];
@@ -941,7 +1084,7 @@ block(jscan *s, unsigned c, uint8_t *dst, size_t pitch, int16_t *flat)
             s->nbits = available;
             if (i == 64)
                 break;
-            code = token(s, ac, &val);
+            code = token(s, ac, &val, ac_look);
         }
     }
 
@@ -957,6 +1100,12 @@ block(jscan *s, unsigned c, uint8_t *dst, size_t pitch, int16_t *flat)
         idct2(v, dst, pitch);
         return 1;
     }
+#if (defined(TIMG_ARCH_ARM64) && defined(__linux__)) || defined(TIMG_JPEG_AVX2_ONLY)
+    if (!(flags & (HIGH_ROW | HIGH_COLUMN | OTHER_MIXED)) && sum <= 1400) {
+        idct_low_cross(v, dst, pitch);
+        return 1;
+    }
+#endif
     /* Only horizontal frequencies: one transform row covers the whole block.
      * Only vertical frequencies: each output row has one constant sample. */
     if (!(flags & VERTICAL)) {
@@ -984,6 +1133,21 @@ block(jscan *s, unsigned c, uint8_t *dst, size_t pitch, int16_t *flat)
         return 1;
     }
     return idct(v, dst, pitch, (flags & HIGH_ROW) ? 4u : 0u, (flags & HIGH_COLUMN) ? 16u : 0u, sum);
+}
+
+static __attribute__((noinline)) int custom_block(jscan *s, unsigned c, uint8_t *dst, size_t pitch, int16_t *flat)
+{
+    const jpeg_component *component = &s->component[c];
+    if (component->dc->look == SHORT_LOOK && component->ac->look == SHORT_LOOK)
+        return block_quant(s, c, dst, pitch, flat, NULL, SHORT_LOOK, SHORT_LOOK);
+    return block_quant(s, c, dst, pitch, flat, NULL, component->dc->look, component->ac->look);
+}
+
+static inline int block(jscan *s, unsigned c, uint8_t *dst, size_t pitch, int16_t *flat)
+{
+    if (s->custom)
+        return custom_block(s, c, dst, pitch, flat);
+    return block_quant(s, c, dst, pitch, flat, NULL, LOOK, LOOK);
 }
 
 #if defined(TIMG_ARCH_X86_64) && !defined(TIMG_JPEG_AVX2_ONLY)
@@ -1067,8 +1231,7 @@ static int prepare_dense_stream(jscan *s)
 {
     size_t pixels = (size_t)s->w * s->h;
 #if defined(TIMG_ARCH_ARM64)
-    /* Reading the entropy stream twice pays off at full quality. On Linux ARM
-     * it also helps large grayscale and subsampled frames with small quantizers. */
+    /* Unstuffing the entropy stream pays off on dense, lightly quantized scans. */
     if (s->unit_quant[0] && (size_t)(s->end - s->p) < pixels / 2)
         return 0;
 #endif
@@ -1076,14 +1239,16 @@ static int prepare_dense_stream(jscan *s)
 #if defined(TIMG_ARCH_ARM64)
         if (!s->unit_quant[i]) {
 #if defined(__linux__)
-            if (pixels < (1u << 22) || (s->components == 3 && s->scale == 1))
+            int full_chroma = s->components == 3 && s->scale == 1;
+            int dense_thumbnail = full_chroma && s->single_row && (size_t)(s->end - s->p) > pixels / 2;
+            if (!dense_thumbnail && (pixels < (1u << 22) || full_chroma))
                 return 0;
 #else
             return 0;
 #endif
         }
 #endif
-        if (!s->component[i].ac->dense || !s->small_quant[i])
+        if (!s->component[i].ac->dense || s->component[i].dc->look != LOOK || !s->small_quant[i])
             return 0;
         if (!s->unit_quant[i] && (size_t)(s->end - s->p) < pixels / 3)
             return 0;
@@ -1166,11 +1331,11 @@ static inline int dense_amplitude(uint32_t window, unsigned width, unsigned size
     return v < (1u << (size - 1)) ? (int)v + 1 - (1 << size) : (int)v;
 }
 
-/* Decode a dense block into zigzag order. Dequantize and permute whole
- * vectors once the entropy reader has finished the block. */
+/* Choose the coefficient order that the vector IDCT consumes. AVX2 and
+ * Linux NEON store directly in natural order to avoid a separate permutation. */
 static inline unsigned dense_offset(unsigned i)
 {
-#if defined(TIMG_JPEG_AVX2_ONLY)
+#if defined(TIMG_JPEG_AVX2_ONLY) || (defined(TIMG_ARCH_ARM64) && defined(__linux__))
     return location[i] & 63u;
 #else
     return i;
@@ -1273,14 +1438,28 @@ static int dense_block(jscan *s, unsigned c, uint8_t *dst, size_t pitch, int16_t
             memset(dst + y * pitch, sample, 8);
         return 1;
     }
-#if defined(TIMG_ARCH_ARM64)
+#if defined(TIMG_ARCH_ARM64) && defined(__linux__)
+    /* Dense scans have quantizers <= 16 and AC magnitudes <= 1023,
+     * so the products fit in signed halfwords, including the DC term. */
+    uint16x8_t maxval = vdupq_n_u16(0);
+    uint32x4_t totals = vdupq_n_u32(0);
+    for (unsigned k = 0; k < 64; k += 8) {
+        int16x8_t values = vld1q_s16(zig + k);
+        if (!s->unit_quant[c])
+            values = vmulq_s16(values, vreinterpretq_s16_u16(vld1q_u16(s->natural_quant[c] + k)));
+        vst1q_s16(zig + k, values);
+        uint16x8_t magnitude = vreinterpretq_u16_s16(vabsq_s16(values));
+        maxval = vmaxq_u16(maxval, magnitude);
+        totals = vpadalq_u16(totals, magnitude);
+    }
+    unsigned total = vaddvq_u32(totals);
+    if (vmaxvq_u16(maxval) > 2047 || total > 5600)
+        return 0;
+    return idct(zig, dst, pitch, 4, 16, total);
+#elif defined(TIMG_ARCH_ARM64)
     static const uint16_t ones[64] = {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
                                       1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
                                       1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1};
-#if defined(__linux__)
-    if (!s->unit_quant[c])
-        return timg_jpeg_reconstruct_simd(zig, s->zig_quant[c], dst, pitch);
-#endif
     return timg_jpeg_reconstruct_simd(zig, ones, dst, pitch);
 #elif defined(TIMG_JPEG_AVX2_ONLY)
     __m256i sum = _mm256_setzero_si256(), maximum = _mm256_setzero_si256();
@@ -1409,6 +1588,8 @@ static int timg_jpeg_decode_planes(const toks_img_ctx *ctx, const uint8_t **scan
 {
     jscan s = {0};
     uint8_t quant[4][64];
+    const uint16_t *wide[4] = {0};
+    unsigned look = (uint64_t)cols * rows <= 1024 ? SHORT_LOOK : LOOK;
     s.p = *scan;
     s.end = end;
     s.common = ctx->jpeg_codebooks;
@@ -1417,11 +1598,11 @@ static int timg_jpeg_decode_planes(const toks_img_ctx *ctx, const uint8_t **scan
         const timg_jpeg_scan_plane *p = &planes[i];
         for (unsigned k = 0; k < 64; k++) {
             if (p->quant[k] > 255)
-                goto done;
+                wide[i] = p->quant;
             quant[i][k] = (uint8_t)p->quant[k];
         }
-        if (!install_huffman(&s, 0, p->dc, p->dc_definition, p->dc_size) ||
-            !install_huffman(&s, 1, p->ac, p->ac_definition, p->ac_size))
+        if ((!s.tables[0][p->dc] && !install_huffman(&s, 0, p->dc, p->dc_definition, p->dc_size, look)) ||
+            (!s.tables[1][p->ac] && !install_huffman(&s, 1, p->ac, p->ac_definition, p->ac_size, look)))
             goto done;
         s.component[i] = (jpeg_component){s.tables[0][p->dc], s.tables[1][p->ac], s.ac_packets[p->ac], quant[i]};
         if (!s.component[i].dc || !s.component[i].ac)
@@ -1437,7 +1618,8 @@ static int timg_jpeg_decode_planes(const toks_img_ctx *ctx, const uint8_t **scan
                     uint8_t *dst = p->pixels + (size_t)(y * p->sy + by) * 8 * p->pitch + x * p->sx * 8u;
                     for (unsigned bx = 0; bx < p->sx; bx++) {
                         int16_t unused;
-                        if (!block(&s, i, dst + bx * 8, p->pitch, &unused))
+                        if (!block_quant(&s, i, dst + bx * 8, p->pitch, &unused, wide[i],
+                                         s.component[i].dc->look, s.component[i].ac->look))
                             goto done;
                     }
                 }
@@ -1445,11 +1627,11 @@ static int timg_jpeg_decode_planes(const toks_img_ctx *ctx, const uint8_t **scan
         }
     if (s.nbits < 8) {
         *scan = s.p;
-        free(s.custom);
+        free_custom(s.custom);
         return 1;
     }
 done:
-    free(s.custom);
+    free_custom(s.custom);
     return 0;
 }
 /* Grayscale and 4:2:2 need only the current eight rows, with no vertical
@@ -1677,21 +1859,43 @@ static inline void store_pixel(uint8_t *d, int y, int cb, int cr, unsigned bpp)
     else
         memcpy(d, pixel, 3);
 }
-static void timg_jpeg_rgb_row(uint8_t *dst, const uint8_t *y, const uint8_t *u, const uint8_t *v, unsigned n)
+static inline void convert_444(uint8_t *dst, const uint8_t *y, const uint8_t *u, const uint8_t *v, unsigned n, unsigned bpp)
 {
     unsigned x = 0;
 #if defined(TIMG_ARCH_ARM64)
-    for (; x + 8 <= n; x += 8)
-        store8(dst + 3 * x, color8(vld1_u8(y + x), vld1_u8(u + x), vld1_u8(v + x)), 3);
+    for (; x + 16 <= n || (n >= 16 && x + 4 <= n); x += 16) {
+        if (x + 16 > n)
+            x = n - 16;
+        uint8x8x4_t lo = color8(vld1_u8(y + x), vld1_u8(u + x), vld1_u8(v + x));
+        uint8x8x4_t hi = color8(vld1_u8(y + x + 8), vld1_u8(u + x + 8), vld1_u8(v + x + 8));
+        uint8x16_t r = vcombine_u8(lo.val[0], hi.val[0]);
+        uint8x16_t g = vcombine_u8(lo.val[1], hi.val[1]);
+        uint8x16_t b = vcombine_u8(lo.val[2], hi.val[2]);
+        if (bpp == 4) {
+            uint8x16x4_t pixels = {{r, g, b, vdupq_n_u8(255)}};
+            vst4q_u8(dst + bpp * x, pixels);
+        } else {
+            uint8x16x3_t pixels = {{r, g, b}};
+            vst3q_u8(dst + bpp * x, pixels);
+        }
+    }
 #else
     for (; x + 16 <= n; x += 16)
-        store_sixteen(dst + 3 * x,
+        store_sixteen(dst + bpp * x,
                       color_sixteen(_mm_loadu_si128((const void *)(y + x)), _mm_loadu_si128((const void *)(u + x)),
                                     _mm_loadu_si128((const void *)(v + x))),
-                      3);
+                      bpp);
 #endif
     for (; x < n; x++)
-        store_pixel(dst + 3 * x, y[x], u[x], v[x], 3);
+        store_pixel(dst + bpp * x, y[x], u[x], v[x], bpp);
+}
+static void timg_jpeg_rgb_row(uint8_t *dst, const uint8_t *y, const uint8_t *u, const uint8_t *v, unsigned n)
+{
+    convert_444(dst, y, u, v, n, 3);
+}
+static void timg_jpeg_rgbx_row(uint8_t *dst, const uint8_t *y, const uint8_t *u, const uint8_t *v, unsigned n)
+{
+    convert_444(dst, y, u, v, n, 4);
 }
 static inline void emit_pixels(void *user, unsigned first, unsigned n, uint8_t *dst, unsigned bpp)
 {
@@ -1705,30 +1909,16 @@ static inline void emit_pixels(void *user, unsigned first, unsigned n, uint8_t *
     }
     const uint8_t *l = component_row(s, 0, y), *u = component_row(s, 1, cy), *v = component_row(s, 2, cy);
     if (s->scale == 1) {
-        unsigned x = first;
-
-#if defined(TIMG_ARCH_X86_64)
-        for (; x + 16 <= end; x += 16) {
-            jpeg_color16 pixels =
-                color_sixteen(_mm_loadu_si128((const void *)(l + x)), _mm_loadu_si128((const void *)(u + x)),
-                              _mm_loadu_si128((const void *)(v + x)));
-            store_sixteen(dst + (x - first) * bpp, pixels, bpp);
-        }
-#else
-        for (; x + 8 <= end; x += 8)
-            store8(dst + (x - first) * bpp, color8(vld1_u8(l + x), vld1_u8(u + x), vld1_u8(v + x)), bpp);
-#endif
-        for (; x < end; x++)
-            store_pixel(dst + (x - first) * bpp, l[x], u[x], v[x], bpp);
+        convert_444(dst, l + first, u + first, v + first, n, bpp);
     } else {
         const uint8_t *ua = component_row(s, 1, adjacent), *va = component_row(s, 2, adjacent);
         for (unsigned x = first; x < end; x++) {
 
 #if defined(TIMG_ARCH_X86_64)
-            /* Finish an even-width row with one overlapping vector. All
+            /* Finish the paired samples with one overlapping vector. All
              * repeated stores are inside the caller's span and identical. */
-            if (end == s->w && !(end & 1u) && n >= 32 && end - x < 32 && end - x >= 8)
-                x = end - 32;
+            if (end == s->w && n >= 33 && end - x < 32 && end - x >= 8)
+                x = (end - 32) & ~1u;
             if (!(x % 2) && x + 32 <= end) {
                 unsigned a = x / 2;
                 int last = x + 32 == s->w;
@@ -1744,6 +1934,8 @@ static inline void emit_pixels(void *user, unsigned first, unsigned n, uint8_t *
                 continue;
             }
 #else
+            if (end == s->w && n >= 20 && end - x < 18 && end - x >= 8)
+                x = (end - 18) & ~1u;
             if (x >= 2 && !(x % 2) && x + 16 <= end && x + 18 <= s->w) {
                 unsigned a = x / 2;
                 uint8x8x2_t us = chroma(u + a, ua + a), vs = chroma(v + a, va + a);
@@ -1792,21 +1984,21 @@ static inline void expand_chroma_row(uint8_t *out, const uint8_t *cur, const uin
             mid = next;
         }
     }
-#if defined(__linux__)
-    /* Overlap the last vector so a partial group uses the same chroma math. */
-    if (2 * a < w && !(w & 1u) && n >= 9) {
-        unsigned tail = n - 8;
+    /* Keep the chroma phase at the odd right edge. A final unpaired
+     * luma pixel is handled by the scalar loop. */
+    if (2 * a + 4 <= w && w >= 18) {
+        unsigned tail = (w - 16) / 2;
         uint16x8_t center = vsum(cur + tail, adj + tail);
         uint16x8_t left = vsum(cur + tail - 1, adj + tail - 1);
-        uint16x8_t right = vextq_u16(center, vdupq_n_u16(vgetq_lane_u16(center, 7)), 1);
+        uint16_t last = tail + 8 < n ? (uint16_t)(3u * cur[tail + 8] + adj[tail + 8]) : vgetq_lane_u16(center, 7);
+        uint16x8_t right = vextq_u16(center, vdupq_n_u16(last), 1);
         center = vmulq_n_u16(center, 3);
         uint8x8x2_t pair;
         pair.val[0] = vrshrn_n_u16(vaddq_u16(center, left), 4);
         pair.val[1] = vshrn_n_u16(vaddq_u16(vaddq_u16(center, vdupq_n_u16(7)), right), 4);
         vst2_u8(out + 2 * tail, pair);
-        return;
+        a = tail + 8;
     }
-#endif
     for (unsigned x = 2 * a; x < w; x++) {
         unsigned c = x / 2, b = c;
         if ((x & 1u) && c + 1 < n)
@@ -1824,7 +2016,9 @@ static inline void split_rgb_row(jscan *s, uint8_t *dst, unsigned cy, unsigned a
     expand_chroma_row(cb, component_row(s, 1, cy), component_row(s, 1, adjacent), s->w);
     expand_chroma_row(cr, component_row(s, 2, cy), component_row(s, 2, adjacent), s->w);
     unsigned x = 0;
-    for (; x + 16 <= s->w; x += 16) {
+    for (; x + 16 <= s->w || (s->w >= 16 && x + 4 <= s->w); x += 16) {
+        if (x + 16 > s->w)
+            x = s->w - 16;
         uint8x8x4_t lo = color8(vld1_u8(y + x), vld1_u8(cb + x), vld1_u8(cr + x));
         uint8x8x4_t hi = color8(vld1_u8(y + x + 8), vld1_u8(cb + x + 8), vld1_u8(cr + x + 8));
         uint8x16_t r = vcombine_u8(lo.val[0], hi.val[0]);
@@ -2055,6 +2249,11 @@ static int64_t single_rows(jscan *s, uint8_t *dst, size_t stride, uint32_t max_r
                 for (; x < s->w; x++)
                     dst[3 * x] = dst[3 * x + 1] = dst[3 * x + 2] = gray[x];
             }
+        } else if (s->scale == 1) {
+            const uint8_t *y = plane(s, 0, 0) + (s->y % 8u) * s->pitch[0];
+            const uint8_t *u = plane(s, 0, 1) + (s->y % 8u) * s->pitch[1];
+            const uint8_t *v = plane(s, 0, 2) + (s->y % 8u) * s->pitch[2];
+            convert_444(dst, y, u, v, s->w, bpp);
         } else
             emit_422(s, dst, bpp);
     }
@@ -2182,7 +2381,7 @@ static void release(jscan *s)
         free(s->tile_colors);
 #endif
         free(s->dense_data);
-        free(s->custom);
+        free_custom(s->custom);
 #if defined(TIMG_ARCH_ARM64)
         timg_jpeg_filter_free(s->filter);
         free(s->chroma_rows);
@@ -2254,6 +2453,10 @@ static int64_t timg_native_jpeg_encode(const toks_img_ctx *ctx, const uint8_t *d
         return TOKS_IMG_E_NOMEM;
     s->common = ctx->jpeg_codebooks;
     int64_t rc = prepare(s, data, len);
+    if (rc == TIMG_STREAM_FALLBACK && s->progressive_420 && out) {
+        release(s);
+        return timg_progressive_jpeg_encode(ctx, data, len, kind, out, cap, geo);
+    }
     if (rc)
         goto done;
     toks_img_geo g;
@@ -2300,7 +2503,12 @@ static int64_t timg_native_jpeg_encode(const toks_img_ctx *ctx, const uint8_t *d
         if (flat && s->w > 4 && g.resized_w * min_reduction < s->w && (uint64_t)g.resized_w * s->h <= TOKS_IMG_MAX_PIXELS &&
             (ctx->resample == TOKS_IMG_RESAMPLE_TORCH_U8_BICUBIC_AA ||
              ctx->resample == TOKS_IMG_RESAMPLE_TORCH_U8_BILINEAR_AA)) {
-            s->filter = timg_jpeg_filter_make(ctx, s->w, g.resized_w);
+            unsigned span = 8 * ((s->w + g.resized_w - 1) / g.resized_w);
+            if (span > s->w)
+                span = s->w;
+            uint32_t pixel;
+            if (uniform_span(s, 0, span, &pixel) || uniform_span(s, (s->w - span) / 2, span, &pixel))
+                s->filter = timg_jpeg_filter_make(ctx, s->w, g.resized_w);
             if (s->filter)
                 s->out_width = g.resized_w;
         }
@@ -2346,7 +2554,7 @@ const timg_jpeg_ops timg_jpeg_avx2_ops = {
 const timg_jpeg_ops timg_jpeg_native_ops = {
 #endif
     timg_jpeg_codebooks_make,   timg_native_jpeg_raw,   timg_native_jpeg_encode, timg_jpeg_decode_planes,
-    timg_jpeg_reconstruct_simd, timg_jpeg_upsample_420, timg_jpeg_rgb_row};
+    timg_jpeg_reconstruct_simd, timg_jpeg_upsample_420, timg_jpeg_rgb_row, timg_jpeg_rgbx_row};
 
 #if defined(TIMG_ARCH_X86_64)
 #if defined(__clang__)

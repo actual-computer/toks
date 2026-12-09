@@ -13,7 +13,7 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image
-from parity import ToksImgGeo, ToksImgRaw, bind_lib, load_ctx_pair
+from parity import ToksImgGeo, ToksImgHead, ToksImgRaw, bind_lib, load_ctx_pair
 
 
 def check(lib, ctx, blob, kind, channels, poison):
@@ -137,6 +137,20 @@ def check_without_libjpeg(lib, auto, scalar, info):
                     assert geo.tensor_elems == n and guard.value == b"unchanged"
                     assert fn(auto, blob, len(blob) // 2, None, 0, None) < 0
                 count += 1
+    # Some encoders leave padding, including a stuffed FF, between segments.
+    # The next marker still defines the same image and its dimensions.
+    stream = io.BytesIO()
+    img.save(stream, "JPEG")
+    original = stream.getvalue()
+    first = 4 + int.from_bytes(original[4:6], "big")
+    padded = original[:first] + bytes.fromhex("00 ff00 00") + original[first:]
+    header = ToksImgHead()
+    assert lib.toks_img_sniff(padded, len(padded), C.byref(header)) == 0
+    assert (header.width, header.height) == img.size
+    for ctx in (scalar, auto):
+        for kind in ("decode", "f32", "bf16"):
+            assert check(lib, ctx, padded, kind, 3, 255) == check(lib, ctx, original, kind, 3, 0)
+    count += 1
     for mode in ("RGB", "L", "CMYK"):
         for progressive in (False, True):
             stream = io.BytesIO()
@@ -205,6 +219,14 @@ def main():
     smooth = Image.fromarray(ramp)
     cases.extend((smooth, dict(subsampling=k)) for k in (0, 2))
     cases.extend((smooth, dict(restart_marker_blocks=k)) for k in (1, 257))
+    # A horizontal and vertical gradient plus a mixed frequency tests both
+    # rounding passes of the sparse IDCT in sequential and progressive scans.
+    y, x = np.indices((91, 125))
+    phase = (np.arange(8) + 0.5) * np.pi / 8
+    u, v = phase[x % 8], phase[y % 8]
+    samples = 128 + 39 * np.cos(3 * u) - 31 * np.cos(2 * v) + 17 * np.cos(u) * np.cos(v)
+    cross = Image.fromarray(np.rint(samples).astype(np.uint8))
+    cases.extend((cross, dict(quality=94, progressive=p, restart_marker_blocks=3)) for p in (False, True))
     # Even widths can end in a partial SIMD group. Keep the last chroma
     # sample distinct so clamping it to the neighboring sample is observable.
     edge = ramp[:338, :600].copy()
@@ -218,6 +240,9 @@ def main():
     bands[16:, 63::128, 2] = (y[16:, 63::128] % 251).astype(np.uint8)
     tiled = Image.fromarray(bands)
     cases.extend((tiled, dict(subsampling=k, restart_marker_blocks=5)) for k in (0, 2))
+    # Progressive 4:2:0 keeps two block rows for chroma interpolation. The last
+    # row and column are partial, and both colors change at block boundaries.
+    cases.append((tiled, dict(subsampling=2, progressive=True, restart_marker_blocks=5)))
     try:
         for image, opts in cases:
             stream = io.BytesIO()

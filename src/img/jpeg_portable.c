@@ -9,9 +9,13 @@
 #include <string.h>
 
 typedef struct {
-    const uint8_t *definition;
     uint16_t fast[512];
     uint32_t prefix_value[1024];
+} huff_lookup;
+
+typedef struct {
+    const uint8_t *definition;
+    huff_lookup *lookup;
     unsigned first[17], count[17], base[17], size;
     uint8_t values[256];
 } portable_huff;
@@ -92,11 +96,18 @@ static inline __attribute__((always_inline)) int amplitude(bit_reader *b, unsign
     return n && sample < (1u << (n - 1)) ? (int)sample + 1 - (1 << n) : (int)sample;
 }
 
-static int read_table(portable_huff *t, const uint8_t *p, size_t len, unsigned kind)
+static int read_table(portable_huff *t, const uint8_t *p, size_t len, unsigned kind, int compact)
 {
     if (len < 16)
         return 0;
-    memset(t, 0, sizeof *t);
+    if (!compact && !t->lookup) {
+        t->lookup = calloc(1, sizeof *t->lookup);
+        if (!t->lookup)
+            return -1;
+    } else if (t->lookup) {
+        memset(t->lookup, 0, sizeof *t->lookup);
+    }
+    t->size = 0;
     t->definition = p;
     unsigned code = 0;
     for (unsigned k = 1; k <= 16; k++) {
@@ -109,9 +120,11 @@ static int read_table(portable_huff *t, const uint8_t *p, size_t len, unsigned k
         for (unsigned i = 0; i < num; i++) {
             uint8_t v = p[16 + t->size];
             t->values[t->size++] = v;
+            if (!t->lookup)
+                continue;
             if (k <= 9)
                 for (unsigned j = 0; j < (1u << (9 - k)); j++)
-                    t->fast[((code + i) << (9 - k)) + j] = (uint16_t)(k * 256 + v);
+                    t->lookup->fast[((code + i) << (9 - k)) + j] = (uint16_t)(k * 256 + v);
             unsigned category = v & 15u;
             unsigned run = v >> 4;
             unsigned extra = category ? category : run < 15 ? run : 0;
@@ -123,7 +136,7 @@ static int read_table(portable_huff *t, const uint8_t *p, size_t len, unsigned k
                         value -= (1 << category) - 1;
                     if (!category && run < 15)
                         value += 1 << run;
-                    t->prefix_value[((code + i) << tail) + j] =
+                    t->lookup->prefix_value[((code + i) << tail) + j] =
                         ((k + extra) << 24) | ((unsigned)v << 16) | (uint16_t)value;
                 }
             }
@@ -144,7 +157,7 @@ static unsigned long_symbol(bit_reader *reader, const portable_huff *table)
     }
     unsigned width = available < 16 ? available : 16;
     unsigned prefix = (unsigned)(reader->bits >> (available - width)) & ((1u << width) - 1);
-    unsigned first = width >= 9 ? 10 : 1;
+    unsigned first = table->lookup && width >= 9 ? 10 : 1;
     for (unsigned k = first; k <= width; k++) {
         unsigned offset = (prefix >> (width - k)) - table->first[k];
         if (offset < table->count[k]) {
@@ -160,8 +173,8 @@ static inline __attribute__((always_inline)) unsigned huff(bit_reader *b, const 
 {
     if (b->available < 9)
         fill(b, 9);
-    if (b->available >= 9) {
-        unsigned entry = t->fast[(b->bits >> (b->available - 9)) & 511u];
+    if (t->lookup && b->available >= 9) {
+        unsigned entry = t->lookup->fast[(b->bits >> (b->available - 9)) & 511u];
         if (entry) {
             b->available -= entry >> 8;
             return entry & 255u;
@@ -251,6 +264,7 @@ static int refine_ac(bit_reader *reader, const portable_huff *table, scan_band *
 {
     uint64_t band = (UINT64_MAX << scan->start) & (UINT64_MAX >> (63 - scan->end));
     uint64_t known = *nonzero & band, zeros = band & ~known;
+    uint64_t newly_set = 0;
     int bit = 1 << scan->low;
     while (band && !reader->error) {
         if (scan->eobs) {
@@ -261,7 +275,7 @@ static int refine_ac(bit_reader *reader, const portable_huff *table, scan_band *
         if (reader->available < 10)
             fill(reader, 10);
         unsigned entry =
-            reader->available >= 10 ? table->prefix_value[(reader->bits >> (reader->available - 10)) & 1023u] : 0;
+            table->lookup && reader->available >= 10 ? table->lookup->prefix_value[(reader->bits >> (reader->available - 10)) & 1023u] : 0;
         unsigned symbol;
         int extra;
         if (entry) {
@@ -283,20 +297,27 @@ static int refine_ac(bit_reader *reader, const portable_huff *table, scan_band *
         if (size > 1)
             return 0;
         int value = extra * bit;
-        for (unsigned i = 0; i < run; i++)
-            zeros &= zeros - 1;
+        /* A run of adjacent zeros can be skipped with one shift. */
+        uint64_t first_zero = zeros & -zeros;
+        uint64_t consecutive = first_zero << run;
+        if (consecutive && ((consecutive - first_zero) & ~zeros) == 0)
+            zeros &= -consecutive;
+        else
+            for (unsigned i = 0; i < run; i++)
+                zeros &= zeros - 1;
         if (!zeros)
             return 0;
         uint64_t target = zeros & (0 - zeros);
         refine_known(reader, coeff, known & (target - 1), bit);
         if (size) {
             coeff[__builtin_ctzll(target)] = (int16_t)value;
-            *nonzero |= target;
+            newly_set |= target;
         }
         zeros &= zeros - 1;
         band &= ~(target | (target - 1));
         known &= band;
     }
+    *nonzero |= newly_set;
     return !reader->error;
 }
 
@@ -310,7 +331,7 @@ static inline int first_ac(bit_reader *reader, const portable_huff *table, scan_
         if (reader->available < 10)
             fill(reader, 10);
         unsigned entry =
-            reader->available >= 10 ? table->prefix_value[(reader->bits >> (reader->available - 10)) & 1023u] : 0;
+            table->lookup && reader->available >= 10 ? table->lookup->prefix_value[(reader->bits >> (reader->available - 10)) & 1023u] : 0;
         int value;
         if (entry) {
             reader->available -= entry >> 24;
@@ -357,9 +378,12 @@ static inline int first_ac(bit_reader *reader, const portable_huff *table, scan_
 /* Progressive AC scans always cover a single component. Walk one block row
  * at a time, splitting it at restart markers. An initial EOB run can skip
  * whole blocks without touching their coefficients. */
-static int read_ac_scan(portable_component *plane, const portable_huff *table, scan_band *scan, bit_reader *reader,
+static int read_ac_scan(portable_component *plane, const portable_huff *table, scan_band *scan, bit_reader *input,
                         unsigned interval)
 {
+    /* Keep the bit reservoir local across the scan, disjoint from coefficient writes. */
+    bit_reader state = *input;
+    bit_reader *reader = &state;
     unsigned remaining = interval, restart = 0;
     for (unsigned y = 0; y < plane->by; y++) {
         unsigned x = 0;
@@ -403,6 +427,7 @@ static int read_ac_scan(portable_component *plane, const portable_huff *table, s
             x += n;
         }
     }
+    *input = state;
     return !scan->eobs && !reader->error && reader->available < 8;
 }
 
@@ -411,7 +436,7 @@ static inline __attribute__((always_inline)) int sequential_ac(bit_reader *b, co
 {
     if (b->available < 10)
         fill(b, 10);
-    unsigned entry = b->available >= 10 ? table->prefix_value[(b->bits >> (b->available - 10)) & 1023u] : 0;
+    unsigned entry = table->lookup && b->available >= 10 ? table->lookup->prefix_value[(b->bits >> (b->available - 10)) & 1023u] : 0;
     if (entry) {
         b->available -= entry >> 24;
         *code = (entry >> 16) & 255u;
@@ -439,7 +464,7 @@ static int decode_coefficients(portable_jpeg *j, bit_reader *b, portable_compone
             if (n > 11)
                 return 0;
             int pred = c->predictor + amplitude(b, n);
-            if (pred < INT16_MIN / bit || pred > INT16_MAX / bit)
+            if (pred < -(32768 >> s->low) || pred > (32767 >> s->low))
                 return 0;
             c->predictor = pred;
             v[0] = (int16_t)(pred * bit);
@@ -475,27 +500,31 @@ static portable_component *component_by_id(portable_jpeg *j, unsigned id)
  * the Huffman category and the following signed prediction difference. */
 static void prepare_lossless_prefix(portable_huff *table)
 {
+    if (!table->lookup)
+        return;
     for (unsigned i = 0; i < 1024; i++) {
-        unsigned entry = table->fast[i >> 1], bits = entry >> 8, width = entry & 255u;
+        unsigned entry = table->lookup->fast[i >> 1], bits = entry >> 8, width = entry & 255u;
         if (!bits || bits + width > 10)
             continue;
         unsigned value = (i >> (10 - bits - width)) & ((1u << width) - 1u);
         int diff = width && value < (1u << (width - 1)) ? (int)value + 1 - (1 << width) : (int)value;
-        table->prefix_value[i] = ((bits + width) << 24) | (uint16_t)diff;
+        table->lookup->prefix_value[i] = ((bits + width) << 24) | (uint16_t)diff;
     }
 }
 
 static inline int lossless_diff(bit_reader *reader, const portable_huff *table)
 {
+#if defined(TIMG_ARCH_X86_64)
     if (reader->available < 10)
         fill(reader, 10);
-    if (reader->available >= 10) {
-        unsigned entry = table->prefix_value[(reader->bits >> (reader->available - 10)) & 1023u];
+    if (table->lookup && reader->available >= 10) {
+        unsigned entry = table->lookup->prefix_value[(reader->bits >> (reader->available - 10)) & 1023u];
         if (entry) {
             reader->available -= entry >> 24;
             return (int16_t)entry;
         }
     }
+#endif
     unsigned width = huff(reader, table);
     if (width > 16) {
         reader->error = 1;
@@ -544,7 +573,13 @@ static int read_lossless_scan(portable_jpeg *j, const uint8_t *p, size_t len, co
         return TOKS_IMG_E_FORMAT;
     portable_component *scan[4];
     unsigned prepared = 0;
+    /* x86 benefits from restoring a whole row at once. ARM spends less
+     * time reading and writing each sample once in the predictor below. */
+#if defined(TIMG_ARCH_X86_64)
     int unit = 1;
+#else
+    int unit = 0;
+#endif
     for (unsigned i = 0; i < n; i++) {
         portable_component *c = scan[i] = component_by_id(j, p[2 * i + 1]);
         unsigned tables = p[2 * i + 2], dc = tables >> 4;
@@ -553,7 +588,7 @@ static int read_lossless_scan(portable_jpeg *j, const uint8_t *p, size_t len, co
         c->pixels = malloc((size_t)c->pitch * c->block_rows);
         if (!c->pixels)
             return TOKS_IMG_E_NOMEM;
-        if (!(prepared & (1u << dc))) {
+        if (unit && !(prepared & (1u << dc))) {
             prepare_lossless_prefix(&j->tables[0][dc]);
             prepared |= 1u << dc;
         }
@@ -716,7 +751,7 @@ static int read_scan(portable_jpeg *j, const uint8_t *p, size_t len, const uint8
         }
     }
 #if defined(TIMG_JPEG_NATIVE)
-    if (j->simd && !j->arithmetic && !j->progressive && nc == j->components) {
+    if (j->simd && !j->arithmetic && !j->progressive) {
         timg_jpeg_scan_plane planes[4];
         for (unsigned i = 0; i < nc; i++) {
             portable_component *v = scan[i];
@@ -730,6 +765,17 @@ static int read_scan(portable_jpeg *j, const uint8_t *p, size_t len, const uint8
             return 0;
     }
 #endif
+    /* Most sequential scans finish above using the processor's immutable
+     * codebooks. Build portable lookups only if this scan will use them. */
+    if (j->simd && !j->progressive && !j->arithmetic && (uint64_t)j->w * j->h > 256) {
+        for (unsigned i = 0; i < nc; i++) {
+            for (unsigned kind = 0; kind < 2; kind++) {
+                portable_huff *t = &j->tables[kind][kind ? scan[i]->ac : scan[i]->dc];
+                if (!t->lookup && read_table(t, t->definition, t->size + 16u, kind, 0) < 0)
+                    return TOKS_IMG_E_NOMEM;
+            }
+        }
+    }
     for (unsigned i = 0; i < nc; i++) {
         portable_component *v = scan[i];
         if (j->progressive && !v->coeff) {
@@ -1051,6 +1097,12 @@ static void expand_row(const portable_component *c, unsigned y, unsigned hx, uns
     else if (hx == 1 && vy == 2) {
         for (unsigned x = 0; x < w; x++)
             out[x] = (uint8_t)((3u * row[x] + other[x] + 1u + (y & 1u)) >> 2);
+    } else if (hx == 4) {
+        unsigned x = 0;
+        for (; x + 4 <= w; x += 4)
+            memset(out + x, row[x / 4], 4);
+        if (x < w)
+            memset(out + x, row[x / 4], w - x);
     } else {
         for (unsigned x = 0; x < w; x++)
             out[x] = row[x / hx];
@@ -1186,15 +1238,22 @@ static int walk(portable_jpeg *j, const uint8_t *p, size_t len, toks_img_raw *ou
     p += 2;
     int scans = 0;
     while (end - p >= 2) {
+        /* Some writers leave padding between segments. The entropy reader
+         * has already consumed the exact number of blocks in each scan. */
         if (*p++ != 255)
-            return TOKS_IMG_E_FORMAT;
+            continue;
         while (p < end && *p == 255)
             p++;
         if (p == end)
             break;
         unsigned marker = *p++;
-        if (marker == 0xd9)
-            return scans ? raster(j, out) : TOKS_IMG_E_FORMAT;
+        if (!marker || marker == 1)
+            continue;
+        if (marker == 0xd9) {
+            if (!scans)
+                return TOKS_IMG_E_FORMAT;
+            return out ? raster(j, out) : 0;
+        }
         if (end - p < 2)
             return TOKS_IMG_E_FORMAT;
         size_t size = word(p);
@@ -1214,14 +1273,24 @@ static int walk(portable_jpeg *j, const uint8_t *p, size_t len, toks_img_raw *ou
             j->progressive = marker == 0xc2 || marker == 0xca;
             j->arithmetic = marker == 0xc9 || marker == 0xca;
             j->lossless = marker == 0xc3;
+            if (!out && !j->progressive)
+                return TIMG_STREAM_FALLBACK;
             rc = read_frame(j, q, size);
+            if (!rc && !out &&
+                (j->components != 3 || j->plane[0].sx != 2 || j->plane[0].sy != 2 || j->plane[1].sx != 1 ||
+                 j->plane[1].sy != 1 || j->plane[2].sx != 1 || j->plane[2].sy != 1 || j->plane[1].width <= 2))
+                return TIMG_STREAM_FALLBACK;
             break;
         case 0xc4:
             while (q < p) {
                 unsigned tag = *q++, id = tag & 15u, kind = tag >> 4;
                 if (kind > 1 || id >= 4)
                     return TOKS_IMG_E_FORMAT;
-                int used = read_table(&j->tables[kind][id], q, (size_t)(p - q), kind);
+                int compact = (j->w && (uint64_t)j->w * j->h <= 256 && !j->lossless) ||
+                              (j->simd && j->components && !j->lossless && !j->progressive);
+                int used = read_table(&j->tables[kind][id], q, (size_t)(p - q), kind, compact);
+                if (used < 0)
+                    return TOKS_IMG_E_NOMEM;
                 if (!used)
                     return TOKS_IMG_E_FORMAT;
                 q += used;
@@ -1281,6 +1350,19 @@ static int walk(portable_jpeg *j, const uint8_t *p, size_t len, toks_img_raw *ou
     return TOKS_IMG_E_FORMAT;
 }
 
+static void release_portable(portable_jpeg *j)
+{
+    for (unsigned i = 0; i < j->components; i++) {
+        free(j->plane[i].nonzero);
+        free(j->plane[i].coeff);
+        free(j->plane[i].pixels);
+    }
+    for (unsigned kind = 0; kind < 2; kind++)
+        for (unsigned id = 0; id < 4; id++)
+            free(j->tables[kind][id].lookup);
+    free(j);
+}
+
 int64_t timg_portable_jpeg_raw(const toks_img_ctx *ctx, const uint8_t *data, size_t len, toks_img_raw *out)
 {
     portable_jpeg *j = calloc(1, sizeof *j);
@@ -1293,11 +1375,111 @@ int64_t timg_portable_jpeg_raw(const toks_img_ctx *ctx, const uint8_t *data, siz
 #endif
     j->ctx = ctx;
     int rc = walk(j, data, len, out);
-    for (unsigned i = 0; i < j->components; i++) {
-        free(j->plane[i].nonzero);
-        free(j->plane[i].coeff);
-        free(j->plane[i].pixels);
-    }
-    free(j);
+    release_portable(j);
     return rc;
 }
+
+#if defined(TIMG_JPEG_NATIVE)
+typedef struct {
+    portable_jpeg *image;
+    unsigned next_y, bands[3][2];
+    uint8_t *chroma;
+} progressive_rows;
+
+/* The centered chroma filter can reference a row on either side of a block
+ * boundary. Keep both block bands until the output cursor passes them. */
+static const uint8_t *progressive_row(progressive_rows *src, unsigned plane, unsigned y)
+{
+    portable_component *c = &src->image->plane[plane];
+    unsigned band = y / 8, slot = band % 2;
+    uint8_t *dst = c->pixels + (size_t)(8 * slot) * c->pitch;
+    if (src->bands[plane][slot] != band + 1) {
+        const int16_t *coeff = c->coeff + (size_t)64 * band * c->stride;
+        for (unsigned x = 0; x < c->bx; x++)
+            draw_block(src->image, c, coeff + 64 * x, dst + 8 * x);
+        src->bands[plane][slot] = band + 1;
+    }
+    return dst + (y % 8u) * c->pitch;
+}
+
+static int64_t progressive_strided(void *user, uint8_t *dst, size_t stride, uint32_t max, uint32_t *got)
+{
+    progressive_rows *src = user;
+    portable_jpeg *j = src->image;
+    unsigned n = j->h - src->next_y;
+    if (n > max)
+        n = max;
+    for (unsigned i = 0; i < n; i++, src->next_y++, dst += stride) {
+        unsigned y = src->next_y, cy = y / 2, other = neighbor(y, j->plane[1].height);
+        const uint8_t *luma = progressive_row(src, 0, y);
+        for (unsigned c = 1; c <= 2; c++) {
+            const uint8_t *current = progressive_row(src, c, cy);
+            const uint8_t *adjacent = progressive_row(src, c, other);
+            j->ctx->jpeg_ops->upsample_420(src->chroma + (c - 1) * j->w, current, adjacent, j->w);
+        }
+        j->ctx->jpeg_ops->rgbx_row(dst, luma, src->chroma, src->chroma + j->w, j->w);
+    }
+    *got = n;
+    return 0;
+}
+
+static int64_t progressive_next(void *user, uint8_t *dst, uint32_t max, uint32_t *got)
+{
+    progressive_rows *rows = user;
+    return progressive_strided(rows, dst, (size_t)rows->image->w * 4, max, got);
+}
+
+int64_t timg_progressive_jpeg_encode(const toks_img_ctx *ctx, const uint8_t *data, size_t len, int kind, void *out,
+                                     uint64_t cap, toks_img_geo *geo)
+{
+    portable_jpeg *j = calloc(1, sizeof *j);
+    if (!j)
+        return TOKS_IMG_E_NOMEM;
+    j->ctx = ctx;
+    j->simd = 1;
+    progressive_rows rows = {.image = j};
+    int64_t rc = walk(j, data, len, NULL);
+    if (rc)
+        goto done;
+    if (!j->jfif &&
+        (j->adobe == 0 || (j->adobe < 0 && j->plane[0].id == 'R' && j->plane[1].id == 'G' && j->plane[2].id == 'B'))) {
+        rc = TIMG_STREAM_FALLBACK;
+        goto done;
+    }
+    for (unsigned i = 0; i < 3; i++) {
+        portable_component *c = &j->plane[i];
+        if (!c->coeff || c->precision[0] < 0) {
+            rc = TOKS_IMG_E_FORMAT;
+            goto done;
+        }
+        c->pixels = malloc((size_t)16 * c->pitch);
+        if (!c->pixels) {
+            rc = TOKS_IMG_E_NOMEM;
+            goto done;
+        }
+    }
+    rows.chroma = malloc((size_t)2 * j->w);
+    if (!rows.chroma) {
+        rc = TOKS_IMG_E_NOMEM;
+        goto done;
+    }
+    toks_img_geo g;
+    rc = toks_img_geometry(ctx, j->w, j->h, &g);
+    if (rc)
+        goto done;
+    if (geo)
+        *geo = g;
+    timg_stream_src src = {.w = j->w,
+                           .h = j->h,
+                           .mode = TOKS_IMG_MODE_RGB,
+                           .is_rgbx = 1,
+                           .ud = &rows,
+                           .next_rows = progressive_next,
+                           .next_strided = progressive_strided};
+    rc = timg_stream_encode(ctx, &src, &g, kind, out, cap);
+done:
+    free(rows.chroma);
+    release_portable(j);
+    return rc;
+}
+#endif

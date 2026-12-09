@@ -3,6 +3,7 @@
  * Transform eight independent columns in parallel and transpose between passes.
  * All intermediate lanes follow the same signed fixed-point rounding as ISLOW. */
 typedef int jpeg_i32x8 __attribute__((vector_size(32)));
+#if !defined(TIMG_JPEG_AVX2_ONLY)
 static inline __attribute__((always_inline)) void transform(jpeg_i32x8 *v, unsigned low, unsigned shift)
 {
     jpeg_i32x8 a = v[0], b = v[1], c = v[2], d = v[3];
@@ -34,6 +35,7 @@ static inline void transpose32(jpeg_i32x8 *v)
         v[i + 4] = (jpeg_i32x8)_mm256_permute2x128_si256(q[i], q[i + 4], 0x31);
     }
 }
+#endif
 static inline __m128i sample_bytes(__m256i samples)
 {
 #if defined(TIMG_JPEG_AVX2_ONLY)
@@ -44,6 +46,78 @@ static inline __m128i sample_bytes(__m256i samples)
 #endif
 }
 
+#if defined(TIMG_JPEG_AVX2_ONLY)
+/* Pair two frequencies so each multiply-add evaluates both weights in one instruction. */
+static inline __m256i pair_words(__m128i a, __m128i b)
+{
+    return _mm256_set_m128i(_mm_unpackhi_epi16(a, b), _mm_unpacklo_epi16(a, b));
+}
+static inline __m256i dot_words(__m256i x, int a, int b)
+{
+    return _mm256_madd_epi16(x, _mm256_set1_epi32((int)((uint16_t)a | ((uint32_t)(uint16_t)b << 16))));
+}
+static inline void transpose_words(__m128i a[8])
+{
+    __m128i b[8], c[8];
+    for (unsigned i = 0; i < 4; i++) {
+        b[2 * i] = _mm_unpacklo_epi16(a[2 * i], a[2 * i + 1]);
+        b[2 * i + 1] = _mm_unpackhi_epi16(a[2 * i], a[2 * i + 1]);
+    }
+    for (unsigned i = 0; i < 2; i++)
+        for (unsigned j = 0; j < 2; j++) {
+            c[i * 4 + j * 2] = _mm_unpacklo_epi32(b[i * 4 + j], b[i * 4 + j + 2]);
+            c[i * 4 + j * 2 + 1] = _mm_unpackhi_epi32(b[i * 4 + j], b[i * 4 + j + 2]);
+        }
+    for (unsigned i = 0; i < 4; i++) {
+        a[i * 2] = _mm_unpacklo_epi64(c[i], c[i + 4]);
+        a[i * 2 + 1] = _mm_unpackhi_epi64(c[i], c[i + 4]);
+    }
+}
+static inline __attribute__((always_inline)) void axis_words(__m128i v[8], int low, int shift)
+{
+    static const short first[4] = {11363, 9633, 6437, 2260}, third[4] = {9633, -2259, -11362, -6436};
+    static const short fifth[4] = {6437, -11362, 2261, 9633}, seventh[4] = {2260, -6436, 9633, -11363};
+    static const short second[4] = {10703, 4433, -4433, -10703}, fourth[4] = {8192, -8192, -8192, 8192},
+                       sixth[4] = {4433, -10704, 10704, -4433};
+    __m256i p = pair_words(v[0], v[2]), q = pair_words(v[1], v[3]);
+    __m256i r = pair_words(v[4], v[6]), t = pair_words(v[5], v[7]);
+    for (unsigned i = 0; i < 4; i++) {
+        __m256i even = _mm256_add_epi32(dot_words(p, 8192, second[i]), _mm256_set1_epi32(1 << (shift - 1)));
+        __m256i odd = dot_words(q, first[i], third[i]);
+        if (!low) {
+            even = _mm256_add_epi32(even, dot_words(r, fourth[i], sixth[i]));
+            odd = _mm256_add_epi32(odd, dot_words(t, fifth[i], seventh[i]));
+        }
+        __m256i hi = _mm256_srai_epi32(_mm256_add_epi32(even, odd), shift);
+        __m256i lo = _mm256_srai_epi32(_mm256_sub_epi32(even, odd), shift);
+        v[i] = _mm_packs_epi32(_mm256_castsi256_si128(hi), _mm256_extracti128_si256(hi, 1));
+        v[7 - i] = _mm_packs_epi32(_mm256_castsi256_si128(lo), _mm256_extracti128_si256(lo, 1));
+    }
+}
+/* The absolute sum bound of 5600 keeps the first pass within 16 bits. */
+static inline int idct(const int16_t *v, uint8_t *dst, size_t pitch, unsigned maxrow, unsigned horizontal, unsigned sum)
+{
+    __m128i r[8], peak = _mm_setzero_si128();
+    for (unsigned i = 0; i < 8; i++)
+        r[i] = _mm_loadu_si128((const void *)(v + 8 * i));
+    axis_words(r, maxrow < 4, 11);
+    transpose_words(r);
+    axis_words(r, horizontal < 16, 18);
+    transpose_words(r);
+    if (sum > 1400) {
+        for (unsigned i = 0; i < 8; i++)
+            peak = _mm_max_epi16(peak, _mm_abs_epi16(r[i]));
+        if (_mm_movemask_epi8(_mm_cmpgt_epi16(peak, _mm_set1_epi16(380))))
+            return 0;
+    }
+    for (unsigned i = 0; i < 8; i++) {
+        __m128i p = _mm_add_epi16(r[i], _mm_set1_epi16(128));
+        _mm_storel_epi64((void *)(dst + i * pitch), _mm_packus_epi16(p, p));
+    }
+    return 1;
+}
+
+#else
 static inline __attribute__((always_inline)) int idct(const int16_t *v, uint8_t *dst, size_t pitch, unsigned maxrow,
                                                       unsigned horizontal, unsigned sum)
 {
@@ -74,6 +148,7 @@ static inline __attribute__((always_inline)) int idct(const int16_t *v, uint8_t 
     return 1;
 }
 
+#endif
 static const jpeg_i32x8 first_frequency = {11363, 9633, 6437, 2260, -2260, -6437, -9633, -11363};
 
 static inline void store_samples(uint8_t *dst, jpeg_i32x8 samples)
@@ -97,6 +172,25 @@ static void idct_axes(int dc, int horizontal, int vertical, uint8_t *dst, size_t
     for (unsigned y = 0; y < 8; y++)
         store_samples(dst + y * pitch, (col + rows[y]) >> 5);
 }
+
+#if defined(TIMG_JPEG_AVX2_ONLY)
+static void idct_low_cross(const int16_t *v, uint8_t *dst, size_t pitch)
+{
+    const jpeg_i32x8 second = {10703, 4433, -4433, -10703, -10703, -4433, 4433, 10703};
+    const jpeg_i32x8 third = {9633, -2259, -11362, -6436, 6436, 11362, 2259, -9633};
+    jpeg_i32x8 rows = ((v[0] + 1024) * 8192 + first_frequency * v[8] + second * v[16] + third * v[24] + 1024) >> 11;
+    jpeg_i32x8 base = second * v[2] + third * v[3] + 32768;
+    if (!v[9]) {
+        jpeg_i32x8 col = (base + first_frequency * v[1]) >> 11;
+        for (unsigned y = 0; y < 8; y++)
+            store_samples(dst + y * pitch, (rows[y] + col) >> 5);
+    } else {
+        jpeg_i32x8 slope = (v[1] * 8192 + first_frequency * v[9] + 1024) >> 11;
+        for (unsigned y = 0; y < 8; y++)
+            store_samples(dst + y * pitch, (rows[y] * 8192 + first_frequency * slope[y] + base * 4) >> 18);
+    }
+}
+#endif
 
 /* Sixteen pixels per conversion. The green channel has a single rounding
  * after the signed Cb and Cr products. The fourth plane supplies opaque X. */

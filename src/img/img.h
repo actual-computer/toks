@@ -232,6 +232,8 @@ int64_t timg_dec_gif(const toks_img_ctx *ctx, const uint8_t *buf, uint64_t len, 
 
 /* dec_jpeg.c */
 int64_t timg_portable_jpeg_raw(const toks_img_ctx *ctx, const uint8_t *buf, size_t len, toks_img_raw *out);
+int64_t timg_progressive_jpeg_encode(const toks_img_ctx *ctx, const uint8_t *buf, size_t len, int kind,
+                                     void *out, uint64_t cap, toks_img_geo *geo);
 int64_t timg_dec_jpeg(const toks_img_ctx *ctx, const uint8_t *buf, uint64_t len, toks_img_raw *out);
 #if (defined(TIMG_ARCH_ARM64) || defined(TIMG_ARCH_X86_64)) && (defined(__clang__) || defined(__GNUC__))
 #define TIMG_JPEG_NATIVE 1
@@ -259,6 +261,7 @@ typedef struct timg_jpeg_ops {
     int (*reconstruct)(const int16_t *, const uint16_t *, uint8_t *, size_t);
     void (*upsample_420)(uint8_t *, const uint8_t *, const uint8_t *, unsigned);
     void (*rgb_row)(uint8_t *, const uint8_t *, const uint8_t *, const uint8_t *, unsigned);
+    void (*rgbx_row)(uint8_t *, const uint8_t *, const uint8_t *, const uint8_t *, unsigned);
 } timg_jpeg_ops;
 extern const timg_jpeg_ops timg_jpeg_native_ops;
 #if defined(TIMG_ARCH_X86_64)
