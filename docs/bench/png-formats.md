@@ -16,12 +16,12 @@ the median of 11 reps per file, each build run twice in the order A B B A, one t
 
 ## Summary: totals
 
-| | gb10 | gb10-a725 |
-|---|---:|---:|
-| PNG decode, other PNG kinds (10 files) | **-30%** (1.43x) | **-24%** (1.31x) |
-| tokenize (7 models), other PNG kinds (10 files) | -18% to -24% | -11% to -17% |
-| PNG decode, 8-bit RGB / RGBA set (21 files) | **-2%** (1.02x) | **-1%** (1.01x) |
-| tokenize (7 models), 8-bit RGB / RGBA set (21 files) | -1% to -2% | +0% to -1% |
+| | gb10 | gb10-a725 | r9955hx |
+|---|---:|---:|---:|
+| PNG decode, other PNG kinds (10 files) | **-30%** (1.43x) | **-24%** (1.31x) | **-26%** (1.35x) |
+| tokenize (7 models), other PNG kinds (10 files) | -18% to -24% | -11% to -17% | -16% to -22% |
+| PNG decode, 8-bit RGB / RGBA set (21 files) | **-2%** (1.02x) | **-1%** (1.01x) | **+0%** (1.00x) |
+| tokenize (7 models), 8-bit RGB / RGBA set (21 files) | -1% to -2% | +0% to -1% | +2% to -1% |
 
 ## Per file
 
@@ -59,6 +59,22 @@ Decode alone in ms (A, B, change), then the whole tokenization's change over the
 | adam7_github_2160.png | 8-bit RGB, interlaced | 2160p GitHub screenshot | 51.33 | 51.30 | **-0%** | +0% to -0% |
 | 21 RGB / RGBA files | 8-bit RGB, RGBA | [`png.md`](png.md) | 496.79 | 492.81 | **-1%** | |
 
+**r9955hx** (AMD Ryzen 9 9955HX 16-Core Processor)
+
+| file | PNG kind | made from | decode A ms | decode B ms | decode change | tokenize change |
+|---|---|---|---:|---:|---:|---:|
+| gray8_wiki_2160.png | 8-bit gray | 2160p wiki screenshot | 16.12 | 8.96 | **-44%** | -20% to -32% |
+| gray8_photo_2160.png | 8-bit gray | 2160p photo | 38.34 | 21.38 | **-44%** | -29% to -38% |
+| gray16_photo_2160.png | 16-bit gray | 2160p photo, noisy low byte | 56.24 | 33.58 | **-40%** | -29% to -36% |
+| gray1_wiki_1080.png | 1-bit gray | 1080p wiki screenshot, thresholded | 1.50 | 0.48 | **-68%** | -16% to -31% |
+| la8_chart_2160.png | 8-bit gray + alpha | 2160p RGBA chart | 10.02 | 6.39 | **-36%** | -12% to -20% |
+| pal8_github_2160.png | 8-bit palette | 2160p GitHub screenshot, 256 colours | 1.37 | 1.38 | **+0%** | +2% to -1% |
+| pal4_deck_3187.png | 4-bit palette | slide-deck chart, 16 colours | 7.20 | 2.70 | **-62%** | -22% to -40% |
+| rgb16_photo_2160.png | 16-bit RGB | 2160p photo, noisy low byte | 111.73 | 101.28 | **-9%** | -8% to -9% |
+| rgba16_chart_2160.png | 16-bit RGBA | 2160p RGBA chart | 18.84 | 12.17 | **-35%** | -16% to -25% |
+| adam7_github_2160.png | 8-bit RGB, interlaced | 2160p GitHub screenshot | 25.65 | 24.45 | **-5%** | -2% to -5% |
+| 21 RGB / RGBA files | 8-bit RGB, RGBA | [`png.md`](png.md) | 264.18 | 264.34 | **+0%** | |
+
 ## Receipts
 
 ### gb10: `raw/png-formats-2409a8c-fe8da59-gb10.log`
@@ -80,3 +96,13 @@ Decode alone in ms (A, B, change), then the whole tokenization's change over the
 - build B: `fe8da59`, libtoks_img.a sha256 `96db4737b44d2281`
 - 1-minute load at each run's start: 1.04 to 1.38
 - uptime before and after: `13:51:45 up 21 days, 20:02,  1 user,  load average: 1.38, 1.17, 0.85` / `14:08:42 up 21 days, 20:18,  1 user,  load average: 1.10, 1.10, 1.01`
+
+### r9955hx: `raw/png-formats-2409a8c-fe8da59-r9955hx.log`
+
+- host: `r9955hx Linux 7.0.0-44-generic x86_64`, core `AMD Ryzen 9 9955HX 16-Core Processor`, pin `taskset -c 2`, reps 11
+- governor: `cpu2 powersave boost 1`
+- compiler: `clang version 21.1.8 (https://github.com/llvm/llvm-project 2078da43e25a4623cab2d0d60decddf709aaea28)`; python: `3.12.3 numpy 2.5.5 pillow 13.0.0`
+- build A: `2409a8c`, libtoks_img.a sha256 `e1d4f9c5137c1402`
+- build B: `fe8da59`, libtoks_img.a sha256 `b528e7ef970b8105`
+- 1-minute load at each run's start: 0.67 to 1.06
+- uptime before and after: `12:15:20 up 10 days, 17:02,  2 users,  load average: 0.67, 0.22, 0.13` / `12:23:21 up 10 days, 17:10,  2 users,  load average: 1.00, 0.87, 0.51`
