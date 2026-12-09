@@ -568,6 +568,20 @@ static size_t timg_v8_i16_row_neon(const uint8_t * const *rows, int32_t count, c
 {
     const int32x4_t vinit = vdupq_n_s32(1 << (p - 1)), vnegp = vdupq_n_s32(-p);
     size_t x = 0u;
+    /* Bilinear enlargement needs at most two input rows. Keep their
+     * coefficients live across the whole output scanline. */
+    if (count == 2) {
+        const int16x4_t k0 = vdup_n_s16(k[0]), k1 = vdup_n_s16(k[1]);
+        for (; x + 16u <= row_bytes; x += 16u) {
+            int32x4_t a0 = vinit, a1 = vinit, a2 = vinit, a3 = vinit;
+            TIMG_NEON_V16_TAP16(a0, a1, a2, a3, rows[0] + x, k0, 0);
+            TIMG_NEON_V16_TAP16(a0, a1, a2, a3, rows[1] + x, k1, 0);
+            int16x8_t lo = vcombine_s16(vqmovn_s32(vshlq_s32(a0, vnegp)), vqmovn_s32(vshlq_s32(a1, vnegp)));
+            int16x8_t hi = vcombine_s16(vqmovn_s32(vshlq_s32(a2, vnegp)), vqmovn_s32(vshlq_s32(a3, vnegp)));
+            vst1q_u8(drow + x, vcombine_u8(vqmovun_s16(lo), vqmovun_s16(hi)));
+        }
+        return x;
+    }
     for (; x + 32u <= row_bytes; x += 32u) {
         int32x4_t a0 = vinit, a1 = vinit, a2 = vinit, a3 = vinit;
         int32x4_t a4 = vinit, a5 = vinit, a6 = vinit, a7 = vinit;
@@ -2791,6 +2805,14 @@ static void timg_norm_row_hwc_bf16(const toks_img_ctx *ctx, const uint8_t *s, ui
 
 /* ---- unified strip patchifiers (L1 patch buffer + SIMD/LUT norm + optional NT stores) ---------------- */
 
+/* ARM planar rows can be normalized straight into the three tensor planes.
+ * Staging them in the patch buffer would copy every output element twice. */
+#if defined(TIMG_ARCH_ARM64)
+#define TIMG_DIRECT_CHW 1
+#else
+#define TIMG_DIRECT_CHW 0
+#endif
+
 #define TIMG_PATCHIFY_STRIP_IMPL(NAME, T, SIMD_NORM, NORM_PLANAR, NORM_HWC, STORE_LINE, ZERO_LINE)      \
 static void NAME(const toks_img_ctx *ctx, const toks_img_geo *geo,                                      \
                  const uint8_t *strip, uint64_t strip_stride, uint32_t src_bpp,                         \
@@ -2888,6 +2910,11 @@ static void NAME(const toks_img_ctx *ctx, const toks_img_geo *geo,              
         for (uint32_t dy = 0u; dy < strip_h; dy++) {                                                    \
             const uint8_t *s = strip + (size_t)dy * stride_sz;                                          \
             const size_t roff = (size_t)(y_start + dy) * (size_t)W;                                     \
+            if (TIMG_DIRECT_CHW) {                                                                      \
+                NORM_PLANAR(ctx, s, src_bpp, W, out + roff, out + plane + roff,                         \
+                            out + 2u * plane + roff, simd_norm);                                        \
+                continue;                                                                               \
+            }                                                                                           \
             for (uint32_t x0 = 0u; x0 < W; x0 += 1024u) {                                               \
                 uint32_t cn = (W - x0 < 1024u) ? (W - x0) : 1024u;                                      \
                 NORM_PLANAR(ctx, s + (size_t)x0 * (size_t)src_bpp, src_bpp, cn,                         \
@@ -2936,6 +2963,7 @@ TIMG_PATCHIFY_STRIP_IMPL(timg_patchify_strip_f32, float, timg_use_simd_norm(ctx)
                          timg_store_f32_line, timg_zero_f32_line)
 TIMG_PATCHIFY_STRIP_IMPL(timg_patchify_strip_bf16, uint16_t, 0u, timg_norm_row_planar_bf16, timg_norm_row_hwc_bf16,
                          timg_store_u16_line, timg_zero_u16_line)
+#undef TIMG_DIRECT_CHW
 #undef TIMG_PATCHIFY_STRIP_IMPL
 
 TOKS_IMG_API int64_t toks_img_patchify_f32(const toks_img_ctx *ctx, const toks_img_geo *geo,

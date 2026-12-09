@@ -2296,7 +2296,8 @@ static int64_t timg_native_jpeg_encode(const toks_img_ctx *ctx, const uint8_t *d
 #if defined(TIMG_ARCH_ARM64)
         /* Probe uniform tiles only for a large reduction. At near-native widths,
          * the batched horizontal filter costs less than walking overlapping tiles. */
-        if (flat && s->w > 4 && g.resized_w * 2u < s->w && (uint64_t)g.resized_w * s->h <= TOKS_IMG_MAX_PIXELS &&
+        unsigned min_reduction = ctx->resample == TOKS_IMG_RESAMPLE_TORCH_U8_BILINEAR_AA ? 3u : 2u;
+        if (flat && s->w > 4 && g.resized_w * min_reduction < s->w && (uint64_t)g.resized_w * s->h <= TOKS_IMG_MAX_PIXELS &&
             (ctx->resample == TOKS_IMG_RESAMPLE_TORCH_U8_BICUBIC_AA ||
              ctx->resample == TOKS_IMG_RESAMPLE_TORCH_U8_BILINEAR_AA)) {
             s->filter = timg_jpeg_filter_make(ctx, s->w, g.resized_w);

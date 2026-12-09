@@ -63,6 +63,26 @@ def check_padded_jpeg(lib):
         lib.toks_img_unload(scalar)
 
 
+def check_lossless_predictors(lib, auto, scalar):
+    # A 4x3 grayscale frame. Each Huffman symbol is the one-bit code 0
+    # for category 1. The following bit selects a difference of +1 or -1.
+    frame = bytes.fromhex("ffd8 ffc3 000b 08 0003 0004 01 01 11 00")
+    table = bytes.fromhex("ffc4 0014 00 01") + bytes(15) + b"\x01"
+    scan = bytes.fromhex("ffda 0008 01 01 00")
+    entropy = bytes.fromhex("41 14 45 ffd9")
+    expected = (
+        "81807f808081828181808182", "81807f808081807f81808180",
+        "81807f808082817e817f8382", "81807f808080808081808182",
+        "81807f808080807f81808181", "81807f808080807f817f8080",
+        "81807f808081817f81808181",
+    )
+    for predictor, pixels in enumerate(expected, 1):
+        blob = frame + table + scan + bytes((predictor, 0, 0)) + entropy
+        digest = hashlib.sha256(bytes.fromhex(pixels)).digest()
+        for ctx in (auto, scalar):
+            assert check(lib, ctx, blob, "decode", 1, 0) == ((4, 3, 2, 2), digest), predictor
+
+
 def check_coded_fixtures(lib, auto, scalar):
     fixtures = Path(__file__).with_name("fixtures")
     # Arithmetic transcodes preserve the source DCT coefficients. The lossless
@@ -154,6 +174,7 @@ def main():
     args = ap.parse_args()
     lib = bind_lib(str(args.lib.resolve()))
     auto, scalar, info = load_ctx_pair(lib, str(args.config))
+    check_lossless_predictors(lib, auto, scalar)
     check_coded_fixtures(lib, auto, scalar)
     if args.without_libjpeg:
         try:

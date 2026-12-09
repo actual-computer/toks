@@ -11,7 +11,7 @@
 typedef struct {
     const uint8_t *definition;
     uint16_t fast[512];
-    uint32_t initial_ac[1024];
+    uint32_t prefix_value[1024];
     unsigned first[17], count[17], base[17], size;
     uint8_t values[256];
 } portable_huff;
@@ -123,7 +123,7 @@ static int read_table(portable_huff *t, const uint8_t *p, size_t len, unsigned k
                         value -= (1 << category) - 1;
                     if (!category && run < 15)
                         value += 1 << run;
-                    t->initial_ac[((code + i) << tail) + j] =
+                    t->prefix_value[((code + i) << tail) + j] =
                         ((k + extra) << 24) | ((unsigned)v << 16) | (uint16_t)value;
                 }
             }
@@ -261,7 +261,7 @@ static int refine_ac(bit_reader *reader, const portable_huff *table, scan_band *
         if (reader->available < 10)
             fill(reader, 10);
         unsigned entry =
-            reader->available >= 10 ? table->initial_ac[(reader->bits >> (reader->available - 10)) & 1023u] : 0;
+            reader->available >= 10 ? table->prefix_value[(reader->bits >> (reader->available - 10)) & 1023u] : 0;
         unsigned symbol;
         int extra;
         if (entry) {
@@ -310,7 +310,7 @@ static inline int first_ac(bit_reader *reader, const portable_huff *table, scan_
         if (reader->available < 10)
             fill(reader, 10);
         unsigned entry =
-            reader->available >= 10 ? table->initial_ac[(reader->bits >> (reader->available - 10)) & 1023u] : 0;
+            reader->available >= 10 ? table->prefix_value[(reader->bits >> (reader->available - 10)) & 1023u] : 0;
         int value;
         if (entry) {
             reader->available -= entry >> 24;
@@ -411,7 +411,7 @@ static inline __attribute__((always_inline)) int sequential_ac(bit_reader *b, co
 {
     if (b->available < 10)
         fill(b, 10);
-    unsigned entry = b->available >= 10 ? table->initial_ac[(b->bits >> (b->available - 10)) & 1023u] : 0;
+    unsigned entry = b->available >= 10 ? table->prefix_value[(b->bits >> (b->available - 10)) & 1023u] : 0;
     if (entry) {
         b->available -= entry >> 24;
         *code = (entry >> 16) & 255u;
@@ -471,6 +471,65 @@ static portable_component *component_by_id(portable_jpeg *j, unsigned id)
     return NULL;
 }
 
+/* DC tables do not otherwise use prefix_value. Build a single lookup for
+ * the Huffman category and the following signed prediction difference. */
+static void prepare_lossless_prefix(portable_huff *table)
+{
+    for (unsigned i = 0; i < 1024; i++) {
+        unsigned entry = table->fast[i >> 1], bits = entry >> 8, width = entry & 255u;
+        if (!bits || bits + width > 10)
+            continue;
+        unsigned value = (i >> (10 - bits - width)) & ((1u << width) - 1u);
+        int diff = width && value < (1u << (width - 1)) ? (int)value + 1 - (1 << width) : (int)value;
+        table->prefix_value[i] = ((bits + width) << 24) | (uint16_t)diff;
+    }
+}
+
+static inline int lossless_diff(bit_reader *reader, const portable_huff *table)
+{
+    if (reader->available < 10)
+        fill(reader, 10);
+    if (reader->available >= 10) {
+        unsigned entry = table->prefix_value[(reader->bits >> (reader->available - 10)) & 1023u];
+        if (entry) {
+            reader->available -= entry >> 24;
+            return (int16_t)entry;
+        }
+    }
+    unsigned width = huff(reader, table);
+    if (width > 16) {
+        reader->error = 1;
+        return 0;
+    }
+    return width == 16 ? 32768 : amplitude(reader, width);
+}
+
+/* Differences fit modulo 256 because the supported precision is at most
+ * eight bits. Reconstruct each plane in scanline order, selecting the
+ * predictor once per row. The first sample after a restart has no top. */
+static void restore_lossless_row(uint8_t *row, size_t pitch, unsigned cols, unsigned mask,
+                                 unsigned predictor, int first)
+{
+    const uint8_t *top = first ? NULL : row - pitch;
+    row[0] = (uint8_t)((row[0] + (first ? (mask + 1) / 2 : top[0])) & mask);
+    if (first)
+        predictor = 1;
+#define RESTORE_ROW(estimate) do {                                                              \
+        for (unsigned x = 1; x < cols; x++)                                                     \
+            row[x] = (uint8_t)((unsigned)(row[x] + (estimate)) & mask);                         \
+    } while (0)
+    switch (predictor) {
+    case 1: RESTORE_ROW(row[x - 1]); break;
+    case 2: RESTORE_ROW(top[x]); break;
+    case 3: RESTORE_ROW(top[x - 1]); break;
+    case 4: RESTORE_ROW(row[x - 1] + top[x] - top[x - 1]); break;
+    case 5: RESTORE_ROW(row[x - 1] + ((top[x] - top[x - 1]) >> 1)); break;
+    case 6: RESTORE_ROW(top[x] + ((row[x - 1] - top[x - 1]) >> 1)); break;
+    case 7: RESTORE_ROW((row[x - 1] + top[x]) >> 1); break;
+    }
+#undef RESTORE_ROW
+}
+
 /* Annex H codes one prediction difference per sample. Keep transformed
  * samples in the planes so subsequent predictions need no point shift. */
 static int read_lossless_scan(portable_jpeg *j, const uint8_t *p, size_t len, const uint8_t **next, const uint8_t *end)
@@ -484,6 +543,8 @@ static int read_lossless_scan(portable_jpeg *j, const uint8_t *p, size_t len, co
     if (!predictor || predictor > 7 || p[len - 2] || shift >= j->sample_bits)
         return TOKS_IMG_E_FORMAT;
     portable_component *scan[4];
+    unsigned prepared = 0;
+    int unit = 1;
     for (unsigned i = 0; i < n; i++) {
         portable_component *c = scan[i] = component_by_id(j, p[2 * i + 1]);
         unsigned tables = p[2 * i + 2], dc = tables >> 4;
@@ -492,6 +553,12 @@ static int read_lossless_scan(portable_jpeg *j, const uint8_t *p, size_t len, co
         c->pixels = malloc((size_t)c->pitch * c->block_rows);
         if (!c->pixels)
             return TOKS_IMG_E_NOMEM;
+        if (!(prepared & (1u << dc))) {
+            prepare_lossless_prefix(&j->tables[0][dc]);
+            prepared |= 1u << dc;
+        }
+        if (n > 1 && (c->sx != 1 || c->sy != 1))
+            unit = 0;
         c->dc = dc;
         c->precision[0] = (int)shift;
     }
@@ -511,6 +578,22 @@ static int read_lossless_scan(portable_jpeg *j, const uint8_t *p, size_t len, co
             reader.pos += 2;
             reader.available = 0;
             restart = (restart + 1) & 7u;
+        }
+        if (unit) {
+            uint8_t *row[4];
+            const portable_huff *table[4];
+            for (unsigned i = 0; i < n; i++) {
+                row[i] = scan[i]->pixels + (size_t)y * scan[i]->pitch;
+                table[i] = &j->tables[0][scan[i]->dc];
+            }
+            for (unsigned x = 0; x < cols; x++)
+                for (unsigned i = 0; i < n; i++)
+                    row[i][x] = (uint8_t)lossless_diff(&reader, table[i]);
+            if (reader.error)
+                return TOKS_IMG_E_FORMAT;
+            for (unsigned i = 0; i < n; i++)
+                restore_lossless_row(row[i], scan[i]->pitch, cols, mask, predictor, first_row);
+            continue;
         }
         for (unsigned x = 0; x < cols; x++)
             for (unsigned i = 0; i < n; i++) {
@@ -554,10 +637,7 @@ static int read_lossless_scan(portable_jpeg *j, const uint8_t *p, size_t len, co
                                 }
                             }
                         }
-                        unsigned width = huff(&reader, &j->tables[0][c->dc]);
-                        if (width > 16)
-                            return TOKS_IMG_E_FORMAT;
-                        int diff = width == 16 ? 32768 : amplitude(&reader, width);
+                        int diff = lossless_diff(&reader, &j->tables[0][c->dc]);
                         if (reader.error)
                             return TOKS_IMG_E_FORMAT;
                         *dst = (uint8_t)((unsigned)(estimate + diff) & mask);
