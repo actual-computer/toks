@@ -18,9 +18,13 @@ The references:
   k3                        the repo's TikTokenTokenizer (AutoTokenizer, trust_remote_code) apply_chat_template(
                             messages, tools=..., tokenize=True / False, **the request's other members).
 A case the reference refuses must be refused by toks; a case toks refuses as unsupported counts as unsup.
---keep writes every non-ok case (request, reference text / error) for replay with chat_run."""
+--keep writes every non-ok case (request, reference text / error) for replay with chat_run.
+--fixtures FILE appends the first --fixtures-n agreeing cases per format (rendered or refused by both) as records for
+tests/chat/test_chat.c, via tools/bench/chat_fixtures.py: "N <fmt> ok|refuse <text sha256> <ids sha256> <id count>
+<request bytes>" then the request (ids hashed as little-endian uint32)."""
 import argparse
 import copy
+import hashlib
 import importlib.util
 import json
 import random
@@ -289,15 +293,19 @@ def main():
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--bin", default="build/macos-arm64/chat_run")
     ap.add_argument("--keep", default=None)
+    ap.add_argument("--fixtures", default=None)
+    ap.add_argument("--fixtures-n", type=int, default=40)
     ap.add_argument("-v", action="store_true")
     a = ap.parse_args()
     bad = 0
     tmp = Path(tempfile.mkdtemp())
+    fx = open(a.fixtures, "ab") if a.fixtures else None
     for spec in a.fmt:
         fmt, rest = spec.split("=", 1)
         ref = Kimi(rest) if fmt == "k3" else DeepSeek(fmt, *rest.split(","))
         r = random.Random(f"{a.seed}:{fmt}")
         tally = {"ok": 0, "ok_both_refuse": 0, "diff": 0, "ids": 0, "err": 0, "unsup": 0}
+        nfx = 0
         for i in range(a.n):
             req = rconv(r, fmt)
             inp = tmp / "in.json"
@@ -328,6 +336,16 @@ def main():
                     j = next((k for k in range(min(len(got or []), len(ids))) if got[k] != ids[k]), None)
                     kind, note = "ids", f"{err2 or ''} first differing id #{j}: toks {(got or [])[j:j + 6] if j is not None else len(got or [])} ref {ids[j:j + 6] if j is not None else len(ids)}"
             tally[kind] += 1
+            if fx and kind in ("ok", "ok_both_refuse") and nfx < a.fixtures_n:
+                nfx += 1
+                body = json.dumps(req, ensure_ascii=False).encode()
+                if kind == "ok":
+                    th = hashlib.sha256(text.encode()).hexdigest()
+                    ih = hashlib.sha256(b"".join(int(t).to_bytes(4, "little") for t in ids)).hexdigest()
+                    head = f"N {fmt} ok {th} {ih} {len(ids)} {len(body)}\n"
+                else:
+                    head = f"N {fmt} refuse - - 0 {len(body)}\n"
+                fx.write(head.encode() + body + b"\n")
             if kind not in ("ok", "ok_both_refuse") or a.v:
                 print(f"{kind:6s} {fmt}/{i:04d} {note}" + (f"  [ref: {rerr}]" if a.v and rerr else ""))
                 if a.keep and kind not in ("ok", "ok_both_refuse"):
