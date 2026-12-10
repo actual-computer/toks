@@ -99,6 +99,11 @@ def change(a, b):
     return f"{(b - a) / a * 100:+.0f}%".replace("+-", "-")
 
 
+def change1(a, b):
+    c = (b - a) / a * 100
+    return "0.0%" if abs(c) < 0.05 else f"{c:+.1f}%"
+
+
 def files(h, group=None):
     return sorted(h["pngs"]) if group is None else [f for f in group if f in h["pngs"]]
 
@@ -302,7 +307,7 @@ def main_formats(paths):
     w("- **Change**: B's time minus A's, over A's time. Negative is faster. Tokenization is bytes to the model's")
     w("  fp32 tensor (`toks_img_encode_f32`) with each of the 7 model configs; decode is `toks_img_decode` alone.")
     w("")
-    w("## Summary: totals")
+    w("## Summary")
     w("")
     w("| | " + " | ".join(keys) + " |")
     w("|---|" + "---:|" * len(hs))
@@ -319,6 +324,19 @@ def main_formats(paths):
             hi = max(per, key=lambda c: float(c.rstrip("%")))
             cells.append(lo if lo == hi else f"{hi} to {lo}")
         w(f"| tokenize (7 models), {label} | " + " | ".join(cells) + " |")
+        cells = []
+        for h in hs:
+            f = max(fs, key=lambda f: dec(h, "B", f) / dec(h, "A", f))
+            cells.append(f"{change1(dec(h, 'A', f), dec(h, 'B', f))} `{f}`")
+        w(f"| slowest file vs A, PNG decode, {label} | " + " | ".join(cells) + " |")
+        cells = []
+        for h in hs:
+            f, m = max(((f, m) for f in fs for m, _ in MODELS),
+                       key=lambda x: enc(h, "B", x[1], x[0]) / enc(h, "A", x[1], x[0]))
+            cells.append(f"{change1(enc(h, 'A', m, f), enc(h, 'B', m, f))} `{f}` ({m})")
+        w(f"| slowest file and model vs A, tokenize, {label} | " + " | ".join(cells) + " |")
+    w("")
+    w("A total can hide one slow file, so the slowest single file of each set is listed too, and every file below.")
     w("")
     w("## Per file")
     w("")
@@ -336,9 +354,11 @@ def main_formats(paths):
             per = sorted((enc(h, "B", m, f) - enc(h, "A", m, f)) / enc(h, "A", m, f) * 100 for m, _ in MODELS)
             rng = f"{per[-1]:+.0f}% to {per[0]:+.0f}%".replace("+-", "-")
             w(f"| {f} | {kind} | {src} | {a:.2f} | {b:.2f} | **{change(a, b)}** | {rng} |")
-        a, b = total_dec(h, "A", rgb), total_dec(h, "B", rgb)
-        w(f"| {len(rgb)} RGB / RGBA files | 8-bit RGB, RGBA | [`png.md`](png.md) | {a:.2f} | {b:.2f} |"
-          f" **{change(a, b)}** | |")
+        for f in rgb:
+            a, b = dec(h, "A", f), dec(h, "B", f)
+            per = sorted((enc(h, "B", m, f) - enc(h, "A", m, f)) / enc(h, "A", m, f) * 100 for m, _ in MODELS)
+            rng = f"{per[-1]:+.1f}% to {per[0]:+.1f}%".replace("+-", "-")
+            w(f"| {f} | 8-bit RGB / RGBA | [`png.md`](png.md) | {a:.2f} | {b:.2f} | {change1(a, b)} | {rng} |")
     receipts(w, hs)
     w("")
     OUT_FORMATS.write_text("\n".join(L), encoding="utf-8")
