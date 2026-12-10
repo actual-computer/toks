@@ -127,14 +127,14 @@ typedef struct {
     uint8_t *ring;
     int16_t *flat;
     unsigned out_width, stream_bpp;
+#if defined(TIMG_ARCH_X86_64) || (defined(TIMG_ARCH_ARM64) && defined(__linux__))
+    unsigned omit_tile_tags;
+#endif
 #if defined(TIMG_ARCH_X86_64)
     uint32_t *tile_colors;
     unsigned cached_luma_block_y, cached_chroma_block_y;
 #endif
 #if defined(TIMG_ARCH_ARM64)
-#if defined(__linux__)
-    unsigned omit_tile_tags;
-#endif
     timg_jpeg_filter *filter;
     uint8_t *chroma_rows;
 #endif
@@ -405,11 +405,8 @@ static int install_huffman(jscan *s, unsigned kind, unsigned id, const uint8_t *
     if (!s->custom && !(s->custom = calloc(1, sizeof *s->custom)))
         return 0;
     size_t size = (size_t)1u << look;
-    int build_packets = kind != 0;
-#if defined(TIMG_ARCH_X86_64)
-    /* On short custom scans the setup cost of the second-symbol table exceeds its savings. */
-    build_packets = build_packets && look == LOOK;
-#endif
+    /* Short custom scans decode from single-symbol prefixes. */
+    int build_packets = kind && look == LOOK;
     size_t bytes = sizeof(jtable) + size * (sizeof(uint16_t) + sizeof(uint32_t));
     if (build_packets)
         bytes += size * sizeof(uint64_t);
@@ -642,6 +639,18 @@ static inline void refill(jscan *s)
         memcpy(&word, s->p, 8);
         uint64_t inv = ~word;
         if (!((inv - UINT64_C(0x0101010101010101)) & ~inv & UINT64_C(0x8080808080808080))) {
+#if defined(TIMG_ARCH_ARM64) && defined(__linux__)
+#if !defined(__BYTE_ORDER__) || __BYTE_ORDER__ != __ORDER_BIG_ENDIAN__
+            word = __builtin_bswap64(word);
+#endif
+            /* The marker check already loaded this word. Append every whole
+             * byte that fits, clearing the unused low bits of the reservoir. */
+            unsigned n = s->nbits;
+            unsigned bytes = (64 - n) >> 3;
+            s->bits |= (word >> n) & (UINT64_MAX << ((0u - n) & 7u));
+            s->p += bytes;
+            s->nbits = n + 8 * bytes;
+#else
             uint64_t chunk = ((uint64_t)be16(s->p) << 32) | ((uint64_t)be16(s->p + 2) << 16) | be16(s->p + 4);
             if (s->nbits <= 16) {
                 s->bits |= chunk << (16u - s->nbits);
@@ -652,6 +661,7 @@ static inline void refill(jscan *s)
                 s->p += 5;
                 s->nbits += 40;
             }
+#endif
             return;
         }
     }
@@ -1530,7 +1540,8 @@ static inline int clean_symbol(const jtable *t, uint32_t window, unsigned *used,
     return (int)code;
 }
 
-static int custom_clean_block(jscan *s, unsigned c, uint8_t *dst, size_t pitch, int16_t *flat, const uint16_t *wide)
+static inline __attribute__((always_inline)) int custom_clean_block(jscan *s, unsigned c, uint8_t *dst, size_t pitch,
+                                                                    int16_t *flat, const uint16_t *wide)
 {
     const jpeg_component *comp = &s->component[c];
     uint64_t pos = s->dense_pos;
@@ -1958,7 +1969,7 @@ static int timg_jpeg_decode_planes(const toks_img_ctx *ctx, const uint8_t **scan
                     for (unsigned bx = 0; bx < p->sx; bx++) {
                         int16_t unused;
                         if (s.custom_dense) {
-                            if (!custom_clean_block(&s, i, dst + bx * 8, p->pitch, &unused, wide[i]))
+                            if (!custom_clean_block(&s, i, dst + bx * 8, p->pitch, &unused, p->quant))
                                 goto done;
                             continue;
                         }
@@ -2027,7 +2038,7 @@ static int decode_single_row_band(jscan *s)
 
 static int decode_band(jscan *s)
 {
-#if defined(TIMG_ARCH_ARM64) && defined(__linux__)
+#if defined(TIMG_ARCH_X86_64) || (defined(TIMG_ARCH_ARM64) && defined(__linux__))
     uint8_t *planes[3] = {plane(s, s->decoded, 0), plane(s, s->decoded, 1), plane(s, s->decoded, 2)};
 #endif
     if (s->dense_data) {
@@ -2070,7 +2081,7 @@ static int decode_band(jscan *s)
             m += run - 1;
             continue;
         }
-#if defined(TIMG_ARCH_ARM64) && defined(__linux__)
+#if defined(TIMG_ARCH_X86_64) || (defined(TIMG_ARCH_ARM64) && defined(__linux__))
         /* Walk the six 4:2:0 blocks directly when the consumer only needs pixels. */
         if (s->omit_tile_tags && s->scale == 2) {
             int16_t unused;
@@ -2926,6 +2937,7 @@ static int64_t timg_native_jpeg_encode(const toks_img_ctx *ctx, const uint8_t *d
             s->tile_colors = malloc((s->w / COLOR_TILE) * sizeof(*s->tile_colors));
             s->cached_luma_block_y = UINT32_MAX;
         }
+        s->omit_tile_tags = !s->tile_colors;
 #endif
     }
     timg_stream_src src = {0};
