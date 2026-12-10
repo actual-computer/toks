@@ -6,10 +6,10 @@
 
 _Noreturn static void compile_oom(void *jb) { CH_LONGJMP(*(jmp_buf *)jb, 1); }
 
-TOKS_CHAT_API int64_t toks_chat_compile(toks_chat **out, const void *tmpl, uint64_t len, toks_chat_err *err)
+TOKS_CHAT_API int64_t toks_chat_compile(toks_chat **out, const void *tmpl, uint64_t len, toks_chat_err *err_in)
 {
     toks_chat_err local;                                        /* the lexer and parser report codes through err */
-    if (!err) err = &local;
+    toks_chat_err *volatile err = err_in ? err_in : &local;     /* volatile: read after a longjmp (gcc -Wclobbered) */
     memset(err, 0, sizeof *err);
     if (!out || (!tmpl && len)) return TOKS_E_ARG;
     *out = NULL;

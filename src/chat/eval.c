@@ -2420,7 +2420,7 @@ int64_t chat_render(const struct toks_chat *c, const uint8_t *req, uint64_t len,
     r->chat = c;
     r->out = out;
     r->now = opts ? opts->now : 0;
-    int64_t rc = 0;
+    volatile int64_t rc = 0;                                    /* volatile: set again after a longjmp (gcc -Wclobbered) */
     int jr = CH_SETJMP(r->jb);
     if (jr) {
         rc = -(int64_t)jr;

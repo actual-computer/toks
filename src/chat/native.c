@@ -1585,7 +1585,7 @@ int64_t chat_native_render(const struct toks_chat *c, const uint8_t *req, uint64
     r->ar.oom_ctx = r;
     r->chat = c;
     r->out = out;
-    int64_t rc = 0;
+    volatile int64_t rc = 0;                                    /* volatile: set again after a longjmp (gcc -Wclobbered) */
     int jr = CH_SETJMP(r->jb);
     if (jr) {
         rc = -(int64_t)jr;
