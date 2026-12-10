@@ -58,7 +58,13 @@ static inline unsigned next_byte(timg_jpeg_arith *a)
     return 0;
 }
 
+/* On x86, keeping the byte refill out of the hot decision path lets the
+ * compiler inline the arithmetic decision into the coefficient loops. */
+#if defined(__x86_64__)
+static __attribute__((noinline)) void refill(timg_jpeg_arith *a)
+#else
 static inline void refill(timg_jpeg_arith *a)
+#endif
 {
     uint32_t bytes = 0;
     if (a->end - a->pos >= 4 && a->pos[0] != 255 && a->pos[1] != 255 && a->pos[2] != 255 && a->pos[3] != 255) {
