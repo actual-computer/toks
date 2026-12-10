@@ -568,6 +568,20 @@ static size_t timg_v8_i16_row_neon(const uint8_t * const *rows, int32_t count, c
 {
     const int32x4_t vinit = vdupq_n_s32(1 << (p - 1)), vnegp = vdupq_n_s32(-p);
     size_t x = 0u;
+    /* Bilinear enlargement needs at most two input rows. Keep their
+     * coefficients live across the whole output scanline. */
+    if (count == 2) {
+        const int16x4_t k0 = vdup_n_s16(k[0]), k1 = vdup_n_s16(k[1]);
+        for (; x + 16u <= row_bytes; x += 16u) {
+            int32x4_t a0 = vinit, a1 = vinit, a2 = vinit, a3 = vinit;
+            TIMG_NEON_V16_TAP16(a0, a1, a2, a3, rows[0] + x, k0, 0);
+            TIMG_NEON_V16_TAP16(a0, a1, a2, a3, rows[1] + x, k1, 0);
+            int16x8_t lo = vcombine_s16(vqmovn_s32(vshlq_s32(a0, vnegp)), vqmovn_s32(vshlq_s32(a1, vnegp)));
+            int16x8_t hi = vcombine_s16(vqmovn_s32(vshlq_s32(a2, vnegp)), vqmovn_s32(vshlq_s32(a3, vnegp)));
+            vst1q_u8(drow + x, vcombine_u8(vqmovun_s16(lo), vqmovun_s16(hi)));
+        }
+        return x;
+    }
     for (; x + 32u <= row_bytes; x += 32u) {
         int32x4_t a0 = vinit, a1 = vinit, a2 = vinit, a3 = vinit;
         int32x4_t a4 = vinit, a5 = vinit, a6 = vinit, a7 = vinit;
@@ -947,7 +961,7 @@ static TIMG_TARGET_AVX2 size_t timg_v8_i16_row_avx2(const uint8_t * const *rows,
 static inline int timg_use_neon(const toks_img_ctx *ctx)
 {
     return ctx->tier == TOKS_IMG_TIER_NEON ||
-           (ctx->tier == TOKS_IMG_TIER_AUTO && (ctx->cpu_features & TIMG_ARM64_NEON) != 0ull);
+           (ctx->tier == TOKS_IMG_TIER_AUTO && (ctx->cpu_features & TOKS_ARM64_NEON) != 0ull);
 }
 #endif
 
@@ -955,7 +969,7 @@ static inline int timg_use_neon(const toks_img_ctx *ctx)
 static inline int timg_use_avx2(const toks_img_ctx *ctx)
 {
     return ctx->tier == TOKS_IMG_TIER_AVX2 ||
-           (ctx->tier == TOKS_IMG_TIER_AUTO && (ctx->cpu_features & TIMG_X86_AVX2) != 0ull);
+           (ctx->tier == TOKS_IMG_TIER_AUTO && (ctx->cpu_features & TOKS_X86_AVX2) != 0ull);
 }
 #endif
 
@@ -993,6 +1007,95 @@ static void timg_h8(const toks_img_ctx *ctx, const uint8_t *src, uint8_t *dst,
         timg_h8_1ch_scalar(src, dst, nrows, co);
     }
 }
+
+#if defined(TIMG_JPEG_NATIVE) && defined(TIMG_ARCH_ARM64)
+/* Tile-local horizontal filter at the JPEG color conversion boundary.
+ * Coefficients are computed for the original full image. Tile-local bounds
+ * only rebase the source indices; the per-pixel integer rounding is identical. */
+enum { JPEG_TILE = 64 };
+struct timg_jpeg_filter {
+    timg_co co;
+    const toks_img_ctx *ctx;
+    uint8_t *rgbx;
+    int constant_exact;
+    uint32_t starts[];
+};
+void timg_jpeg_filter_free(timg_jpeg_filter *f)
+{
+    if (f) {
+        timg_co_free(&f->co);
+        free(f->rgbx);
+        free(f);
+    }
+}
+timg_jpeg_filter *timg_jpeg_filter_make(const toks_img_ctx *ctx, uint32_t w, uint32_t nw)
+{
+    unsigned groups = (nw + JPEG_TILE - 1u) / JPEG_TILE;
+    timg_jpeg_filter *f = calloc(1, sizeof(*f) + (size_t)groups * sizeof(uint32_t));
+    if (!f)
+        return NULL;
+    int linear = ctx->resample == TOKS_IMG_RESAMPLE_TORCH_U8_BILINEAR_AA;
+    if (timg_co_build(w, nw, 2, linear, &f->co)) {
+        timg_jpeg_filter_free(f);
+        return NULL;
+    }
+    f->constant_exact = 1;
+    for (unsigned x = 0; x < nw; x++) {
+        int64_t sum = 0;
+        const int32_t *k = f->co.kk_i32 + (size_t)x * (size_t)f->co.ksize;
+        for (int t = 0; t < f->co.bounds[2 * x + 1]; t++)
+            sum += k[t];
+        if (llabs(sum - (1 << 22)) * 255 >= (1 << 21)) {
+            f->constant_exact = 0;
+            break;
+        }
+    }
+    uint32_t max_span = 0;
+    f->ctx = ctx;
+    for (unsigned g = 0; g < groups; g++) {
+        unsigned x = g * JPEG_TILE, last = x + JPEG_TILE < nw ? x + JPEG_TILE - 1 : nw - 1;
+        int32_t *b = f->co.bounds;
+        unsigned start = (unsigned)b[2 * x], end = (unsigned)(b[2 * last] + b[2 * last + 1]);
+        unsigned span = end - start;
+        f->starts[g] = start;
+        if (span > max_span)
+            max_span = span;
+        for (unsigned j = x; j <= last; j++)
+            b[2 * j] -= (int32_t)start;
+    }
+    f->rgbx = malloc(4u * (size_t)max_span);
+    if (!f->rgbx) {
+        timg_jpeg_filter_free(f);
+        return NULL;
+    }
+    return f;
+}
+void timg_jpeg_filter_row(timg_jpeg_filter *f, void *user, timg_jpeg_span emit, timg_jpeg_uniform uniform,
+                          uint8_t *out)
+{
+    for (unsigned x = 0; x < f->co.outsize; x += JPEG_TILE) {
+        unsigned n = f->co.outsize - x;
+        if (n > JPEG_TILE)
+            n = JPEG_TILE;
+        timg_co t = f->co;
+        t.bounds += 2 * x;
+        t.kk_i32 += (size_t)x * (size_t)t.ksize;
+        if (t.kk_i16)
+            t.kk_i16 += (size_t)x * (size_t)t.ksize2;
+        t.outsize = n;
+        t.insize = (uint32_t)(t.bounds[2 * (n - 1)] + t.bounds[2 * (n - 1) + 1]);
+        uint32_t color;
+        if (f->constant_exact && uniform(user, f->starts[x / JPEG_TILE], t.insize, &color)) {
+            for (unsigned i = 0; i < n; i++)
+                memcpy(out + (size_t)(x + i) * 4, &color, 4);
+            continue;
+        }
+        emit(user, f->starts[x / JPEG_TILE], t.insize, f->rgbx);
+        timg_h8(f->ctx, f->rgbx, out + (size_t)x * 4, 1u, 4u, &t);
+    }
+}
+
+#endif
 
 static void timg_v8_row(const toks_img_ctx *ctx, const uint8_t * const *rows, int32_t count,
                         const int32_t *k, uint8_t *drow, size_t row_bytes)
@@ -1512,14 +1615,6 @@ static void timg_emit(const toks_img_ctx *ctx, const toks_img_raw *raw, const ui
 
 /* ---- PyTorch antialiased float32 bicubic resizer (TORCH_F32_BICUBIC_AA) ------------------------------ */
 
-static inline uint16_t timg_f32_to_bf16_local(float f)
-{
-    uint32_t bits = 0u;
-    memcpy(&bits, &f, sizeof bits);
-    if ((bits & 0x7FFFFFFFu) > 0x7F800000u) { return (uint16_t)((bits >> 16) | 0x0040u); }
-    return (uint16_t)((bits + 0x00007FFFu + ((bits >> 16) & 1u)) >> 16);
-}
-
 static inline uint8_t timg_f32_to_u8_rne(float v)
 {
     if (!(v > 0.0f)) { return 0u; }
@@ -1868,6 +1963,8 @@ static TIMG_TARGET_AVX2 inline uint32_t timg_emit_f32_norm_chw_avx2(const toks_i
     const __m256 vm0 = _mm256_set1_ps(ctx->mean_f[0]), vs0 = _mm256_set1_ps(ctx->std_f[0]);
     const __m256 vm1 = _mm256_set1_ps(ctx->mean_f[1]), vs1 = _mm256_set1_ps(ctx->std_f[1]);
     const __m256 vm2 = _mm256_set1_ps(ctx->mean_f[2]), vs2 = _mm256_set1_ps(ctx->std_f[2]);
+    /* Division by one half is exact doubling for the resized samples. */
+    const int half_std = ctx->std_f[0] == 0.5f && ctx->std_f[1] == 0.5f && ctx->std_f[2] == 0.5f;
     uint32_t x = 0u;
     for (; x + 8u <= w; x += 8u, s += 32) {
         __m128 t0 = _mm_unpacklo_ps(_mm_loadu_ps(s + 0), _mm_loadu_ps(s + 4));
@@ -1886,8 +1983,12 @@ static TIMG_TARGET_AVX2 inline uint32_t timg_emit_f32_norm_chw_avx2(const toks_i
             else { r = _mm256_mul_ps(r, vrf); g = _mm256_mul_ps(g, vrf); b = _mm256_mul_ps(b, vrf); }
         }
         if (do_normalize) {
-            r = _mm256_div_ps(_mm256_sub_ps(r, vm0), vs0); g = _mm256_div_ps(_mm256_sub_ps(g, vm1), vs1);
-            b = _mm256_div_ps(_mm256_sub_ps(b, vm2), vs2);
+            r = _mm256_sub_ps(r, vm0); g = _mm256_sub_ps(g, vm1); b = _mm256_sub_ps(b, vm2);
+            if (half_std) {
+                r = _mm256_add_ps(r, r); g = _mm256_add_ps(g, g); b = _mm256_add_ps(b, b);
+            } else {
+                r = _mm256_div_ps(r, vs0); g = _mm256_div_ps(g, vs1); b = _mm256_div_ps(b, vs2);
+            }
         }
         if (is_bf16) {
             _mm_storeu_si128((__m128i *)(void *)(br + x), timg_avx2_f32x8_to_bf16_rne(r));
@@ -1985,8 +2086,70 @@ static void timg_torch_sink_row(const toks_img_ctx *ctx, const float *frow, uint
         float r = timg_norm_one_f32(frow[0], do_rescale, use_div_255, rf_f, do_normalize, ctx->mean_f[0], ctx->std_f[0]);
         float g = timg_norm_one_f32(frow[1], do_rescale, use_div_255, rf_f, do_normalize, ctx->mean_f[1], ctx->std_f[1]);
         float b = timg_norm_one_f32(frow[2], do_rescale, use_div_255, rf_f, do_normalize, ctx->mean_f[2], ctx->std_f[2]);
-        if (is_bf16) { br[x] = timg_f32_to_bf16_local(r); bg[x] = timg_f32_to_bf16_local(g); bb[x] = timg_f32_to_bf16_local(b); }
+        if (is_bf16) { br[x] = timg_f32_to_bf16_rne(r); bg[x] = timg_f32_to_bf16_rne(g); bb[x] = timg_f32_to_bf16_rne(b); }
         else { fr[x] = r; fg[x] = g; fb[x] = b; }
+    }
+}
+
+/* Keep opaque grayscale in a single plane through the separable filter.
+ * RGB normalization can still differ by output channel. */
+static void timg_torch_gray_hrow(const uint8_t *src, float *dst, const timg_fco *co)
+{
+    for (uint32_t x = 0; x < co->outsize; x++) {
+        int32_t begin = co->bounds[2u*x], count = co->bounds[2u*x + 1u];
+        const float *weights = co->kk + (size_t)x * (size_t)co->ksize;
+        float value = 0.0f;
+        for (int32_t i = 0; i < count; i++)
+            value += src[begin + i] * weights[i];
+        dst[x] = value;
+    }
+}
+
+#if defined(TIMG_ARCH_X86_64)
+static TIMG_TARGET_AVX2 size_t timg_gray_norm_avx2(const toks_img_ctx *ctx, unsigned c,
+                                                   const float *src, size_t width,
+                                                   float *f32, uint16_t *bf16)
+{
+    const __m256 rf = _mm256_set1_ps((float)ctx->rescale_factor);
+    const __m256 mean = _mm256_set1_ps(ctx->mean_f[c]), std = _mm256_set1_ps(ctx->std_f[c]);
+    size_t x = 0;
+    for (; x + 8 <= width; x += 8) {
+        __m256 v = _mm256_loadu_ps(src + x);
+        if (ctx->do_rescale)
+            v = ctx->rescale_factor == 1.0 / 255.0 ? _mm256_div_ps(v, _mm256_set1_ps(255.0f)) : _mm256_mul_ps(v, rf);
+        if (ctx->do_normalize)
+            v = _mm256_div_ps(_mm256_sub_ps(v, mean), std);
+        if (f32) _mm256_storeu_ps(f32 + x, v);
+        else _mm_storeu_si128((__m128i *)(void *)(bf16 + x), timg_avx2_f32x8_to_bf16_rne(v));
+    }
+    return x;
+}
+#endif
+
+static void timg_torch_gray_chw(const toks_img_ctx *ctx, const float *src, size_t width,
+                                size_t plane, size_t offset, float *f32, uint16_t *bf16)
+{
+    int scale = ctx->do_rescale != 0u, norm = ctx->do_normalize != 0u;
+    int div255 = scale && ctx->rescale_factor == 1.0 / 255.0;
+    for (unsigned c = 0; c < 3; c++) {
+        size_t start = c * plane + offset;
+        if (c && (!norm || (memcmp(ctx->mean_f + c, ctx->mean_f, sizeof(float)) == 0 &&
+                            memcmp(ctx->std_f + c, ctx->std_f, sizeof(float)) == 0))) {
+            if (f32) memcpy(f32 + start, f32 + offset, width * sizeof(float));
+            else memcpy(bf16 + start, bf16 + offset, width * sizeof(uint16_t));
+            continue;
+        }
+        size_t x = 0;
+#if defined(TIMG_ARCH_X86_64)
+        if (timg_use_avx2(ctx))
+            x = timg_gray_norm_avx2(ctx, c, src, width, f32 ? f32 + start : NULL, bf16 ? bf16 + start : NULL);
+#endif
+        for (; x < width; x++) {
+            float v = timg_norm_one_f32(src[x], scale, div255, (float)ctx->rescale_factor,
+                                        norm, ctx->mean_f[c], ctx->std_f[c]);
+            if (f32) f32[start + x] = v;
+            else bf16[start + x] = timg_f32_to_bf16_rne(v);
+        }
     }
 }
 
@@ -2007,7 +2170,7 @@ static int64_t timg_torch_resize_stream(const toks_img_ctx *ctx, const toks_img_
         for (uint32_t c = 0u; c < 3u; c++) {
             for (uint32_t px = 0u; px < 256u; px++) {
                 lut_f[c][px] = timg_norm_one_f32((float)px, do_rescale, use_div_255, rf_f, do_normalize, ctx->mean_f[c], ctx->std_f[c]);
-                lut_b[c][px] = timg_f32_to_bf16_local(lut_f[c][px]);
+                lut_b[c][px] = timg_f32_to_bf16_rne(lut_f[c][px]);
             }
         }
         uint8_t *scratch = NULL;
@@ -2040,7 +2203,8 @@ static int64_t timg_torch_resize_stream(const toks_img_ctx *ctx, const toks_img_
     uint8_t *prep_rgbx = NULL, *ring_raw = NULL, *out_row_raw = NULL;
     const float **row_ptrs = NULL;
     int64_t rc = 0;
-    const size_t in_rgbx_bytes = (size_t)w * 4u, out_row_floats = (size_t)nw * 4u;
+    const int gray = need_v && raw->mode == TOKS_IMG_MODE_L && !raw->has_trns && sink_kind != TIMG_SINK_RGB8;
+    const size_t in_rgbx_bytes = (size_t)w * 4u, out_row_floats = (size_t)nw * (gray ? 1u : 4u);
 
     if (need_h && (rc = timg_torch_co_build(w, nw, &co_h)) != 0) { goto cleanup; }
 
@@ -2079,7 +2243,7 @@ static int64_t timg_torch_resize_stream(const toks_img_ctx *ctx, const toks_img_
         !timg_mul_u64(rf, sizeof(float), &rb) || !timg_mul_u64((uint64_t)out_row_floats, sizeof(float), &ob) ||
         !timg_mul_u64((uint64_t)in_rgbx_bytes, need_h ? 2ull : 1ull, &pb)) { rc = TOKS_IMG_E_LIMIT; goto cleanup; }
     if ((rc = timg_alloc_buf(rb, &ring_raw)) != 0 || (rc = timg_alloc_buf(ob, &out_row_raw)) != 0 ||
-        (rc = timg_alloc_buf(pb, &prep_rgbx)) != 0) { goto cleanup; }
+        (!gray && (rc = timg_alloc_buf(pb, &prep_rgbx)) != 0)) { goto cleanup; }
     row_ptrs = (const float **)malloc(ksize_v * sizeof(const float *));
     if (row_ptrs == NULL) { rc = TOKS_IMG_E_NOMEM; goto cleanup; }
 
@@ -2090,7 +2254,13 @@ static int64_t timg_torch_resize_stream(const toks_img_ctx *ctx, const toks_img_
         if (ymin > next_sy) { next_sy = ymin; }
         while (next_sy < ymin + count) {
             size_t slot0 = (size_t)(uint32_t)next_sy % ring_cap;
-            if (need_h) {
+            if (gray) {
+                const uint8_t *src = raw->pix + (size_t)next_sy * w;
+                float *dst = ring + slot0 * out_row_floats;
+                if (need_h) timg_torch_gray_hrow(src, dst, &co_h);
+                else for (uint32_t x = 0; x < w; x++) dst[x] = (float)src[x];
+                next_sy++;
+            } else if (need_h) {
                 int pair = (next_sy + 1 < ybox_last) && (slot0 + 1u < ring_cap) &&
                            ((size_t)(uint32_t)(next_sy + 1 - ymin) < ring_cap);
                 timg_torch_prep_rgbx_row(ctx, raw, (uint32_t)next_sy, prep_rgbx);
@@ -2110,7 +2280,10 @@ static int64_t timg_torch_resize_stream(const toks_img_ctx *ctx, const toks_img_
         }
         for (int32_t t = 0; t < count; t++) { row_ptrs[t] = ring + ((size_t)(uint32_t)(ymin + t) % ring_cap) * out_row_floats; }
         timg_vf32_row(ctx, row_ptrs, count, co_v.kk + (size_t)yy * ksize_v, out_row, out_row_floats);
-        timg_torch_sink_row(ctx, out_row, yy, nw, nh, sink_kind, out_rgb, stride, out_f32, out_bf16);
+        if (gray)
+            timg_torch_gray_chw(ctx, out_row, nw, (size_t)nw * nh, (size_t)yy * nw, out_f32, out_bf16);
+        else
+            timg_torch_sink_row(ctx, out_row, yy, nw, nh, sink_kind, out_rgb, stride, out_f32, out_bf16);
     }
 
 cleanup:
@@ -2121,9 +2294,8 @@ cleanup:
 
 /* ---- internal helpers: direct float32/bf16 CHW resize+norm & center crop ----------------------------- */
 
-static int64_t timg_validate_resize_norm_chw(const toks_img_ctx *ctx, const toks_img_raw *raw,
-                                             uint32_t nw, uint32_t nh, const void *out,
-                                             uint64_t cap_elems, uint64_t *out_elems)
+int64_t timg_resize_norm_chw(const toks_img_ctx *ctx, const toks_img_raw *raw,
+                             uint32_t nw, uint32_t nh, int kind, void *out, uint64_t cap_elems)
 {
     if (ctx == NULL || raw == NULL || out == NULL || raw->pix == NULL ||
         raw->w == 0u || raw->h == 0u || nw == 0u || nh == 0u ||
@@ -2145,28 +2317,12 @@ static int64_t timg_validate_resize_norm_chw(const toks_img_ctx *ctx, const toks
     }
     uint64_t need_elems = (uint64_t)nw * (uint64_t)nh * 3ull;
     if (cap_elems < need_elems) { return TOKS_IMG_E_CAP; }
-    *out_elems = need_elems;
-    return 0;
-}
-
-int64_t timg_resize_norm_chw_f32(const toks_img_ctx *ctx, const toks_img_raw *raw,
-                                 uint32_t nw, uint32_t nh, float *out, uint64_t cap_elems)
-{
-    uint64_t need_elems = 0ull;
-    int64_t rc = timg_validate_resize_norm_chw(ctx, raw, nw, nh, out, cap_elems, &need_elems);
-    if (rc != 0) { return rc; }
-    rc = timg_torch_resize_stream(ctx, raw, nw, nh, TIMG_SINK_CHW_F32, NULL, 0ull, out, NULL);
-    return (rc != 0) ? rc : (int64_t)need_elems;
-}
-
-int64_t timg_resize_norm_chw_bf16(const toks_img_ctx *ctx, const toks_img_raw *raw,
-                                  uint32_t nw, uint32_t nh, uint16_t *out, uint64_t cap_elems)
-{
-    uint64_t need_elems = 0ull;
-    int64_t rc = timg_validate_resize_norm_chw(ctx, raw, nw, nh, out, cap_elems, &need_elems);
-    if (rc != 0) { return rc; }
-    rc = timg_torch_resize_stream(ctx, raw, nw, nh, TIMG_SINK_CHW_BF16, NULL, 0ull, NULL, out);
-    return (rc != 0) ? rc : (int64_t)need_elems;
+    int64_t rc;
+    if (kind == TIMG_OUT_F32)
+        rc = timg_torch_resize_stream(ctx, raw, nw, nh, TIMG_SINK_CHW_F32, NULL, 0, out, NULL);
+    else
+        rc = timg_torch_resize_stream(ctx, raw, nw, nh, TIMG_SINK_CHW_BF16, NULL, 0, NULL, out);
+    return rc != 0 ? rc : (int64_t)need_elems;
 }
 
 int64_t timg_center_crop_rgb(const uint8_t *src, uint32_t sw, uint32_t sh, uint64_t src_stride,
@@ -2341,6 +2497,23 @@ static TIMG_TARGET_AVX2 void timg_store_nt_bytes_avx2(uint8_t *d, const uint8_t 
     if (i < bytes) { memcpy(d + i, s + i, bytes - i); }
 }
 
+/* The 14x14 FP32 plane has 196 elements. Two temporal copies occupy exactly
+ * 49 AVX2 vectors. Join the end and beginning in the one straddling vector
+ * so that both copies can be streamed from the original normalized plane. */
+static TIMG_TARGET_AVX2 void timg_stream_patch14_pair(float *dst, const float *src)
+{
+    const unsigned plane = 14u * 14u;
+    for (unsigned c = 0; c < 3; c++, src += 2u * plane, dst += 2u * plane) {
+        for (unsigned i = 0; i < plane - 4u; i += 8)
+            _mm256_stream_ps(dst + i, _mm256_loadu_ps(src + i));
+        __m256 edge = _mm256_castps128_ps256(_mm_loadu_ps(src + plane - 4u));
+        edge = _mm256_insertf128_ps(edge, _mm_loadu_ps(src), 1);
+        _mm256_stream_ps(dst + plane - 4u, edge);
+        for (unsigned i = 4; i < plane; i += 8)
+            _mm256_stream_ps(dst + plane + i, _mm256_loadu_ps(src + i));
+    }
+}
+
 static TIMG_TARGET_AVX2 void timg_zero_nt_bytes_avx2(uint8_t *d, size_t bytes)
 {
     if (bytes < 128u) { memset(d, 0, bytes); return; }
@@ -2513,6 +2686,21 @@ static void timg_norm_row_planar_f32_neon(const toks_img_ctx *ctx, uint32_t mode
 static void timg_norm_row_hwc_f32_neon(const toks_img_ctx *ctx, uint32_t mode, const uint8_t *s, uint32_t src_bpp,
                                        uint32_t n, float *d)
 {
+    if (mode == TIMG_SIMD_NORM_MUL && src_bpp == 4u &&
+        ctx->simd_s[0] == ctx->simd_s[1] && ctx->simd_s[0] == ctx->simd_s[2]) {
+        /* Four RGBX pixels become twelve adjacent tensor elements. */
+        static const uint8_t pack[16] = {0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14, 255, 255, 255, 255};
+        uint8x16_t ids = vld1q_u8(pack);
+        for (; n >= 4; n -= 4, s += 16, d += 12) {
+            uint8x16_t bytes = vqtbl1q_u8(vld1q_u8(s), ids);
+            uint16x8_t lo = vmovl_u8(vget_low_u8(bytes)), hi = vmovl_high_u8(bytes);
+            vst1q_f32(d, vmulq_n_f32(vcvtq_f32_u32(vmovl_u16(vget_low_u16(lo))), ctx->simd_s[0]));
+            vst1q_f32(d + 4, vmulq_n_f32(vcvtq_f32_u32(vmovl_high_u16(lo)), ctx->simd_s[0]));
+            vst1q_f32(d + 8, vmulq_n_f32(vcvtq_f32_u32(vmovl_u16(vget_low_u16(hi))), ctx->simd_s[0]));
+        }
+        if (!n)
+            return;
+    }
     if (src_bpp == 4u) { timg_norm_row_f32_neon_body(ctx, mode, s, 4u, n, d, NULL, NULL); }
     else { timg_norm_row_f32_neon_body(ctx, mode, s, 3u, n, d, NULL, NULL); }
 }
@@ -2702,12 +2890,32 @@ static void timg_norm_row_hwc_bf16(const toks_img_ctx *ctx, const uint8_t *s, ui
 
 /* ---- unified strip patchifiers (L1 patch buffer + SIMD/LUT norm + optional NT stores) ---------------- */
 
-#define TIMG_PATCHIFY_STRIP_IMPL(NAME, T, NORM_PLANAR, NORM_HWC, STORE_LINE, ZERO_LINE)                 \
+/* ARM writes planar rows and FP32 interleaved patches directly to the tensor. */
+#if defined(TIMG_ARCH_ARM64)
+#define TIMG_DIRECT_ARM_ROWS 1
+#else
+#define TIMG_DIRECT_ARM_ROWS 0
+#endif
+
+static inline int timg_try_stream_patch14_pair(void *dst, const void *src, int use_nt)
+{
+#if defined(TIMG_ARCH_X86_64)
+    if (use_nt && ((uintptr_t)dst & 31u) == 0) {
+        timg_stream_patch14_pair(dst, src);
+        return 1;
+    }
+#else
+    (void)dst; (void)src; (void)use_nt;
+#endif
+    return 0;
+}
+
+#define TIMG_PATCHIFY_STRIP_IMPL(NAME, T, SIMD_NORM, NORM_PLANAR, NORM_HWC, STORE_LINE, ZERO_LINE)      \
 static void NAME(const toks_img_ctx *ctx, const toks_img_geo *geo,                                      \
                  const uint8_t *strip, uint64_t strip_stride, uint32_t src_bpp,                         \
                  uint32_t y_start, uint32_t strip_h, T *out, int use_nt)                                \
 {                                                                                                       \
-    const uint32_t simd_norm = timg_use_simd_norm(ctx);                                                 \
+    const uint32_t simd_norm = SIMD_NORM;                                                               \
     const size_t stride_sz = (size_t)strip_stride;                                                      \
     _Alignas(64) T pbuf[3072];                                                                          \
     if (geo->layout == TOKS_IMG_LAYOUT_PATCH_CHW) {                                                     \
@@ -2755,6 +2963,10 @@ static void NAME(const toks_img_ctx *ctx, const toks_img_geo *geo,              
                             for (uint32_t dy = 0u; dy < p; dy++, dr += p, dg += p, db += p, s += stride_sz) { \
                                 NORM_PLANAR(ctx, s, src_bpp, p, dr, dg, db, simd_norm);                 \
                             }                                                                           \
+                            if (sizeof(T) == sizeof(float) && tp == 2u && p == 14u &&                   \
+                                timg_try_stream_patch14_pair(patch_out, pbuf, use_nt)) {                \
+                                continue;                                                               \
+                            }                                                                           \
                             for (uint32_t c = 0u; c < 3u; c++) {                                        \
                                 T *base = pbuf + (size_t)c * tpp;                                       \
                                 for (uint32_t ti = 1u; ti < tp; ti++) {                                 \
@@ -2799,6 +3011,11 @@ static void NAME(const toks_img_ctx *ctx, const toks_img_geo *geo,              
         for (uint32_t dy = 0u; dy < strip_h; dy++) {                                                    \
             const uint8_t *s = strip + (size_t)dy * stride_sz;                                          \
             const size_t roff = (size_t)(y_start + dy) * (size_t)W;                                     \
+            if (TIMG_DIRECT_ARM_ROWS) {                                                                 \
+                NORM_PLANAR(ctx, s, src_bpp, W, out + roff, out + plane + roff,                         \
+                            out + 2u * plane + roff, simd_norm);                                        \
+                continue;                                                                               \
+            }                                                                                           \
             for (uint32_t x0 = 0u; x0 < W; x0 += 1024u) {                                               \
                 uint32_t cn = (W - x0 < 1024u) ? (W - x0) : 1024u;                                      \
                 NORM_PLANAR(ctx, s + (size_t)x0 * (size_t)src_bpp, src_bpp, cn,                         \
@@ -2816,6 +3033,13 @@ static void NAME(const toks_img_ctx *ctx, const toks_img_geo *geo,              
             const uint8_t *band = strip + (size_t)py * (size_t)p * stride_sz;                           \
             for (uint32_t px = 0u; px < gw; px++, patch_out += pe) {                                    \
                 const uint8_t *s = band + (size_t)px * pb;                                              \
+                if (TIMG_DIRECT_ARM_ROWS && sizeof(T) == sizeof(float)) {                               \
+                    T *d = patch_out;                                                                   \
+                    for (uint32_t dy = 0; dy < p; dy++, s += stride_sz, d += (size_t)p * 3u) {          \
+                        NORM_HWC(ctx, s, src_bpp, p, d, simd_norm);                                     \
+                    }                                                                                   \
+                    continue;                                                                           \
+                }                                                                                       \
                 if (p <= 32u) {                                                                         \
                     T *d = pbuf;                                                                        \
                     for (uint32_t dy = 0u; dy < p; dy++, s += stride_sz, d += (size_t)p * 3u) {         \
@@ -2843,10 +3067,11 @@ static void NAME(const toks_img_ctx *ctx, const toks_img_geo *geo,              
     }                                                                                                   \
 }
 
-TIMG_PATCHIFY_STRIP_IMPL(timg_patchify_strip_f32, float, timg_norm_row_planar_f32, timg_norm_row_hwc_f32,
+TIMG_PATCHIFY_STRIP_IMPL(timg_patchify_strip_f32, float, timg_use_simd_norm(ctx), timg_norm_row_planar_f32, timg_norm_row_hwc_f32,
                          timg_store_f32_line, timg_zero_f32_line)
-TIMG_PATCHIFY_STRIP_IMPL(timg_patchify_strip_bf16, uint16_t, timg_norm_row_planar_bf16, timg_norm_row_hwc_bf16,
+TIMG_PATCHIFY_STRIP_IMPL(timg_patchify_strip_bf16, uint16_t, 0u, timg_norm_row_planar_bf16, timg_norm_row_hwc_bf16,
                          timg_store_u16_line, timg_zero_u16_line)
+#undef TIMG_DIRECT_ARM_ROWS
 #undef TIMG_PATCHIFY_STRIP_IMPL
 
 TOKS_IMG_API int64_t toks_img_patchify_f32(const toks_img_ctx *ctx, const toks_img_geo *geo,
@@ -3138,7 +3363,8 @@ static int64_t timg_stream_encode_ex(const toks_img_ctx *ctx, const timg_stream_
         uint8_t *strip = (uint8_t *)calloc(1u, (size_t)sb64), *pull_buf = NULL;
         if (strip == NULL) { return TOKS_IMG_E_NOMEM; }
 
-        const int direct_pull = (direct_pix == NULL && src->mode == TOKS_IMG_MODE_RGB && pw == nw && strip_bpp == src_bpp);
+        const int direct_pull = direct_pix == NULL && src->mode == TOKS_IMG_MODE_RGB &&
+                                strip_bpp == src_bpp && (pw == nw || src->next_strided != NULL);
         if (!direct_pull && direct_pix == NULL) {
             uint64_t pb = 0ull;
             if (!timg_mul_u64((uint64_t)pull_cap, (uint64_t)src_pitch, &pb)) { free(strip); return TOKS_IMG_E_LIMIT; }
@@ -3152,7 +3378,10 @@ static int64_t timg_stream_encode_ex(const toks_img_ctx *ctx, const timg_stream_
                 uint32_t real = (y_base < nh) ? ((nh - y_base < strip_h) ? (nh - y_base) : strip_h) : 0u;
                 for (uint32_t f = 0u; f < real; ) {
                     uint32_t req = real - f, got = 0u;
-                    if ((rc = src->next_rows(src->ud, strip + (size_t)f * (size_t)ss64, req, &got)) != 0) { free(strip); return rc; }
+                    uint8_t *d = strip + (size_t)f * (size_t)ss64;
+                    rc = (pw != nw) ? src->next_strided(src->ud, d, (size_t)ss64, req, &got)
+                                    : src->next_rows(src->ud, d, req, &got);
+                    if (rc != 0) { free(strip); return rc; }
                     if (got == 0u || got > req) { free(strip); return TOKS_IMG_E_FORMAT; }
                     f += got;
                 }
@@ -3346,6 +3575,18 @@ int64_t timg_stream_encode(const toks_img_ctx *ctx, const timg_stream_src *src,
     return timg_stream_encode_ex(ctx, src, geo, out_kind, out, cap, 0ull, NULL);
 }
 
+/* Already-decoded pixels can feed the resizer directly at their original pitch. */
+int64_t timg_stream_raw(const toks_img_ctx *ctx, const toks_img_raw *raw, const toks_img_geo *geo,
+                        int kind, void *out, uint64_t cap, uint64_t rgb_stride)
+{
+    timg_stream_src rsrc = {0};
+    rsrc.w = raw->w; rsrc.h = raw->h; rsrc.mode = raw->mode;
+    rsrc.has_trns = raw->has_trns; rsrc.trns_v = raw->trns_v; rsrc.pcore = raw->pcore;
+    rsrc.pal = (raw->mode == TOKS_IMG_MODE_P) ? raw->pal : NULL;
+
+    return timg_stream_encode_ex(ctx, &rsrc, geo, kind, out, cap, rgb_stride, raw->pix);
+}
+
 /* ---- public API: toks_img_resize_rgb ----------------------------------------------------------------- */
 
 TOKS_IMG_API int64_t toks_img_resize_rgb(const toks_img_ctx *ctx, const toks_img_raw *raw,
@@ -3381,16 +3622,11 @@ TOKS_IMG_API int64_t toks_img_resize_rgb(const toks_img_ctx *ctx, const toks_img
         return timg_torch_resize_stream(ctx, raw, nw, nh, TIMG_SINK_RGB8, out, stride, NULL, NULL);
     }
 
-    timg_stream_src rsrc = {0};
-    rsrc.w = raw->w; rsrc.h = raw->h; rsrc.mode = raw->mode;
-    rsrc.has_trns = raw->has_trns; rsrc.trns_v = raw->trns_v; rsrc.pcore = raw->pcore;
-    rsrc.pal = (raw->mode == TOKS_IMG_MODE_P) ? raw->pal : NULL;
-
     toks_img_geo g = {0};
     g.src_w = raw->w; g.src_h = raw->h; g.resized_w = g.padded_w = nw; g.resized_h = g.padded_h = nh;
     g.rgb_bytes = (uint64_t)nw * (uint64_t)nh * 3ull;
 
-    int64_t rc = timg_stream_encode_ex(ctx, &rsrc, &g, TIMG_OUT_RGB8, out, 0ull, stride, raw->pix);
+    int64_t rc = timg_stream_raw(ctx, raw, &g, TIMG_OUT_RGB8, out, 0, stride);
     if (rc != TIMG_STREAM_FALLBACK) { return (rc < 0) ? rc : 0; }
 
     const int pil_filter = (ctx->resample == TOKS_IMG_RESAMPLE_PIL_BILINEAR) ? 1 : 0;

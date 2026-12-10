@@ -91,6 +91,52 @@ static uint32_t crc32_ieee(const uint8_t *p, size_t n)
     return c ^ 0xFFFFFFFFu;
 }
 
+/* An odd-sized baseline luminance ramp (libjpeg-turbo reference), and a
+ * lossless predictor-4 scan with differences of +/-1. Keep the default
+ * test independent of an installed codec and of the working directory. */
+static void test_jpeg_pixels(const toks_img_ctx *ctx)
+{
+    static const uint8_t baseline[] = {
+        0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01,
+        0x00, 0x01, 0x00, 0x00, 0xff, 0xdb, 0x00, 0x43, 0x00, 0x05, 0x03, 0x04, 0x04, 0x04, 0x03, 0x05,
+        0x04, 0x04, 0x04, 0x05, 0x05, 0x05, 0x06, 0x07, 0x0c, 0x08, 0x07, 0x07, 0x07, 0x07, 0x0f, 0x0b,
+        0x0b, 0x09, 0x0c, 0x11, 0x0f, 0x12, 0x12, 0x11, 0x0f, 0x11, 0x11, 0x13, 0x16, 0x1c, 0x17, 0x13,
+        0x14, 0x1a, 0x15, 0x11, 0x11, 0x18, 0x21, 0x18, 0x1a, 0x1d, 0x1d, 0x1f, 0x1f, 0x1f, 0x13, 0x17,
+        0x22, 0x24, 0x22, 0x1e, 0x24, 0x1c, 0x1e, 0x1f, 0x1e, 0xff, 0xc0, 0x00, 0x0b, 0x08, 0x00, 0x09,
+        0x00, 0x11, 0x01, 0x01, 0x11, 0x00, 0xff, 0xc4, 0x00, 0x15, 0x00, 0x01, 0x01, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x06, 0x07, 0xff, 0xc4, 0x00,
+        0x1c, 0x10, 0x00, 0x02, 0x01, 0x05, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x06, 0xa1, 0x07, 0x17, 0x23, 0x32, 0x42, 0x63, 0xff, 0xda, 0x00, 0x08, 0x01,
+        0x01, 0x00, 0x00, 0x3f, 0x00, 0x96, 0xaa, 0x53, 0xbd, 0x30, 0x41, 0x5a, 0x54, 0xa7, 0x7a, 0x60,
+        0x81, 0x95, 0xbb, 0xf0, 0x80, 0xfa, 0xa7, 0x05, 0x69, 0x53, 0x81, 0x91, 0xff, 0xd9,
+    };
+    static const uint8_t lossless[] = {
+        0xff, 0xd8, 0xff, 0xc3, 0x00, 0x0b, 0x08, 0x00, 0x03, 0x00, 0x04, 0x01, 0x01, 0x11, 0x00, 0xff,
+        0xc4, 0x00, 0x14, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x01, 0xff, 0xda, 0x00, 0x08, 0x01, 0x01, 0x00, 0x04, 0x00, 0x00, 0x41,
+        0x14, 0x45, 0xff, 0xd9,
+    };
+    static const struct {
+        const uint8_t *jpeg;
+        size_t len;
+        uint32_t w, h, crc;
+    } cases[] = {
+        {baseline, sizeof baseline, 17, 9, 0xd70feab8u},
+        {lossless, sizeof lossless, 4, 3, 0x77c4449fu}
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        toks_img_raw raw;
+        int64_t rc = toks_img_decode(ctx, cases[i].jpeg, cases[i].len, &raw);
+        CHECK(rc == 0, "JPEG %zu decode returned %lld", i, (long long)rc);
+        if (rc != 0) continue;
+        int shape_ok = raw.w == cases[i].w && raw.h == cases[i].h && raw.mode == TOKS_IMG_MODE_L;
+        CHECK(shape_ok && raw.format == TOKS_IMG_FMT_JPEG && raw.pix != NULL, "JPEG %zu metadata", i);
+        if (shape_ok && raw.pix != NULL)
+            CHECK(crc32_ieee(raw.pix, (size_t)raw.w * raw.h) == cases[i].crc, "JPEG %zu pixels", i);
+        toks_img_raw_free(&raw);
+    }
+}
+
 static uint32_t adler32_calc(const uint8_t *p, size_t n)
 {
     uint32_t s1 = 1, s2 = 0;
@@ -714,6 +760,41 @@ static void test_threads(const toks_img_ctx *ctx)
 
 /* ---- Multi-family offline tests: Qwen2.5-VL, Qwen3-VL, GLM-4.5V, GLM-5.3, Nemotron, SigLIP, CLIP, Gemma 4 */
 
+/* Exercise both the aligned streaming write and the unaligned output fallback on
+ * a temporal tensor large enough to cross the non-temporal store threshold. */
+static void test_temporal_patch_output(const toks_img_ctx *automatic, const toks_img_ctx *scalar)
+{
+    toks_img_geo g;
+    int64_t rc = toks_img_geometry(automatic, 448, 448, &g);
+    CHECK(rc == 0, "temporal patch geometry");
+    if (rc != 0) return;
+    size_t bytes = (size_t)g.tensor_elems * sizeof(float);
+    uint8_t *rgb = malloc((size_t)g.rgb_bytes);
+    float *reference = malloc(bytes);
+    uint8_t *allocation = malloc(bytes + 128u);
+    CHECK(rgb && reference && allocation, "temporal patch buffers");
+    if (rgb && reference && allocation) {
+        uint64_t seed = 12345;
+        for (size_t i = 0; i < (size_t)g.rgb_bytes; i++)
+            rgb[i] = (uint8_t)xorshift64(&seed);
+        uint64_t stride = 3u * (uint64_t)g.padded_w;
+        rc = toks_img_patchify_f32(scalar, &g, rgb, stride, reference, g.tensor_elems);
+        CHECK(rc == (int64_t)g.tensor_elems, "temporal patch scalar output");
+        uintptr_t aligned = ((uintptr_t)allocation + 64u) & ~(uintptr_t)63u;
+        for (unsigned offset = 0; offset < 32; offset += sizeof(float)) {
+            uint8_t *dst = (uint8_t *)(aligned + offset);
+            memset(allocation, 0xa5, bytes + 128u);
+            rc = toks_img_patchify_f32(automatic, &g, rgb, stride, (float *)(void *)dst, g.tensor_elems);
+            CHECK(rc == (int64_t)g.tensor_elems && memcmp(dst, reference, bytes) == 0,
+                  "temporal patch output offset=%u", offset);
+            CHECK(dst[-1] == 0xa5 && dst[bytes] == 0xa5, "temporal patch bounds offset=%u", offset);
+        }
+    }
+    free(allocation);
+    free(reference);
+    free(rgb);
+}
+
 static void test_multi_families(void)
 {
     static const struct {
@@ -830,6 +911,9 @@ static void test_multi_families(void)
               "fam[%s] load scalar: %s", fams[i].name, diag.what);
         if (!ca || !cs) { toks_img_unload(ca); toks_img_unload(cs); continue; }
 
+        if (strcmp(fams[i].name, "qwen25vl") == 0)
+            test_temporal_patch_output(ca, cs);
+
         toks_img_info info;
         info.size = sizeof(info);
         CHECK(toks_img_get_info(ca, &info) == 0, "fam[%s] info", fams[i].name);
@@ -904,6 +988,8 @@ int main(void)
           "load scalar: %s", diag.what);
     if (!ctx_auto || !ctx_scalar) { return 1; }
 
+    test_jpeg_pixels(ctx_auto);
+    test_jpeg_pixels(ctx_scalar);
     test_geometry(ctx_auto);
     test_abi_and_lut(ctx_auto);
     test_png_gif_and_modes(ctx_auto, ctx_scalar);

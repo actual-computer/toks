@@ -34,117 +34,27 @@
 #    define WIN32_LEAN_AND_MEAN
 #  endif
 #  include <windows.h>
-#  if defined(_MSC_VER) && defined(TIMG_ARCH_X86_64)
-#    include <intrin.h>
-#  endif
 #  define TIMG_PATH_SEP '\\'
 #else
 #  include <fcntl.h>
 #  include <sys/stat.h>
 #  include <unistd.h>
-#  if defined(TIMG_ARCH_ARM64) && defined(__APPLE__)
-#    include <sys/sysctl.h>
-#  elif defined(TIMG_ARCH_ARM64) && defined(__linux__)
-#    include <sys/auxv.h>
-#  endif
 #  define TIMG_PATH_SEP '/'
 #endif
 
 /* ---- CPU feature detection (zero globals) ------------------------------------------------------------ */
 
-#if defined(TIMG_ARCH_X86_64)
-
-static void timg_cpuid(uint32_t leaf, uint32_t sub, uint32_t r[4])
-{
-#if defined(_MSC_VER)
-    int t[4];
-    __cpuidex(t, (int)leaf, (int)sub);
-    for (int i = 0; i < 4; i++) { r[i] = (uint32_t)t[i]; }
-#else
-    __asm__ volatile("cpuid" : "=a"(r[0]), "=b"(r[1]), "=c"(r[2]), "=d"(r[3]) : "a"(leaf), "c"(sub));
-#endif
-}
-
-static uint64_t timg_xgetbv0(void)
-{
-#if defined(_MSC_VER)
-    return _xgetbv(0u);
-#else
-    uint32_t lo, hi;
-    __asm__ volatile("xgetbv" : "=a"(lo), "=d"(hi) : "c"(0u));
-    return ((uint64_t)hi << 32) | (uint64_t)lo;
-#endif
-}
-
+#if defined(TIMG_ARCH_X86_64) || (defined(TIMG_ARCH_ARM64) && (defined(__APPLE__) || defined(__linux__) || defined(_WIN32)))
+#include "../platform/cpu_detect.h"
 uint64_t timg_cpu_features(void)
 {
-    uint64_t f = 0u;
-    uint32_t r[4];
-    timg_cpuid(0u, 0u, r); uint32_t max_leaf = r[0];
-    timg_cpuid(0x80000000u, 0u, r); uint32_t max_ext = r[0];
-    if (max_leaf < 1u) { return 0u; }
-
-    timg_cpuid(1u, 0u, r);
-    if ((r[2] & (1u << 20)) != 0u) { f |= TIMG_X86_SSE42; }
-    if ((r[2] & (1u << 23)) != 0u) { f |= TIMG_X86_POPCNT; }
-    int ymm_ok = ((r[2] & (1u << 28)) != 0u) && ((r[2] & (1u << 27)) != 0u) &&
-                 ((timg_xgetbv0() & 0x6u) == 0x6u);
-    if (max_leaf >= 7u) {
-        timg_cpuid(7u, 0u, r);
-        if ((r[1] & (1u << 3)) != 0u)           { f |= TIMG_X86_BMI1; }
-        if ((r[1] & (1u << 8)) != 0u)           { f |= TIMG_X86_BMI2; }
-        if (ymm_ok && (r[1] & (1u << 5)) != 0u) { f |= TIMG_X86_AVX2; }
-    }
-    if (max_ext >= 0x80000001u) {
-        timg_cpuid(0x80000001u, 0u, r);
-        if ((r[2] & (1u << 5)) != 0u) { f |= TIMG_X86_LZCNT; }
-    }
-    return f;
+    return toks_detect_cpu(TOKS_FEAT_AVX512_TIER | TOKS_FEAT_NEON_TIER);
 }
-
-#elif defined(TIMG_ARCH_ARM64)
-
-uint64_t timg_cpu_features(void)
-{
-#if defined(_WIN32)
-#  ifndef PF_ARM_V8_CRC32_INSTRUCTIONS_AVAILABLE
-#    define PF_ARM_V8_CRC32_INSTRUCTIONS_AVAILABLE 31
-#  endif
-    return TIMG_ARM64_NEON |
-           (IsProcessorFeaturePresent(PF_ARM_V8_CRC32_INSTRUCTIONS_AVAILABLE) ? TIMG_ARM64_CRC32 : 0u);
-#elif defined(__APPLE__)
-    int v = 0; size_t len = sizeof v;
-    int crc = (sysctlbyname("hw.optional.armv8_crc32", &v, &len, NULL, 0) == 0 && v != 0);
-    return TIMG_ARM64_NEON | (crc ? TIMG_ARM64_CRC32 : 0u);
-#elif defined(__linux__)
-#  ifndef HWCAP_ASIMD
-#    define HWCAP_ASIMD (1ul << 1)
-#  endif
-#  ifndef HWCAP_CRC32
-#    define HWCAP_CRC32 (1ul << 7)
-#  endif
-    unsigned long h = getauxval(AT_HWCAP);
-    return ((h & HWCAP_ASIMD) ? TIMG_ARM64_NEON : 0u) | ((h & HWCAP_CRC32) ? TIMG_ARM64_CRC32 : 0u);
-#elif defined(__ARM_NEON)
-    return TIMG_ARM64_NEON;
+#elif defined(TIMG_ARCH_ARM64) && defined(__ARM_NEON)
+uint64_t timg_cpu_features(void) { return TOKS_ARM64_NEON; }
 #else
-    return 0u;
+uint64_t timg_cpu_features(void) { return 0; }
 #endif
-}
-
-#else
-uint64_t timg_cpu_features(void) { return 0u; }
-#endif
-
-/* ---- exact IEEE-754 float32 -> bfloat16 round-to-nearest-even ---------------------------------------- */
-
-uint16_t timg_f32_to_bf16_rne(float f)
-{
-    uint32_t bits = 0u;
-    memcpy(&bits, &f, sizeof bits);
-    if ((bits & 0x7FFFFFFFu) > 0x7F800000u) { return (uint16_t)((bits >> 16) | 0x0040u); }
-    return (uint16_t)((bits + 0x00007FFFu + ((bits >> 16) & 1u)) >> 16);
-}
 
 /* ---- strict, bounded, non-recursive RFC 8259 JSON parser --------------------------------------------- */
 
@@ -600,9 +510,9 @@ static int64_t resolve_tier(uint32_t want, uint64_t feat, const char **why)
 
     int have_neon = 0, have_avx2 = 0;
 #if defined(TIMG_ARCH_ARM64)
-    have_neon = (feat & TIMG_ARM64_NEON) != 0u;
+    have_neon = (feat & TOKS_ARM64_NEON) != 0u;
 #elif defined(TIMG_ARCH_X86_64)
-    have_avx2 = (feat & TIMG_X86_AVX2) != 0u;
+    have_avx2 = (feat & TOKS_X86_AVX2) != 0u;
 #else
     (void)feat;
 #endif
@@ -1122,10 +1032,15 @@ TOKS_IMG_API int64_t toks_img_load_mem(toks_img_ctx **out, const void *data, uin
     if (rc < 0) { free(ctx); return fail_diag(opts, rc, why); }
     ctx->tier = (uint32_t)rc;
 
-    ctx->codecs = TOKS_IMG_CODEC_PNG | TOKS_IMG_CODEC_GIF;
-    timg_jpeg_bind(&ctx->jpeg); if (ctx->jpeg.ready) { ctx->codecs |= TOKS_IMG_CODEC_JPEG; }
+    ctx->codecs = TOKS_IMG_CODEC_PNG | TOKS_IMG_CODEC_GIF | TOKS_IMG_CODEC_JPEG;
     timg_webp_bind(&ctx->webp); if (ctx->webp.ready) { ctx->codecs |= TOKS_IMG_CODEC_WEBP; }
 
+#if defined(TIMG_JPEG_NATIVE)
+    ctx->jpeg_ops = timg_jpeg_select_ops(ctx);
+    if (ctx->jpeg_ops) {
+        ctx->jpeg_codebooks = ctx->jpeg_ops->make_codebooks();
+    }
+#endif
     *out = ctx;
     if (opts != NULL) { timg_set_diag(opts->diag, 0, NULL); }
     return 0;
@@ -1227,7 +1142,13 @@ TOKS_IMG_API int64_t toks_img_load(toks_img_ctx **out, const char *path, const t
 }
 
 TOKS_IMG_API void toks_img_unload(toks_img_ctx *ctx)
-{ if (ctx != NULL) { timg_jpeg_unbind(&ctx->jpeg); timg_webp_unbind(&ctx->webp); free(ctx); } }
+{
+    if (ctx != NULL) {
+        timg_webp_unbind(&ctx->webp);
+        free(ctx->jpeg_codebooks);
+        free(ctx);
+    }
+}
 
 TOKS_IMG_API int64_t toks_img_get_info(const toks_img_ctx *ctx, toks_img_info *out)
 {
