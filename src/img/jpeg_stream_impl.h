@@ -2566,10 +2566,20 @@ static inline __m128i expand_422(const uint8_t *p, int first, int last)
                          : _mm_loadl_epi64((const __m128i *)(p - 1));
     __m128i next = last ? _mm_shuffle_epi8(bytes, _mm_setr_epi8(1, 2, 3, 4, 5, 6, 7, 7, 0, 0, 0, 0, 0, 0, 0, 0))
                         : _mm_loadl_epi64((const __m128i *)(p + 1));
+#if defined(TIMG_JPEG_AVX2_ONLY)
+    /* Compute 3 * current + neighbor for eight chroma samples at once. */
+    __m128i weights = _mm_set1_epi16(0x0103);
+    __m128i left = _mm_maddubs_epi16(_mm_unpacklo_epi8(bytes, prev), weights);
+    __m128i right = _mm_maddubs_epi16(_mm_unpacklo_epi8(bytes, next), weights);
+    left = _mm_srli_epi16(_mm_add_epi16(left, _mm_set1_epi16(1)), 2);
+    right = _mm_srli_epi16(_mm_add_epi16(right, _mm_set1_epi16(2)), 2);
+    return _mm_or_si128(left, _mm_slli_epi16(right, 8));
+#else
     __m128i u = _mm_cvtepu8_epi16(bytes), triple = _mm_add_epi16(u, _mm_slli_epi16(u, 1));
     __m128i left = _mm_srli_epi16(_mm_add_epi16(_mm_add_epi16(triple, _mm_cvtepu8_epi16(prev)), _mm_set1_epi16(1)), 2);
     __m128i right = _mm_srli_epi16(_mm_add_epi16(_mm_add_epi16(triple, _mm_cvtepu8_epi16(next)), _mm_set1_epi16(2)), 2);
     return _mm_or_si128(left, _mm_slli_epi16(right, 8));
+#endif
 }
 #endif
 
@@ -2826,10 +2836,10 @@ static int64_t timg_native_jpeg_raw(const toks_img_ctx *ctx, const uint8_t *data
     if (!rc) {
         unsigned bpp = s->components;
         pix = malloc((size_t)s->w * s->h * bpp);
-#if defined(TIMG_ARCH_ARM64)
-#if defined(__linux__)
+#if (defined(TIMG_ARCH_ARM64) && defined(__linux__)) || defined(TIMG_JPEG_AVX2_ONLY)
         s->omit_tile_tags = s->spans == NULL;
 #endif
+#if defined(TIMG_ARCH_ARM64)
         if (!s->single_row && s->scale == 2)
             s->chroma_rows = malloc(2u * (size_t)s->w);
 #endif

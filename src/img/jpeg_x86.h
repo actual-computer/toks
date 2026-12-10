@@ -103,16 +103,26 @@ static inline int idct(const int16_t *v, uint8_t *dst, size_t pitch, unsigned ma
     axis_words(r, maxrow < 4, 11);
     transpose_words(r);
     axis_words(r, horizontal < 16, 18);
-    transpose_words(r);
     if (sum > 1400) {
         for (unsigned i = 0; i < 8; i++)
             peak = _mm_max_epi16(peak, _mm_abs_epi16(r[i]));
         if (_mm_movemask_epi8(_mm_cmpgt_epi16(peak, _mm_set1_epi16(380))))
             return 0;
     }
-    for (unsigned i = 0; i < 8; i++) {
-        __m128i p = _mm_add_epi16(r[i], _mm_set1_epi16(128));
-        _mm_storel_epi64((void *)(dst + i * pitch), _mm_packus_epi16(p, p));
+    /* Narrow column pairs before the byte transpose. Flipping the sign bit
+     * after signed saturation is equivalent to clamping the level-shifted sample. */
+    __m128i c04 = _mm_packs_epi16(r[0], r[4]), c15 = _mm_packs_epi16(r[1], r[5]);
+    __m128i c26 = _mm_packs_epi16(r[2], r[6]), c37 = _mm_packs_epi16(r[3], r[7]);
+    __m128i c01 = _mm_unpacklo_epi8(c04, c15), c45 = _mm_unpackhi_epi8(c04, c15);
+    __m128i c23 = _mm_unpacklo_epi8(c26, c37), c67 = _mm_unpackhi_epi8(c26, c37);
+    __m128i left0 = _mm_unpacklo_epi16(c01, c23), right0 = _mm_unpacklo_epi16(c45, c67);
+    __m128i left4 = _mm_unpackhi_epi16(c01, c23), right4 = _mm_unpackhi_epi16(c45, c67);
+    __m128i rows[4] = {_mm_unpacklo_epi32(left0, right0), _mm_unpackhi_epi32(left0, right0),
+                       _mm_unpacklo_epi32(left4, right4), _mm_unpackhi_epi32(left4, right4)};
+    for (unsigned i = 0; i < 4; i++) {
+        __m128i bytes = _mm_xor_si128(rows[i], _mm_set1_epi8((char)0x80));
+        _mm_storel_epi64((void *)(dst + (2 * i) * pitch), bytes);
+        _mm_storeh_pd((double *)(void *)(dst + (2 * i + 1) * pitch), _mm_castsi128_pd(bytes));
     }
     return 1;
 }
