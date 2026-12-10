@@ -2093,6 +2093,68 @@ static void timg_torch_sink_row(const toks_img_ctx *ctx, const float *frow, uint
     }
 }
 
+/* Keep opaque grayscale in a single plane through the separable filter.
+ * RGB normalization can still differ by output channel. */
+static void timg_torch_gray_hrow(const uint8_t *src, float *dst, const timg_fco *co)
+{
+    for (uint32_t x = 0; x < co->outsize; x++) {
+        int32_t begin = co->bounds[2u*x], count = co->bounds[2u*x + 1u];
+        const float *weights = co->kk + (size_t)x * (size_t)co->ksize;
+        float value = 0.0f;
+        for (int32_t i = 0; i < count; i++)
+            value += src[begin + i] * weights[i];
+        dst[x] = value;
+    }
+}
+
+#if defined(TIMG_ARCH_X86_64)
+static TIMG_TARGET_AVX2 size_t timg_gray_norm_avx2(const toks_img_ctx *ctx, unsigned c,
+                                                   const float *src, size_t width,
+                                                   float *f32, uint16_t *bf16)
+{
+    const __m256 rf = _mm256_set1_ps((float)ctx->rescale_factor);
+    const __m256 mean = _mm256_set1_ps(ctx->mean_f[c]), std = _mm256_set1_ps(ctx->std_f[c]);
+    size_t x = 0;
+    for (; x + 8 <= width; x += 8) {
+        __m256 v = _mm256_loadu_ps(src + x);
+        if (ctx->do_rescale)
+            v = ctx->rescale_factor == 1.0 / 255.0 ? _mm256_div_ps(v, _mm256_set1_ps(255.0f)) : _mm256_mul_ps(v, rf);
+        if (ctx->do_normalize)
+            v = _mm256_div_ps(_mm256_sub_ps(v, mean), std);
+        if (f32) _mm256_storeu_ps(f32 + x, v);
+        else _mm_storeu_si128((__m128i *)(void *)(bf16 + x), timg_avx2_f32x8_to_bf16_rne(v));
+    }
+    return x;
+}
+#endif
+
+static void timg_torch_gray_chw(const toks_img_ctx *ctx, const float *src, size_t width,
+                                size_t plane, size_t offset, float *f32, uint16_t *bf16)
+{
+    int scale = ctx->do_rescale != 0u, norm = ctx->do_normalize != 0u;
+    int div255 = scale && ctx->rescale_factor == 1.0 / 255.0;
+    for (unsigned c = 0; c < 3; c++) {
+        size_t start = c * plane + offset;
+        if (c && (!norm || (memcmp(ctx->mean_f + c, ctx->mean_f, sizeof(float)) == 0 &&
+                            memcmp(ctx->std_f + c, ctx->std_f, sizeof(float)) == 0))) {
+            if (f32) memcpy(f32 + start, f32 + offset, width * sizeof(float));
+            else memcpy(bf16 + start, bf16 + offset, width * sizeof(uint16_t));
+            continue;
+        }
+        size_t x = 0;
+#if defined(TIMG_ARCH_X86_64)
+        if (timg_use_avx2(ctx))
+            x = timg_gray_norm_avx2(ctx, c, src, width, f32 ? f32 + start : NULL, bf16 ? bf16 + start : NULL);
+#endif
+        for (; x < width; x++) {
+            float v = timg_norm_one_f32(src[x], scale, div255, (float)ctx->rescale_factor,
+                                        norm, ctx->mean_f[c], ctx->std_f[c]);
+            if (f32) f32[start + x] = v;
+            else bf16[start + x] = timg_f32_to_bf16_local(v);
+        }
+    }
+}
+
 static int64_t timg_torch_resize_stream(const toks_img_ctx *ctx, const toks_img_raw *raw,
                                         uint32_t nw, uint32_t nh, int sink_kind,
                                         uint8_t *out_rgb, uint64_t stride, float *out_f32, uint16_t *out_bf16)
@@ -2143,7 +2205,8 @@ static int64_t timg_torch_resize_stream(const toks_img_ctx *ctx, const toks_img_
     uint8_t *prep_rgbx = NULL, *ring_raw = NULL, *out_row_raw = NULL;
     const float **row_ptrs = NULL;
     int64_t rc = 0;
-    const size_t in_rgbx_bytes = (size_t)w * 4u, out_row_floats = (size_t)nw * 4u;
+    const int gray = need_v && raw->mode == TOKS_IMG_MODE_L && !raw->has_trns && sink_kind != TIMG_SINK_RGB8;
+    const size_t in_rgbx_bytes = (size_t)w * 4u, out_row_floats = (size_t)nw * (gray ? 1u : 4u);
 
     if (need_h && (rc = timg_torch_co_build(w, nw, &co_h)) != 0) { goto cleanup; }
 
@@ -2182,7 +2245,7 @@ static int64_t timg_torch_resize_stream(const toks_img_ctx *ctx, const toks_img_
         !timg_mul_u64(rf, sizeof(float), &rb) || !timg_mul_u64((uint64_t)out_row_floats, sizeof(float), &ob) ||
         !timg_mul_u64((uint64_t)in_rgbx_bytes, need_h ? 2ull : 1ull, &pb)) { rc = TOKS_IMG_E_LIMIT; goto cleanup; }
     if ((rc = timg_alloc_buf(rb, &ring_raw)) != 0 || (rc = timg_alloc_buf(ob, &out_row_raw)) != 0 ||
-        (rc = timg_alloc_buf(pb, &prep_rgbx)) != 0) { goto cleanup; }
+        (!gray && (rc = timg_alloc_buf(pb, &prep_rgbx)) != 0)) { goto cleanup; }
     row_ptrs = (const float **)malloc(ksize_v * sizeof(const float *));
     if (row_ptrs == NULL) { rc = TOKS_IMG_E_NOMEM; goto cleanup; }
 
@@ -2193,7 +2256,13 @@ static int64_t timg_torch_resize_stream(const toks_img_ctx *ctx, const toks_img_
         if (ymin > next_sy) { next_sy = ymin; }
         while (next_sy < ymin + count) {
             size_t slot0 = (size_t)(uint32_t)next_sy % ring_cap;
-            if (need_h) {
+            if (gray) {
+                const uint8_t *src = raw->pix + (size_t)next_sy * w;
+                float *dst = ring + slot0 * out_row_floats;
+                if (need_h) timg_torch_gray_hrow(src, dst, &co_h);
+                else for (uint32_t x = 0; x < w; x++) dst[x] = (float)src[x];
+                next_sy++;
+            } else if (need_h) {
                 int pair = (next_sy + 1 < ybox_last) && (slot0 + 1u < ring_cap) &&
                            ((size_t)(uint32_t)(next_sy + 1 - ymin) < ring_cap);
                 timg_torch_prep_rgbx_row(ctx, raw, (uint32_t)next_sy, prep_rgbx);
@@ -2213,7 +2282,10 @@ static int64_t timg_torch_resize_stream(const toks_img_ctx *ctx, const toks_img_
         }
         for (int32_t t = 0; t < count; t++) { row_ptrs[t] = ring + ((size_t)(uint32_t)(ymin + t) % ring_cap) * out_row_floats; }
         timg_vf32_row(ctx, row_ptrs, count, co_v.kk + (size_t)yy * ksize_v, out_row, out_row_floats);
-        timg_torch_sink_row(ctx, out_row, yy, nw, nh, sink_kind, out_rgb, stride, out_f32, out_bf16);
+        if (gray)
+            timg_torch_gray_chw(ctx, out_row, nw, (size_t)nw * nh, (size_t)yy * nw, out_f32, out_bf16);
+        else
+            timg_torch_sink_row(ctx, out_row, yy, nw, nh, sink_kind, out_rgb, stride, out_f32, out_bf16);
     }
 
 cleanup:
