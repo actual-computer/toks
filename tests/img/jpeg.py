@@ -165,6 +165,24 @@ def check_without_libjpeg(lib, auto, scalar, info):
                     assert geo.tensor_elems == n and guard.value == b"unchanged"
                     assert fn(auto, blob, len(blob) // 2, None, 0, None) < 0
                 count += 1
+    # Moderately compressed large images exercise the dense AVX2 reader.
+    # Flat runs meet a textured stripe on both MCU-aligned and odd edges.
+    large = np.empty((1023, 1031, 3), dtype=np.uint8)
+    large[:] = [25, 119, 203]
+    large[511:] = [177, 51, 9]
+    large[:, 449:569] = rng.integers(256, size=(1023, 120, 3), dtype=np.uint8)
+    for sampling in (0, 1, 2):
+        stream = io.BytesIO()
+        Image.fromarray(large).save(stream, "JPEG", quality=95, subsampling=sampling)
+        blob = stream.getvalue()
+        oracle = Image.open(io.BytesIO(blob))
+        digest = hashlib.sha256(oracle.tobytes()).digest()
+        assert check(lib, auto, blob, "decode", 3, 0)[1] == digest, sampling
+        png = io.BytesIO()
+        oracle.save(png, "PNG")
+        for kind in ("rgb", "bf16", "f32"):
+            assert check(lib, auto, blob, kind, 3, 255) == check(lib, scalar, png.getvalue(), kind, 3, 0), sampling
+        count += 1
     # Some encoders leave padding, including a stuffed FF, between segments.
     # The next marker still defines the same image and its dimensions.
     stream = io.BytesIO()

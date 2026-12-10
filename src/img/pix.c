@@ -2522,6 +2522,23 @@ static TIMG_TARGET_AVX2 void timg_store_nt_bytes_avx2(uint8_t *d, const uint8_t 
     if (i < bytes) { memcpy(d + i, s + i, bytes - i); }
 }
 
+/* The 14x14 FP32 plane has 196 elements. Two temporal copies occupy exactly
+ * 49 AVX2 vectors. Join the end and beginning in the one straddling vector
+ * so that both copies can be streamed from the original normalized plane. */
+static TIMG_TARGET_AVX2 void timg_stream_patch14_pair(float *dst, const float *src)
+{
+    const unsigned plane = 14u * 14u;
+    for (unsigned c = 0; c < 3; c++, src += 2u * plane, dst += 2u * plane) {
+        for (unsigned i = 0; i < plane - 4u; i += 8)
+            _mm256_stream_ps(dst + i, _mm256_loadu_ps(src + i));
+        __m256 edge = _mm256_castps128_ps256(_mm_loadu_ps(src + plane - 4u));
+        edge = _mm256_insertf128_ps(edge, _mm_loadu_ps(src), 1);
+        _mm256_stream_ps(dst + plane - 4u, edge);
+        for (unsigned i = 4; i < plane; i += 8)
+            _mm256_stream_ps(dst + plane + i, _mm256_loadu_ps(src + i));
+    }
+}
+
 static TIMG_TARGET_AVX2 void timg_zero_nt_bytes_avx2(uint8_t *d, size_t bytes)
 {
     if (bytes < 128u) { memset(d, 0, bytes); return; }
@@ -2905,6 +2922,19 @@ static void timg_norm_row_hwc_bf16(const toks_img_ctx *ctx, const uint8_t *s, ui
 #define TIMG_DIRECT_ARM_ROWS 0
 #endif
 
+static inline int timg_try_stream_patch14_pair(void *dst, const void *src, int use_nt)
+{
+#if defined(TIMG_ARCH_X86_64)
+    if (use_nt && ((uintptr_t)dst & 31u) == 0) {
+        timg_stream_patch14_pair(dst, src);
+        return 1;
+    }
+#else
+    (void)dst; (void)src; (void)use_nt;
+#endif
+    return 0;
+}
+
 #define TIMG_PATCHIFY_STRIP_IMPL(NAME, T, SIMD_NORM, NORM_PLANAR, NORM_HWC, STORE_LINE, ZERO_LINE)      \
 static void NAME(const toks_img_ctx *ctx, const toks_img_geo *geo,                                      \
                  const uint8_t *strip, uint64_t strip_stride, uint32_t src_bpp,                         \
@@ -2957,6 +2987,10 @@ static void NAME(const toks_img_ctx *ctx, const toks_img_geo *geo,              
                             T *dr = pbuf, *dg = pbuf + tpp, *db = pbuf + tpp * 2u;                      \
                             for (uint32_t dy = 0u; dy < p; dy++, dr += p, dg += p, db += p, s += stride_sz) { \
                                 NORM_PLANAR(ctx, s, src_bpp, p, dr, dg, db, simd_norm);                 \
+                            }                                                                           \
+                            if (sizeof(T) == sizeof(float) && tp == 2u && p == 14u &&                   \
+                                timg_try_stream_patch14_pair(patch_out, pbuf, use_nt)) {                \
+                                continue;                                                               \
                             }                                                                           \
                             for (uint32_t c = 0u; c < 3u; c++) {                                        \
                                 T *base = pbuf + (size_t)c * tpp;                                       \

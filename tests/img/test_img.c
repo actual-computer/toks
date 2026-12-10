@@ -714,6 +714,41 @@ static void test_threads(const toks_img_ctx *ctx)
 
 /* ---- Multi-family offline tests: Qwen2.5-VL, Qwen3-VL, GLM-4.5V, GLM-5.3, Nemotron, SigLIP, CLIP, Gemma 4 */
 
+/* Exercise both the aligned streaming write and the unaligned output fallback on
+ * a temporal tensor large enough to cross the non-temporal store threshold. */
+static void test_temporal_patch_output(const toks_img_ctx *automatic, const toks_img_ctx *scalar)
+{
+    toks_img_geo g;
+    int64_t rc = toks_img_geometry(automatic, 448, 448, &g);
+    CHECK(rc == 0, "temporal patch geometry");
+    if (rc != 0) return;
+    size_t bytes = (size_t)g.tensor_elems * sizeof(float);
+    uint8_t *rgb = malloc((size_t)g.rgb_bytes);
+    float *reference = malloc(bytes);
+    uint8_t *allocation = malloc(bytes + 128u);
+    CHECK(rgb && reference && allocation, "temporal patch buffers");
+    if (rgb && reference && allocation) {
+        uint64_t seed = 12345;
+        for (size_t i = 0; i < (size_t)g.rgb_bytes; i++)
+            rgb[i] = (uint8_t)xorshift64(&seed);
+        uint64_t stride = 3u * (uint64_t)g.padded_w;
+        rc = toks_img_patchify_f32(scalar, &g, rgb, stride, reference, g.tensor_elems);
+        CHECK(rc == (int64_t)g.tensor_elems, "temporal patch scalar output");
+        uintptr_t aligned = ((uintptr_t)allocation + 64u) & ~(uintptr_t)63u;
+        for (unsigned offset = 0; offset < 32; offset += sizeof(float)) {
+            uint8_t *dst = (uint8_t *)(aligned + offset);
+            memset(allocation, 0xa5, bytes + 128u);
+            rc = toks_img_patchify_f32(automatic, &g, rgb, stride, (float *)(void *)dst, g.tensor_elems);
+            CHECK(rc == (int64_t)g.tensor_elems && memcmp(dst, reference, bytes) == 0,
+                  "temporal patch output offset=%u", offset);
+            CHECK(dst[-1] == 0xa5 && dst[bytes] == 0xa5, "temporal patch bounds offset=%u", offset);
+        }
+    }
+    free(allocation);
+    free(reference);
+    free(rgb);
+}
+
 static void test_multi_families(void)
 {
     static const struct {
@@ -829,6 +864,9 @@ static void test_multi_families(void)
         CHECK(toks_img_load_mem(&cs, fams[i].json, strlen(fams[i].json), &os) == 0,
               "fam[%s] load scalar: %s", fams[i].name, diag.what);
         if (!ca || !cs) { toks_img_unload(ca); toks_img_unload(cs); continue; }
+
+        if (strcmp(fams[i].name, "qwen25vl") == 0)
+            test_temporal_patch_output(ca, cs);
 
         toks_img_info info;
         info.size = sizeof(info);

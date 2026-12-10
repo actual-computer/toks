@@ -1448,8 +1448,15 @@ static int prepare_dense_stream(jscan *s)
 #endif
         if (!s->component[i].ac->dense || s->component[i].dc->look != LOOK || !s->small_quant[i])
             return 0;
-        if (!s->unit_quant[i] && (size_t)(s->end - s->p) < pixels / 3)
+        if (!s->unit_quant[i] && (size_t)(s->end - s->p) < pixels / 3) {
+#if defined(TIMG_JPEG_AVX2_ONLY)
+            /* A large color scan amortizes unstuffing even at lower bit rates.
+             * Its unchanged MCU runs are still filled in one operation. */
+            if (s->components == 3 && pixels >= (1u << 20) && (size_t)(s->end - s->p) >= pixels / 12)
+                continue;
+#endif
             return 0;
+        }
     }
     /* A small image visits each prefix too rarely to amortize fetching the wider table. */
     int small = pixels <= 65536;
@@ -1638,6 +1645,18 @@ static inline unsigned dense_offset(unsigned i)
 #endif
 }
 
+static inline int dense_dc_block(const jscan *s, unsigned c, int dc, uint8_t *dst, size_t pitch, int16_t *flat)
+{
+    int scaled = dc * s->component[c].quant[0];
+    if (scaled < -2048 || scaled > 2047)
+        return 0;
+    uint8_t sample = clip(128 + ((scaled + 4) >> 3));
+    *flat = sample;
+    for (unsigned y = 0; y < 8; y++)
+        memset(dst + y * pitch, sample, 8);
+    return 1;
+}
+
 static inline __attribute__((always_inline)) int dense_coefficients(jscan *s, unsigned c, uint8_t *dst, size_t pitch,
                                                                     int16_t *flat, unsigned offset)
 {
@@ -1660,6 +1679,12 @@ static inline __attribute__((always_inline)) int dense_coefficients(jscan *s, un
     uint64_t reservoir = __builtin_bswap64(initial) << (pos & 7);
     unsigned available = 64u - (unsigned)(pos & 7);
     const jtable *ac = s->component[c].ac;
+#if defined(TIMG_JPEG_AVX2_ONLY)
+    if (ac->zero_width && (reservoir >> (64 - ac->zero_width)) == ac->zero_code) {
+        s->dense_pos = pos + ac->zero_width;
+        return s->dense_pos <= s->dense_length && dense_dc_block(s, c, dc, dst, pitch, flat);
+    }
+#endif
     int16_t zig[64] = {0};
     zig[0] = (int16_t)dc;
     unsigned i = 1;
@@ -1752,16 +1777,8 @@ static inline __attribute__((always_inline)) int dense_coefficients(jscan *s, un
     s->dense_pos = pos;
     if (pos > s->dense_length)
         return 0;
-    if (i == 1) {
-        int dequantized = dc * s->component[c].quant[0];
-        if (dequantized < -2048 || dequantized > 2047)
-            return 0;
-        uint8_t sample = clip(128 + ((dequantized + 4) >> 3));
-        *flat = sample;
-        for (unsigned y = 0; y < 8; y++)
-            memset(dst + y * pitch, sample, 8);
-        return 1;
-    }
+    if (i == 1)
+        return dense_dc_block(s, c, dc, dst, pitch, flat);
 #if defined(TIMG_ARCH_ARM64) && defined(__linux__)
     /* Dense scans have quantizers <= 16 and AC magnitudes <= 1023,
      * so the products fit in signed halfwords, including the DC term. */
@@ -1849,6 +1866,15 @@ static int16_t *tile_tags(jscan *s, unsigned band, unsigned c)
 }
 static inline int take_flat_mcu(jscan *s)
 {
+#if defined(TIMG_JPEG_AVX2_ONLY)
+    if (s->dense_data) {
+        if (s->dense_pos + s->flat_len > s->dense_length ||
+            (dense_peek(s->dense_data, s->dense_pos) >> (32u - s->flat_len)) != s->flat_code)
+            return 0;
+        s->dense_pos += s->flat_len;
+        return 1;
+    }
+#endif
     if (s->nbits < s->flat_len && s->nbits >= 24) {
         if (s->p < s->end && s->p[0] != 255) {
             s->bits |= (uint64_t)*s->p++ << (56 - s->nbits);
@@ -1998,7 +2024,11 @@ static int decode_single_row_band(jscan *s)
     for (unsigned m = 0; m < s->cols; m++) {
         if (s->restart_interval && !restart_mcu(s))
             return 0;
+#if defined(TIMG_JPEG_AVX2_ONLY)
+        if (s->flat_len <= 32 && take_flat_mcu(s)) {
+#else
         if (!s->dense_data && s->flat_len <= 32 && take_flat_mcu(s)) {
+#endif
             unsigned limit = s->cols - m, run = 1;
             if (s->restart_interval && limit > s->until_restart + 1)
                 limit = s->until_restart + 1;
@@ -2042,7 +2072,17 @@ static int decode_band(jscan *s)
     uint8_t *planes[3] = {plane(s, s->decoded, 0), plane(s, s->decoded, 1), plane(s, s->decoded, 2)};
 #endif
     if (s->dense_data) {
-        for (unsigned m = 0; m < s->cols; m++)
+        for (unsigned m = 0; m < s->cols; m++) {
+#if defined(TIMG_JPEG_AVX2_ONLY)
+            if (s->flat_len <= 32 && take_flat_mcu(s)) {
+                unsigned run = 1;
+                while (run < s->cols - m && take_flat_mcu(s))
+                    run++;
+                write_flat_run(s, m, run);
+                m += run - 1;
+                continue;
+            }
+#endif
             for (unsigned c = 0; c < 3; c++) {
                 unsigned k = c ? 1 : s->scale;
                 uint8_t *dst = plane(s, s->decoded, c) + m * k * 8;
@@ -2053,6 +2093,7 @@ static int decode_band(jscan *s)
                                          tags + by * s->cols * k + bx))
                             return 0;
             }
+        }
         s->decoded++;
         return 1;
     }
