@@ -1146,6 +1146,58 @@ png_unfilter_w8x_t(const uint8_t *const *raw_in, const uint8_t *prev, uint8_t *c
     return 0;
 }
 
+/* One function per instance (p: all rows Paeth, g: any filters; lane width 1, 2, 4 or 8 bytes). Inlined together
+ * into one dispatcher, the compiler built slower code for the 4-byte ones (8-bit RGB and RGBA) on x86-64: about 1%
+ * more decode time than master's kernel there, up to 3% on some images. */
+static TIMG_TARGET_AVX2 __attribute__((noinline)) int
+png_unfilter_w8x_p1(const uint8_t *const *raw, const uint8_t *prev, uint8_t *const *dst, size_t w, size_t bpp,
+                     uint32_t nrows, uint8_t *scratch)
+{
+    return png_unfilter_w8x_t(raw, prev, dst, w, bpp, nrows, scratch, 1, 1u);
+}
+static TIMG_TARGET_AVX2 __attribute__((noinline)) int
+png_unfilter_w8x_p2(const uint8_t *const *raw, const uint8_t *prev, uint8_t *const *dst, size_t w, size_t bpp,
+                     uint32_t nrows, uint8_t *scratch)
+{
+    return png_unfilter_w8x_t(raw, prev, dst, w, bpp, nrows, scratch, 1, 2u);
+}
+static TIMG_TARGET_AVX2 __attribute__((noinline)) int
+png_unfilter_w8x_p4(const uint8_t *const *raw, const uint8_t *prev, uint8_t *const *dst, size_t w, size_t bpp,
+                     uint32_t nrows, uint8_t *scratch)
+{
+    return png_unfilter_w8x_t(raw, prev, dst, w, bpp, nrows, scratch, 1, 4u);
+}
+static TIMG_TARGET_AVX2 __attribute__((noinline)) int
+png_unfilter_w8x_p8(const uint8_t *const *raw, const uint8_t *prev, uint8_t *const *dst, size_t w, size_t bpp,
+                     uint32_t nrows, uint8_t *scratch)
+{
+    return png_unfilter_w8x_t(raw, prev, dst, w, bpp, nrows, scratch, 1, 8u);
+}
+static TIMG_TARGET_AVX2 __attribute__((noinline)) int
+png_unfilter_w8x_g1(const uint8_t *const *raw, const uint8_t *prev, uint8_t *const *dst, size_t w, size_t bpp,
+                     uint32_t nrows, uint8_t *scratch)
+{
+    return png_unfilter_w8x_t(raw, prev, dst, w, bpp, nrows, scratch, 0, 1u);
+}
+static TIMG_TARGET_AVX2 __attribute__((noinline)) int
+png_unfilter_w8x_g2(const uint8_t *const *raw, const uint8_t *prev, uint8_t *const *dst, size_t w, size_t bpp,
+                     uint32_t nrows, uint8_t *scratch)
+{
+    return png_unfilter_w8x_t(raw, prev, dst, w, bpp, nrows, scratch, 0, 2u);
+}
+static TIMG_TARGET_AVX2 __attribute__((noinline)) int
+png_unfilter_w8x_g4(const uint8_t *const *raw, const uint8_t *prev, uint8_t *const *dst, size_t w, size_t bpp,
+                     uint32_t nrows, uint8_t *scratch)
+{
+    return png_unfilter_w8x_t(raw, prev, dst, w, bpp, nrows, scratch, 0, 4u);
+}
+static TIMG_TARGET_AVX2 __attribute__((noinline)) int
+png_unfilter_w8x_g8(const uint8_t *const *raw, const uint8_t *prev, uint8_t *const *dst, size_t w, size_t bpp,
+                     uint32_t nrows, uint8_t *scratch)
+{
+    return png_unfilter_w8x_t(raw, prev, dst, w, bpp, nrows, scratch, 0, 8u);
+}
+
 /* bpp 1..8 (whole bytes: 8- and 16-bit samples) */
 static TIMG_TARGET_AVX2 int png_unfilter_w8_avx2(const uint8_t *const *raw, const uint8_t *prev, uint8_t *const *dst,
                                                  size_t w, size_t bpp, uint32_t nrows, uint8_t *scratch)
@@ -1156,14 +1208,14 @@ static TIMG_TARGET_AVX2 int png_unfilter_w8_avx2(const uint8_t *const *raw, cons
     }
     uint32_t lw = bpp <= 2u ? (uint32_t)bpp : bpp <= 4u ? 4u : 8u;
     switch (lw) {
-    case 1u: return paeth ? png_unfilter_w8x_t(raw, prev, dst, w, bpp, nrows, scratch, 1, 1u)
-                          : png_unfilter_w8x_t(raw, prev, dst, w, bpp, nrows, scratch, 0, 1u);
-    case 2u: return paeth ? png_unfilter_w8x_t(raw, prev, dst, w, bpp, nrows, scratch, 1, 2u)
-                          : png_unfilter_w8x_t(raw, prev, dst, w, bpp, nrows, scratch, 0, 2u);
-    case 4u: return paeth ? png_unfilter_w8x_t(raw, prev, dst, w, bpp, nrows, scratch, 1, 4u)
-                          : png_unfilter_w8x_t(raw, prev, dst, w, bpp, nrows, scratch, 0, 4u);
-    default: return paeth ? png_unfilter_w8x_t(raw, prev, dst, w, bpp, nrows, scratch, 1, 8u)
-                          : png_unfilter_w8x_t(raw, prev, dst, w, bpp, nrows, scratch, 0, 8u);
+    case 1u: return paeth ? png_unfilter_w8x_p1(raw, prev, dst, w, bpp, nrows, scratch)
+                          : png_unfilter_w8x_g1(raw, prev, dst, w, bpp, nrows, scratch);
+    case 2u: return paeth ? png_unfilter_w8x_p2(raw, prev, dst, w, bpp, nrows, scratch)
+                          : png_unfilter_w8x_g2(raw, prev, dst, w, bpp, nrows, scratch);
+    case 4u: return paeth ? png_unfilter_w8x_p4(raw, prev, dst, w, bpp, nrows, scratch)
+                          : png_unfilter_w8x_g4(raw, prev, dst, w, bpp, nrows, scratch);
+    default: return paeth ? png_unfilter_w8x_p8(raw, prev, dst, w, bpp, nrows, scratch)
+                          : png_unfilter_w8x_g8(raw, prev, dst, w, bpp, nrows, scratch);
     }
 }
 #endif /* TIMG_ARCH_X86_64 */
