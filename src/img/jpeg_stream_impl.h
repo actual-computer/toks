@@ -1645,6 +1645,11 @@ static inline unsigned dense_offset(unsigned i)
 #endif
 }
 
+/* AVX2 shares this fill between its early and general end-of-block paths.
+ * Keep the single-use fill inline in the other decoder variants. */
+#if !defined(TIMG_JPEG_AVX2_ONLY)
+__attribute__((always_inline))
+#endif
 static inline int dense_dc_block(const jscan *s, unsigned c, int dc, uint8_t *dst, size_t pitch, int16_t *flat)
 {
     int scaled = dc * s->component[c].quant[0];
