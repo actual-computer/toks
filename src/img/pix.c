@@ -1971,6 +1971,8 @@ static TIMG_TARGET_AVX2 inline uint32_t timg_emit_f32_norm_chw_avx2(const toks_i
     const __m256 vm0 = _mm256_set1_ps(ctx->mean_f[0]), vs0 = _mm256_set1_ps(ctx->std_f[0]);
     const __m256 vm1 = _mm256_set1_ps(ctx->mean_f[1]), vs1 = _mm256_set1_ps(ctx->std_f[1]);
     const __m256 vm2 = _mm256_set1_ps(ctx->mean_f[2]), vs2 = _mm256_set1_ps(ctx->std_f[2]);
+    /* Division by one half is exact doubling for the resized samples. */
+    const int half_std = ctx->std_f[0] == 0.5f && ctx->std_f[1] == 0.5f && ctx->std_f[2] == 0.5f;
     uint32_t x = 0u;
     for (; x + 8u <= w; x += 8u, s += 32) {
         __m128 t0 = _mm_unpacklo_ps(_mm_loadu_ps(s + 0), _mm_loadu_ps(s + 4));
@@ -1989,8 +1991,12 @@ static TIMG_TARGET_AVX2 inline uint32_t timg_emit_f32_norm_chw_avx2(const toks_i
             else { r = _mm256_mul_ps(r, vrf); g = _mm256_mul_ps(g, vrf); b = _mm256_mul_ps(b, vrf); }
         }
         if (do_normalize) {
-            r = _mm256_div_ps(_mm256_sub_ps(r, vm0), vs0); g = _mm256_div_ps(_mm256_sub_ps(g, vm1), vs1);
-            b = _mm256_div_ps(_mm256_sub_ps(b, vm2), vs2);
+            r = _mm256_sub_ps(r, vm0); g = _mm256_sub_ps(g, vm1); b = _mm256_sub_ps(b, vm2);
+            if (half_std) {
+                r = _mm256_add_ps(r, r); g = _mm256_add_ps(g, g); b = _mm256_add_ps(b, b);
+            } else {
+                r = _mm256_div_ps(r, vs0); g = _mm256_div_ps(g, vs1); b = _mm256_div_ps(b, vs2);
+            }
         }
         if (is_bf16) {
             _mm_storeu_si128((__m128i *)(void *)(br + x), timg_avx2_f32x8_to_bf16_rne(r));
