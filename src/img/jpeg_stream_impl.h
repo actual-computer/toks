@@ -28,9 +28,18 @@
 #endif
 #endif
 
-/* Short custom scans use 128-entry codebooks. Large scans and the shared
+/* Short custom scans use compact codebooks. Large scans and the shared
  * standard definitions amortize the wider two-coefficient lookup. */
-enum { SHORT_LOOK = 7, LOOK = 11, LOOK_SIZE = 1 << LOOK };
+#if defined(TIMG_ARCH_X86_64)
+enum { SHORT_LOOK = 8 };
+#else
+enum { SHORT_LOOK = 7 };
+#endif
+#if defined(TIMG_ARCH_X86_64) || (defined(TIMG_ARCH_ARM64) && defined(__APPLE__))
+#define TIMG_JPEG_COMPACT_TABLES 1
+enum { COMPACT_LOOK = 10, COMPACT_SIZE = 1 << COMPACT_LOOK };
+#endif
+enum { LOOK = 11, LOOK_SIZE = 1 << LOOK };
 
 /* High-quality images use dense Huffman lookups. A single-symbol 16 KiB
  * table per component class fits the x86 decode loop. ARM benefits from
@@ -43,6 +52,11 @@ enum { DENSE_BITS = 12 };
 typedef uint32_t dense_entry;
 #endif
 enum { DENSE_SIZE = 1u << DENSE_BITS };
+#if defined(TIMG_ARCH_X86_64)
+enum { SMALL_DENSE_BITS = 9 };
+#else
+enum { SMALL_DENSE_BITS = 11 };
+#endif
 
 typedef struct {
     uint16_t *fast; /* length in high byte, symbol in low byte */
@@ -62,6 +76,13 @@ typedef struct timg_jpeg_codebooks {
     uint32_t combined[2][2][LOOK_SIZE];
     uint64_t packets[2][LOOK_SIZE];
     dense_entry dense_ac[2][DENSE_SIZE];
+#if defined(TIMG_JPEG_COMPACT_TABLES)
+    jtable compact[2][2];
+    uint16_t compact_fast[2][2][COMPACT_SIZE];
+    uint32_t compact_combined[2][2][COMPACT_SIZE];
+    uint64_t compact_packets[2][COMPACT_SIZE];
+#endif
+    dense_entry small_ac[2][1u << SMALL_DENSE_BITS];
 } jpeg_codebooks;
 
 typedef struct {
@@ -88,6 +109,11 @@ typedef struct {
     const jtable *tables[2][4];
     const uint64_t *ac_packets[4];
     const uint8_t *quant[4];
+    struct jpeg_wide_quant {
+        uint16_t values[4][64];
+        uint8_t narrow[4][64];
+        unsigned mask;
+    } *wide_quant;
     unsigned qid[3], dcid[3], acid[3];
     jpeg_component component[4];
     int predictor[4];
@@ -107,7 +133,7 @@ typedef struct {
 #endif
 #if defined(TIMG_ARCH_ARM64)
 #if defined(__linux__)
-    unsigned raw_output;
+    unsigned omit_tile_tags;
 #endif
     timg_jpeg_filter *filter;
     uint8_t *chroma_rows;
@@ -117,6 +143,9 @@ typedef struct {
 #if (defined(TIMG_ARCH_ARM64) && defined(__linux__)) || defined(TIMG_JPEG_AVX2_ONLY)
     uint16_t natural_quant[3][64];
 #endif
+    const dense_entry *dense_tables[3];
+    unsigned dense_shift;
+    unsigned custom_dense;
     uint8_t *dense_data;
     uint64_t dense_length, dense_pos;
 } jscan;
@@ -125,96 +154,106 @@ static unsigned be16(const uint8_t *p) { return (unsigned)p[0] * 256u + p[1]; }
 
 static int huff_table(jtable *t, const uint8_t *p, size_t avail, unsigned ac, unsigned look)
 {
-    if (avail < 16u)
-        return 0;
-    memset(t->fast, 0, (1u << look) * sizeof(*t->fast));
-    memset(t->combined, 0, (1u << look) * sizeof(*t->combined));
-    t->zero_width = t->zero_code = 0;
-    t->dense = NULL;
-    t->look = look;
     unsigned code = 0, n = 0;
+    t->look = look;
+    t->dense = NULL;
+    if (avail < 16)
+        return 0;
+    t->zero_width = t->zero_code = 0;
     for (unsigned k = 1; k <= 16; k++) {
-        unsigned cnt = p[k - 1];
-        if (n + cnt > 256u || 16u + n + cnt > avail || code + cnt >= (1u << k))
+        unsigned count = p[k - 1];
+        if (n + count > 256 || 16 + n + count > avail || code + count >= (1u << k))
             return 0;
         t->first[k] = (uint16_t)code;
+        t->count[k] = (uint16_t)count;
         t->base[k] = (uint16_t)n;
-        t->count[k] = (uint16_t)cnt;
-        for (unsigned i = 0; i < cnt; i++) {
-            unsigned symbol = p[16 + n++];
-            t->symbols[n - 1] = (uint8_t)symbol;
-            if (!symbol) {
+        for (unsigned i = 0; i < count; i++)
+            if (!p[16 + n + i]) {
                 t->zero_width = k;
                 t->zero_code = code + i;
             }
-            if (k <= look) {
-                unsigned reps = 1u << (look - k);
-                for (unsigned j = 0; j < reps; j++)
-                    t->fast[(code + i) * reps + j] = (uint16_t)((k << 8) | symbol);
-            }
-        }
-        code = (code + cnt) * 2u;
-    }
-    for (unsigned i = 0; i < (1u << look); i++) {
-        unsigned f = t->fast[i], width = f >> 8, bits = f & 15u;
-        if (!f)
-            continue;
-        if (width + bits > look) {
-            /* The prefix gives the category even if the following magnitude
-             * needs more bits. Keep it for a single lookup on short tables. */
-            if (look < LOOK && bits <= 11)
-                t->combined[i] = ((128u + width) << 24) | ((f & 255u) << 16);
-            continue;
-        }
-        int val = (int)((i >> (look - width - bits)) & ((1u << bits) - 1u));
-        if (bits && val < (1 << (bits - 1)))
-            val += 1 - (1 << bits);
-        unsigned used = width + bits, eob = 0;
-        if (ac && (f & 255u) != 0 && used < look) {
-            unsigned next = t->fast[(i << used) & ((1u << look) - 1)];
-            unsigned k = next >> 8;
-            if (!(next & 255u) && used + k <= look)
-                eob = k;
-        }
-        t->combined[i] = (used << 24) | ((f & 255u) << 16) | (eob << 12) | ((uint16_t)val & 4095u);
+        code = (code + count) << 1;
+        n += count;
     }
     t->present = n != 0;
-    return (int)(16u + n);
+    memcpy(t->symbols, p + 16, n);
+    /* A symbol occupies a contiguous prefix range. Fill both representations
+     * in one pass over that range, leaving only the unused suffix to clear. */
+    unsigned used_entries = 0;
+    for (unsigned k = 1; k <= look; k++) {
+        unsigned tail = look - k, reps = 1u << tail;
+        for (unsigned i = 0; i < t->count[k]; i++) {
+            unsigned sym = t->symbols[t->base[k] + i], bits = sym & 15u;
+            unsigned start = (t->first[k] + i) << tail;
+            unsigned prefix = (k << 8) | sym;
+            for (unsigned j = 0; j < reps; j++)
+                t->fast[start + j] = (uint16_t)prefix;
+            if (bits > tail) {
+                uint32_t partial = look < LOOK && bits <= 11 ? ((128u + k) << 24) | (sym << 16) : 0;
+                for (unsigned j = 0; j < reps; j++)
+                    t->combined[start + j] = partial;
+            } else {
+                unsigned spare = tail - bits, used = k + bits;
+                int eob = ac && sym && t->zero_width && spare >= t->zero_width;
+                for (unsigned j = 0; j < reps; j++) {
+                    int value = (int)((j >> spare) & ((1u << bits) - 1u));
+                    if (bits && value < (1 << (bits - 1)))
+                        value += 1 - (1 << bits);
+                    unsigned width = 0;
+                    if (eob && ((j & ((1u << spare) - 1u)) >> (spare - t->zero_width)) == t->zero_code)
+                        width = t->zero_width;
+                    t->combined[start + j] = (used << 24) | (sym << 16) | (width << 12) | ((uint16_t)value & 4095u);
+                }
+            }
+            used_entries = start + reps;
+        }
+    }
+    unsigned rest = (1u << look) - used_entries;
+    memset(t->fast + used_entries, 0, rest * sizeof *t->fast);
+    memset(t->combined + used_entries, 0, rest * sizeof *t->combined);
+    return (int)(16 + n);
 }
 
-static void build_dense_table(jtable *t, dense_entry *dense)
+static void build_dense_table(const jtable *t, dense_entry *dense, unsigned look)
 {
-    t->dense = dense;
-    memset(dense, 0, DENSE_SIZE * sizeof *dense);
-    for (unsigned k = 1; k <= DENSE_BITS; k++)
+    unsigned entries = 1u << look;
+    memset(dense, 0, entries * sizeof *dense);
+    for (unsigned k = 1; k <= look; k++)
         for (unsigned j = 0; j < t->count[k]; j++) {
             unsigned sym = t->symbols[t->base[k] + j], size = sym & 15u;
-            unsigned start = (t->first[k] + j) << (DENSE_BITS - k), reps = 1u << (DENSE_BITS - k);
+            unsigned start = (t->first[k] + j) << (look - k), reps = 1u << (look - k);
             for (unsigned z = 0; z < reps; z++) {
                 unsigned entry = 0;
-                if (size <= 10 && k + size <= DENSE_BITS) {
-                    int a = (int)((z >> (DENSE_BITS - k - size)) & ((1u << size) - 1u));
+                if (size <= 10 && k + size <= look) {
+                    int a = (int)((z >> (look - k - size)) & ((1u << size) - 1u));
                     if (size && a < (1 << (size - 1)))
                         a += 1 - (1 << size);
+#if defined(TIMG_ARCH_X86_64)
+                    /* The common loop consumes the coefficient and its preceding zeros together. */
+                    unsigned advance = sym ? 1 + (sym >> 4) : 0;
+                    if (size || !sym || sym == 240)
+                        entry = ((k + size) << 24) | (advance << 16) | (uint16_t)a;
+#else
                     entry = ((k + size) << 24) | (sym << 16) | (uint16_t)a;
+#endif
                 } else if (size <= 10) {
                     entry = (k << 24) | (sym << 16) | 0x8000u;
                 }
-                t->dense[start + z] = entry;
+                dense[start + z] = entry;
             }
         }
 #if defined(TIMG_ARCH_ARM64)
     /* Record a second symbol or EOB when the bits left in the prefix
      * determine it. Each entry stores its own width. */
-    for (unsigned z = 0; z < DENSE_SIZE; z++) {
-        uint32_t a = (uint32_t)t->dense[z];
+    for (unsigned z = 0; z < entries; z++) {
+        uint32_t a = (uint32_t)dense[z];
         unsigned used = (a >> 24) & 31u, sym = (a >> 16) & 255u;
-        if (!used || used >= DENSE_BITS || !(sym & 15u) || (int16_t)a == INT16_MIN)
+        if (!used || used >= look || !(sym & 15u) || (int16_t)a == INT16_MIN)
             continue;
-        uint32_t b = (uint32_t)t->dense[(z << used) & (DENSE_SIZE - 1u)];
+        uint32_t b = (uint32_t)dense[(z << used) & (entries - 1u)];
         unsigned eb = (b >> 24) & 31u, next = (b >> 16) & 255u;
-        if (eb && used + eb <= DENSE_BITS && (int16_t)b != INT16_MIN && (next == 0 || (next & 15u))) {
-            t->dense[z] = ((uint64_t)b << 32) | a;
+        if (eb && used + eb <= look && (int16_t)b != INT16_MIN && (next == 0 || (next & 15u))) {
+            dense[z] = ((uint64_t)b << 32) | a;
         }
     }
 #endif
@@ -283,6 +322,30 @@ typedef struct {
 static const huff_definition standard_definitions[2][2] = {{{dc_luma, sizeof dc_luma}, {dc_chroma, sizeof dc_chroma}},
                                                            {{ac_luma, sizeof ac_luma}, {ac_chroma, sizeof ac_chroma}}};
 
+#if defined(TIMG_JPEG_COMPACT_TABLES)
+/* Each compact prefix spans two standard prefixes. A packet which consumes
+ * the extra bit can still represent its first coefficient, if that fits. */
+static void narrow_packets(uint64_t *dst, const uint64_t *full, const jtable *ac)
+{
+    for (unsigned i = 0; i < COMPACT_SIZE; i++) {
+        uint64_t packet = full[2 * i];
+        unsigned used = (unsigned)((packet >> 48) & 255u);
+        unsigned eob = (unsigned)(packet >> 56);
+        if (used <= COMPACT_LOOK) {
+            if (used + eob > COMPACT_LOOK)
+                packet &= UINT64_C(0x00ffffffffffffff);
+        } else {
+            uint32_t a = ac->combined[i];
+            unsigned width = a >> 24, sym = (a >> 16) & 255u, run = sym >> 4;
+            packet = 0;
+            if (width && width <= COMPACT_LOOK && (sym & 15u))
+                packet = ((uint64_t)width << 48) | ((uint64_t)run << 40) | ((uint64_t)run << 32) | (a & 4095u);
+        }
+        dst[i] = packet;
+    }
+}
+#endif
+
 static struct timg_jpeg_codebooks *timg_jpeg_codebooks_make(void)
 {
     jpeg_codebooks *common = malloc(sizeof *common);
@@ -293,10 +356,24 @@ static struct timg_jpeg_codebooks *timg_jpeg_codebooks_make(void)
                 common->tables[kind][id].fast = common->fast[kind][id];
                 common->tables[kind][id].combined = common->combined[kind][id];
                 huff_table(&common->tables[kind][id], def->data, def->size, kind, LOOK);
-                if (kind)
-                    build_dense_table(&common->tables[kind][id], common->dense_ac[id]);
-                if (kind)
+#if defined(TIMG_JPEG_COMPACT_TABLES)
+                jtable *compact = &common->compact[kind][id];
+                compact->fast = common->compact_fast[kind][id];
+                compact->combined = common->compact_combined[kind][id];
+                huff_table(compact, def->data, def->size, kind, COMPACT_LOOK);
+#endif
+                if (kind) {
+                    jtable *table = &common->tables[kind][id];
+                    build_dense_table(table, common->dense_ac[id], DENSE_BITS);
+                    build_dense_table(table, common->small_ac[id], SMALL_DENSE_BITS);
+                    table->dense = common->dense_ac[id];
+                }
+                if (kind) {
                     build_ac_packets(&common->tables[kind][id], common->packets[id]);
+#if defined(TIMG_JPEG_COMPACT_TABLES)
+                    narrow_packets(common->compact_packets[id], common->packets[id], &common->compact[kind][id]);
+#endif
+                }
             }
         }
     }
@@ -328,7 +405,14 @@ static int install_huffman(jscan *s, unsigned kind, unsigned id, const uint8_t *
     if (!s->custom && !(s->custom = calloc(1, sizeof *s->custom)))
         return 0;
     size_t size = (size_t)1u << look;
-    size_t bytes = sizeof(jtable) + size * (sizeof(uint16_t) + sizeof(uint32_t) + kind * sizeof(uint64_t));
+    int build_packets = kind != 0;
+#if defined(TIMG_ARCH_X86_64)
+    /* On short custom scans the setup cost of the second-symbol table exceeds its savings. */
+    build_packets = build_packets && look == LOOK;
+#endif
+    size_t bytes = sizeof(jtable) + size * (sizeof(uint16_t) + sizeof(uint32_t));
+    if (build_packets)
+        bytes += size * sizeof(uint64_t);
     jtable *t = realloc(s->custom->tables[kind][id], bytes);
     if (!t)
         return 0;
@@ -338,7 +422,9 @@ static int install_huffman(jscan *s, unsigned kind, unsigned id, const uint8_t *
     int used = huff_table(t, p, avail, kind, look);
     if (used && t->present) {
         s->tables[kind][id] = t;
-        if (kind) {
+        if (kind)
+            s->ac_packets[id] = NULL;
+        if (build_packets) {
             uint64_t *packets = (uint64_t *)(t->combined + size);
             build_ac_packets(t, packets);
             s->ac_packets[id] = packets;
@@ -393,9 +479,29 @@ static int header(jscan *s, const uint8_t *p, size_t len)
         switch (marker) {
         case 0xdb:
             while (q < p) {
-                unsigned id = *q++;
-                if (id >= 4 || (size_t)(p - q) < 64)
+                unsigned spec = *q++, id = spec & 15u, precision = spec >> 4;
+                if (id >= 4 || precision > 1 || (size_t)(p - q) < (64u << precision))
                     return 0;
+                if (precision) {
+                    if (!s->wide_quant && !(s->wide_quant = calloc(1, sizeof(*s->wide_quant))))
+                        return 0;
+                    /* Flat runs use the DC multiplier directly from the narrow table. */
+                    if (be16(q) > 255)
+                        return 0;
+                    for (unsigned k = 0; k < 64; k++) {
+                        unsigned value = be16(q + 2u * k);
+                        if (!value)
+                            return 0;
+                        s->wide_quant->values[id][k] = (uint16_t)value;
+                        s->wide_quant->narrow[id][k] = (uint8_t)(value > 255 ? 255 : value);
+                    }
+                    s->wide_quant->mask |= 1u << id;
+                    s->quant[id] = s->wide_quant->narrow[id];
+                    q += 128;
+                    continue;
+                }
+                if (s->wide_quant)
+                    s->wide_quant->mask &= ~(1u << id);
                 /* These 8-bit tables are already in JPEG zigzag order. */
                 if (memchr(q, 0, 64))
                     return 0;
@@ -424,6 +530,7 @@ static int header(jscan *s, const uint8_t *p, size_t len)
                                  (uint64_t)be16(q + 1) * be16(q + 3) >= 262144;
             return 0;
         case 0xc0:
+        case 0xc1:
             if (s->w || size < 6 || q[0] != 8 || (q[5] != 1 && q[5] != 3) || size != 6u + 3u * q[5])
                 return 0;
             s->h = be16(q + 1);
@@ -738,11 +845,27 @@ static inline __attribute__((always_inline)) void packed_axis(int16x8_t in[8], i
 }
 static inline int idct(const int16_t *v, uint8_t *dst, size_t pitch, unsigned maxrow, unsigned horizontal, unsigned sum)
 {
-    int16x8_t col[8], tmp[8];
-    for (unsigned i = 0; i < 8; i++)
-        col[i] = vld1q_s16(v + 8 * i);
-    packed_axis(col, tmp, 11, maxrow < 4);
-    transpose8(tmp, col);
+    int16x8_t col[8] = {0}, tmp[8];
+    if (horizontal < 16) {
+        /* Only four columns contain coefficients. Transform those columns
+         * and transpose the resulting 8-by-4 rectangle for the row pass. */
+        int16x4_t in[8], out[8];
+        for (unsigned i = 0; i < 8; i++)
+            in[i] = vld1_s16(v + 8 * i);
+        half_axis(in, out, 11, maxrow < 4);
+        int16x8x2_t a = vtrnq_s16(vcombine_s16(out[0], out[4]), vcombine_s16(out[1], out[5]));
+        int16x8x2_t b = vtrnq_s16(vcombine_s16(out[2], out[6]), vcombine_s16(out[3], out[7]));
+        for (unsigned i = 0; i < 2; i++) {
+            int32x4x2_t t = vtrnq_s32(vreinterpretq_s32_s16(a.val[i]), vreinterpretq_s32_s16(b.val[i]));
+            col[i] = vreinterpretq_s16_s32(t.val[0]);
+            col[i + 2] = vreinterpretq_s16_s32(t.val[1]);
+        }
+    } else {
+        for (unsigned i = 0; i < 8; i++)
+            col[i] = vld1q_s16(v + 8 * i);
+        packed_axis(col, tmp, 11, maxrow < 4);
+        transpose8(tmp, col);
+    }
     packed_axis(col, tmp, 18, horizontal < 16);
     transpose8(tmp, col);
     if (sum > 1400u) {
@@ -969,6 +1092,56 @@ static int timg_jpeg_reconstruct_simd(const int16_t *coeff, const uint16_t *quan
     return idct(natural, dst, pitch, 4, 16, total);
 }
 
+static inline int finish_sequential(const int16_t *v, uint8_t *dst, size_t pitch, unsigned flags, unsigned sum)
+{
+    int dc = v[0];
+    /* Bounds the first pass below 32768 after its 11-bit shift and the
+     * second pass inside int32. Quantized DC and AC were bounded above. */
+    if (sum > 5600u)
+        return 0;
+    if (!(flags & OUTSIDE_2X2) && !v[9] && sum <= 1400u) {
+        idct_axes(dc, v[1], v[8], dst, pitch);
+        return 1;
+    }
+    if (!(flags & OUTSIDE_2X2) && (flags & (VERTICAL | HORIZONTAL)) == (VERTICAL | HORIZONTAL) && sum <= 1400u) {
+        idct2(v, dst, pitch);
+        return 1;
+    }
+#if (defined(TIMG_ARCH_ARM64) && defined(__linux__)) || defined(TIMG_JPEG_AVX2_ONLY)
+    if (!(flags & (HIGH_ROW | HIGH_COLUMN | OTHER_MIXED)) && sum <= 1400) {
+        idct_low_cross(v, dst, pitch);
+        return 1;
+    }
+#endif
+    /* Only horizontal frequencies: one transform row covers the whole block.
+     * Only vertical frequencies: each output row has one constant sample. */
+    if (!(flags & VERTICAL)) {
+        int row[8];
+        uint8_t pixels[8];
+        axis(v, 1, row, 1, 16);
+        for (unsigned x = 0; x < 8; x++) {
+            if (abs(row[x]) > 380)
+                return 0;
+            pixels[x] = clip(128 + row[x]);
+        }
+        for (unsigned y = 0; y < 8; y++)
+            memcpy(dst + y * pitch, pixels, 8);
+        return 1;
+    }
+    if (!(flags & HORIZONTAL)) {
+        int col[8];
+        axis(v, 8, col, 1, 11);
+        for (unsigned y = 0; y < 8; y++) {
+            int sample = (col[y] + 16) >> 5;
+            if (abs(sample) > 380)
+                return 0;
+            memset(dst + y * pitch, clip(128 + sample), 8);
+        }
+        return 1;
+    }
+    return idct(v, dst, pitch, (flags & HIGH_ROW) ? 4u : 0u, (flags & HIGH_COLUMN) ? 16u : 0u, sum);
+}
+
 /* Keep the Huffman reader inside the MCU loop. The Linux ARM loop has six
  * direct block calls and benefits from sharing the same instruction cache lines. */
 #if !(defined(TIMG_ARCH_ARM64) && defined(__linux__))
@@ -1038,7 +1211,7 @@ block_quant(jscan *s, unsigned c, uint8_t *dst, size_t pitch, int16_t *flat, con
             }
             uint64_t reservoir = s->bits;
             unsigned available = s->nbits;
-            while (i < 64) {
+            while (packets && i < 64) {
                 if (available < ac_look) {
                     s->bits = reservoir;
                     s->nbits = available;
@@ -1088,51 +1261,7 @@ block_quant(jscan *s, unsigned c, uint8_t *dst, size_t pitch, int16_t *flat, con
         }
     }
 
-    /* Bounds the first pass below 32768 after its 11-bit shift and the
-     * second pass inside int32. Quantized DC and AC were bounded above. */
-    if (sum > 5600u)
-        return 0;
-    if (!(flags & OUTSIDE_2X2) && !v[9] && sum <= 1400u) {
-        idct_axes(dc, v[1], v[8], dst, pitch);
-        return 1;
-    }
-    if (!(flags & OUTSIDE_2X2) && (flags & (VERTICAL | HORIZONTAL)) == (VERTICAL | HORIZONTAL) && sum <= 1400u) {
-        idct2(v, dst, pitch);
-        return 1;
-    }
-#if (defined(TIMG_ARCH_ARM64) && defined(__linux__)) || defined(TIMG_JPEG_AVX2_ONLY)
-    if (!(flags & (HIGH_ROW | HIGH_COLUMN | OTHER_MIXED)) && sum <= 1400) {
-        idct_low_cross(v, dst, pitch);
-        return 1;
-    }
-#endif
-    /* Only horizontal frequencies: one transform row covers the whole block.
-     * Only vertical frequencies: each output row has one constant sample. */
-    if (!(flags & VERTICAL)) {
-        int row[8];
-        uint8_t pixels[8];
-        axis(v, 1, row, 1, 16);
-        for (unsigned x = 0; x < 8; x++) {
-            if (abs(row[x]) > 380)
-                return 0;
-            pixels[x] = clip(128 + row[x]);
-        }
-        for (unsigned y = 0; y < 8; y++)
-            memcpy(dst + y * pitch, pixels, 8);
-        return 1;
-    }
-    if (!(flags & HORIZONTAL)) {
-        int col[8];
-        axis(v, 8, col, 1, 11);
-        for (unsigned y = 0; y < 8; y++) {
-            int sample = (col[y] + 16) >> 5;
-            if (abs(sample) > 380)
-                return 0;
-            memset(dst + y * pitch, clip(128 + sample), 8);
-        }
-        return 1;
-    }
-    return idct(v, dst, pitch, (flags & HIGH_ROW) ? 4u : 0u, (flags & HIGH_COLUMN) ? 16u : 0u, sum);
+    return finish_sequential(v, dst, pitch, flags, sum);
 }
 
 static __attribute__((noinline)) int custom_block(jscan *s, unsigned c, uint8_t *dst, size_t pitch, int16_t *flat)
@@ -1145,6 +1274,13 @@ static __attribute__((noinline)) int custom_block(jscan *s, unsigned c, uint8_t 
 
 static inline int block(jscan *s, unsigned c, uint8_t *dst, size_t pitch, int16_t *flat)
 {
+    if (s->wide_quant && (s->wide_quant->mask & (1u << s->qid[c])))
+        return block_quant(s, c, dst, pitch, flat, s->wide_quant->values[s->qid[c]], s->component[c].dc->look,
+                           s->component[c].ac->look);
+#if defined(TIMG_JPEG_COMPACT_TABLES)
+    if (!s->custom && s->component[c].ac->look == COMPACT_LOOK)
+        return block_quant(s, c, dst, pitch, flat, NULL, COMPACT_LOOK, COMPACT_LOOK);
+#endif
     if (s->custom)
         return custom_block(s, c, dst, pitch, flat);
     return block_quant(s, c, dst, pitch, flat, NULL, LOOK, LOOK);
@@ -1227,39 +1363,10 @@ static size_t unstuff_neon(const uint8_t **cursor, const uint8_t *end, uint8_t *
 }
 #endif
 
-static int prepare_dense_stream(jscan *s)
+static int prepare_clean_data(jscan *s, uint64_t block_count)
 {
-    size_t pixels = (size_t)s->w * s->h;
-#if defined(TIMG_ARCH_ARM64)
-    /* Unstuffing the entropy stream pays off on dense, lightly quantized scans. */
-    if (s->unit_quant[0] && (size_t)(s->end - s->p) < pixels / 2)
-        return 0;
-#endif
-    for (unsigned i = 0; i < s->components; i++) {
-#if defined(TIMG_ARCH_ARM64)
-        if (!s->unit_quant[i]) {
-#if defined(__linux__)
-            int full_chroma = s->components == 3 && s->scale == 1;
-            int dense_thumbnail = full_chroma && s->single_row && (size_t)(s->end - s->p) > pixels / 2;
-            if (!dense_thumbnail && (pixels < (1u << 22) || full_chroma))
-                return 0;
-#else
-            return 0;
-#endif
-        }
-#endif
-        if (!s->component[i].ac->dense || s->component[i].dc->look != LOOK || !s->small_quant[i])
-            return 0;
-        if (!s->unit_quant[i] && (size_t)(s->end - s->p) < pixels / 3)
-            return 0;
-    }
-    if (s->restart_interval)
-        return 0;
     const uint8_t *p = s->p;
     size_t capacity = (size_t)(s->end - p);
-    unsigned mcu_height = s->single_row ? 8 : 8 * s->scale;
-    unsigned blocks = s->components == 1 ? 1 : (s->single_row ? s->scale : s->scale * s->scale) + 2;
-    uint64_t block_count = (uint64_t)s->cols * ((s->h + mcu_height - 1) / mcu_height) * blocks;
     /* Even a fully stuffed 8-bit block consumes at most 418 bytes. Ignore
      * this fast path for large unrelated trailers after the entropy data. */
     if (capacity > SIZE_MAX - 264 || capacity > block_count * 420 + 2)
@@ -1299,6 +1406,63 @@ static int prepare_dense_stream(jscan *s)
     return 0;
 }
 
+static int prepare_dense_stream(jscan *s)
+{
+    size_t pixels = (size_t)s->w * s->h;
+    unsigned mcu_height = s->single_row ? 8 : 8 * s->scale;
+    unsigned blocks = s->components == 1 ? 1 : (s->single_row ? s->scale : s->scale * s->scale) + 2;
+    uint64_t block_count = (uint64_t)s->cols * ((s->h + mcu_height - 1) / mcu_height) * blocks;
+    if (!s->wide_quant && s->custom && pixels <= 65536 && !s->restart_interval && prepare_clean_data(s, block_count)) {
+        s->custom_dense = 1;
+        return 1;
+    }
+
+#if defined(TIMG_ARCH_ARM64)
+    /* Unstuffing the entropy stream pays off on dense, lightly quantized scans. */
+    if (s->unit_quant[0] && (size_t)(s->end - s->p) < pixels / 2)
+        return 0;
+#endif
+    for (unsigned i = 0; i < s->components; i++) {
+#if defined(TIMG_ARCH_ARM64)
+        if (!s->unit_quant[i]) {
+#if defined(__linux__)
+            int full_chroma = s->components == 3 && s->scale == 1;
+            int dense_thumbnail = s->single_row && ((s->components == 3 && (size_t)(s->end - s->p) > pixels / 2) ||
+                                                    (s->components == 1 && (size_t)(s->end - s->p) > pixels / 3));
+            if (!dense_thumbnail && (pixels < (1u << 22) || full_chroma))
+                return 0;
+#else
+            return 0;
+#endif
+        }
+#endif
+        if (!s->component[i].ac->dense || s->component[i].dc->look != LOOK || !s->small_quant[i])
+            return 0;
+        if (!s->unit_quant[i] && (size_t)(s->end - s->p) < pixels / 3)
+            return 0;
+    }
+    /* A small image visits each prefix too rarely to amortize fetching the wider table. */
+    int small = pixels <= 65536;
+#if defined(TIMG_ARCH_X86_64)
+    /* Dense scans amortize a wider prefix over many coefficients per block. */
+    if (s->unit_quant[0] && (uint64_t)(s->end - s->p) > 40u * block_count)
+        small = 0;
+#endif
+    s->dense_shift = 32u - (small ? SMALL_DENSE_BITS : DENSE_BITS);
+    for (unsigned i = 0; i < s->components; i++)
+        s->dense_tables[i] = small ? s->common->small_ac[s->acid[i]] : s->component[i].ac->dense;
+#if defined(TIMG_ARCH_X86_64)
+    if (small) {
+        for (unsigned id = 0; id < (s->components == 1 ? 1u : 2u); id++)
+            for (unsigned i = 0; i < (1u << SMALL_DENSE_BITS); i += 64 / sizeof(dense_entry))
+                __builtin_prefetch(s->common->small_ac[id] + i);
+    }
+#endif
+    if (s->restart_interval)
+        return 0;
+    return prepare_clean_data(s, block_count);
+}
+
 static inline uint32_t dense_peek(const uint8_t *data, uint64_t pos)
 {
     uint64_t word;
@@ -1331,6 +1495,127 @@ static inline int dense_amplitude(uint32_t window, unsigned width, unsigned size
     return v < (1u << (size - 1)) ? (int)v + 1 - (1 << size) : (int)v;
 }
 
+static inline int clean_symbol(const jtable *t, uint32_t window, unsigned *used, int *value)
+{
+    unsigned look = t->look;
+    uint32_t packed = t->combined[window >> (32 - look)];
+    unsigned width = packed >> 24, code = (packed >> 16) & 255u;
+    if (width && width < 128) {
+        *used = width;
+        *value = (int16_t)(packed << 4) >> 4;
+        return (int)(code | (((packed >> 12) & 15u) << 8));
+    }
+    if (width)
+        width -= 128;
+    else {
+        unsigned entry = t->fast[window >> (32 - look)];
+        if (entry) {
+            width = entry >> 8;
+            code = entry & 255u;
+        } else {
+            for (width = look + 1; width <= 16; width++) {
+                unsigned i = (window >> (32 - width)) - t->first[width];
+                if (i < t->count[width]) {
+                    code = t->symbols[t->base[width] + i];
+                    break;
+                }
+            }
+            if (width > 16)
+                return -1;
+        }
+    }
+    unsigned bits = code & 15u;
+    *used = width + bits;
+    *value = dense_amplitude(window, width, bits);
+    return (int)code;
+}
+
+static int custom_clean_block(jscan *s, unsigned c, uint8_t *dst, size_t pitch, int16_t *flat, const uint16_t *wide)
+{
+    const jpeg_component *comp = &s->component[c];
+    uint64_t pos = s->dense_pos;
+    const uint8_t *data = s->dense_data;
+    unsigned used = 0;
+    int value = 0;
+    const uint8_t *next = data + (pos >> 3);
+    uint64_t reservoir;
+    memcpy(&reservoir, next, 8);
+    reservoir = __builtin_bswap64(reservoir) << (pos & 7u);
+    unsigned available = 64 - (unsigned)(pos & 7u);
+    next += 8;
+    int code = clean_symbol(comp->dc, (uint32_t)(reservoir >> 32), &used, &value);
+    if (code < 0 || code > 11)
+        return 0;
+    pos += used;
+    reservoir <<= used;
+    available -= used;
+    int pred = s->predictor[c] + value;
+    if (pred < -2048 || pred > 2047)
+        return 0;
+    s->predictor[c] = pred;
+    int dc = pred * (int)(wide ? wide[0] : comp->quant[0]);
+    if (dc < -2048 || dc > 2047)
+        return 0;
+    unsigned end_bits = comp->ac->zero_width;
+    if (end_bits && (reservoir >> (64 - end_bits)) == comp->ac->zero_code) {
+        pos += end_bits;
+        if (pos > s->dense_length)
+            return 0;
+        s->dense_pos = pos;
+        uint8_t sample = clip(128 + ((dc + 4) >> 3));
+        *flat = sample;
+        for (unsigned y = 0; y < 8; y++)
+            memset(dst + y * pitch, sample, 8);
+        return 1;
+    }
+    unsigned i = 1, flags = 0, sum = (unsigned)abs(dc);
+    int16_t v[64] = {0};
+    v[0] = (int16_t)dc;
+    while (i < 64) {
+        if (available < 32) {
+            uint32_t extra;
+            memcpy(&extra, next, 4);
+            reservoir |= (uint64_t)__builtin_bswap32(extra) << (32 - available);
+            next += 4;
+            available += 32;
+        }
+        code = clean_symbol(comp->ac, (uint32_t)(reservoir >> 32), &used, &value);
+        if (code < 0)
+            return 0;
+        reservoir <<= used;
+        available -= used;
+        if (!code)
+            break;
+        if ((code & 255) == 240) {
+            i += 16;
+            if (i > 64)
+                return 0;
+            continue;
+        }
+        i += ((unsigned)code >> 4) & 15u;
+        if (!(code & 15) || (code & 15) > 10 || i >= 64)
+            return 0;
+        int coeff = value * (int)(wide ? wide[i] : comp->quant[i]);
+        if (coeff < -2048 || coeff > 2047)
+            return 0;
+        sum += (unsigned)abs(coeff);
+        unsigned loc = location[i++];
+        v[loc & 63u] = (int16_t)coeff;
+        flags |= loc >> 6;
+        unsigned eob = (unsigned)code >> 8;
+        if (eob && i < 64) {
+            reservoir <<= eob;
+            available -= eob;
+            break;
+        }
+    }
+    s->dense_pos = (uint64_t)(next - data) * 8u - available;
+    if (s->dense_pos > s->dense_length)
+        return 0;
+    *flat = -1;
+    return finish_sequential(v, dst, pitch, flags, sum);
+}
+
 /* Choose the coefficient order that the vector IDCT consumes. AVX2 and
  * Linux NEON store directly in natural order to avoid a separate permutation. */
 static inline unsigned dense_offset(unsigned i)
@@ -1342,7 +1627,8 @@ static inline unsigned dense_offset(unsigned i)
 #endif
 }
 
-static int dense_block(jscan *s, unsigned c, uint8_t *dst, size_t pitch, int16_t *flat)
+static inline __attribute__((always_inline)) int dense_coefficients(jscan *s, unsigned c, uint8_t *dst, size_t pitch,
+                                                                    int16_t *flat, unsigned offset)
 {
     *flat = -1;
     uint64_t pos = s->dense_pos;
@@ -1375,9 +1661,35 @@ static int dense_block(jscan *s, unsigned c, uint8_t *dst, size_t pitch, int16_t
             available += 32;
         }
         window = (uint32_t)(reservoir >> 32);
-        dense_entry pair = ac->dense[window >> (32 - DENSE_BITS)];
+        dense_entry pair = s->dense_tables[c][window >> offset];
         unsigned entry = (unsigned)pair;
         unsigned width = entry >> 24, code = (entry >> 16) & 255u;
+#if defined(TIMG_ARCH_X86_64)
+        unsigned advance = code;
+        int value = (int16_t)entry;
+        if (!width || value == INT16_MIN) {
+            if (!width) {
+                int sym = dense_symbol(ac, window, &width);
+                if (sym < 0)
+                    return 0;
+                code = (unsigned)sym;
+            }
+            unsigned bits = code & 15u;
+            if (bits > 10 || (!bits && code && code != 240))
+                return 0;
+            value = dense_amplitude(window, width, bits);
+            width += bits;
+            advance = code ? 1 + (code >> 4) : 0;
+        }
+        reservoir <<= width;
+        available -= width;
+        if (!advance)
+            break;
+        i += advance;
+        if (i > 64)
+            return 0;
+        zig[dense_offset(i - 1)] = (int16_t)value;
+#else
         int value = (int16_t)entry;
         if (!width || value == INT16_MIN) {
             if (!width) {
@@ -1406,6 +1718,7 @@ static int dense_block(jscan *s, unsigned c, uint8_t *dst, size_t pitch, int16_t
         if (!(code & 15) || (code & 15) > 10 || i >= 64)
             return 0;
         zig[dense_offset(i++)] = (int16_t)value;
+#endif
 #if defined(TIMG_ARCH_ARM64)
         unsigned next = (unsigned)(pair >> 32);
         if (next && i < 64) {
@@ -1504,6 +1817,14 @@ static int dense_block(jscan *s, unsigned c, uint8_t *dst, size_t pitch, int16_t
 #endif
 }
 
+static int dense_block(jscan *s, unsigned c, uint8_t *dst, size_t pitch, int16_t *flat)
+{
+    if (s->custom_dense)
+        return custom_clean_block(s, c, dst, pitch, flat, NULL);
+    if (s->dense_shift == 32 - SMALL_DENSE_BITS)
+        return dense_coefficients(s, c, dst, pitch, flat, 32 - SMALL_DENSE_BITS);
+    return dense_coefficients(s, c, dst, pitch, flat, 32 - DENSE_BITS);
+}
 static uint8_t *plane(jscan *s, unsigned band, unsigned c)
 {
     size_t chroma = s->pitch[1] * 8;
@@ -1590,6 +1911,9 @@ static int timg_jpeg_decode_planes(const toks_img_ctx *ctx, const uint8_t **scan
     uint8_t quant[4][64];
     const uint16_t *wide[4] = {0};
     unsigned look = (uint64_t)cols * rows <= 1024 ? SHORT_LOOK : LOOK;
+    /* Four-component scans with long entropy payloads repay a wider prefix table. */
+    if (count == 4 && look == SHORT_LOOK && (size_t)(end - *scan) > 32u * (uint64_t)rows * cols)
+        look = 10;
     s.p = *scan;
     s.end = end;
     s.common = ctx->jpeg_codebooks;
@@ -1608,6 +1932,21 @@ static int timg_jpeg_decode_planes(const toks_img_ctx *ctx, const uint8_t **scan
         if (!s.component[i].dc || !s.component[i].ac)
             goto done;
     }
+#if defined(TIMG_JPEG_COMPACT_TABLES)
+    if (!s.custom && s.common && (uint64_t)cols * rows <= 256) {
+        for (unsigned i = 0; i < count; i++) {
+            s.component[i].dc = &s.common->compact[0][planes[i].dc];
+            s.component[i].ac = &s.common->compact[1][planes[i].ac];
+            s.component[i].packets = s.common->compact_packets[planes[i].ac];
+        }
+    }
+#endif
+    if (s.custom && !interval && (uint64_t)rows * cols <= 1024) {
+        uint64_t blocks = 0;
+        for (unsigned i = 0; i < count; i++)
+            blocks += planes[i].sx * planes[i].sy;
+        s.custom_dense = (unsigned)prepare_clean_data(&s, blocks * cols * rows);
+    }
     for (unsigned y = 0; y < rows; y++)
         for (unsigned x = 0; x < cols; x++) {
             if (interval && !restart_mcu(&s))
@@ -1618,6 +1957,11 @@ static int timg_jpeg_decode_planes(const toks_img_ctx *ctx, const uint8_t **scan
                     uint8_t *dst = p->pixels + (size_t)(y * p->sy + by) * 8 * p->pitch + x * p->sx * 8u;
                     for (unsigned bx = 0; bx < p->sx; bx++) {
                         int16_t unused;
+                        if (s.custom_dense) {
+                            if (!custom_clean_block(&s, i, dst + bx * 8, p->pitch, &unused, wide[i]))
+                                goto done;
+                            continue;
+                        }
                         if (!block_quant(&s, i, dst + bx * 8, p->pitch, &unused, wide[i],
                                          s.component[i].dc->look, s.component[i].ac->look))
                             goto done;
@@ -1625,12 +1969,14 @@ static int timg_jpeg_decode_planes(const toks_img_ctx *ctx, const uint8_t **scan
                 }
             }
         }
-    if (s.nbits < 8) {
+    if (s.nbits < 8 && (!s.custom_dense || s.dense_length - s.dense_pos < 8)) {
         *scan = s.p;
+        free(s.dense_data);
         free_custom(s.custom);
         return 1;
     }
 done:
+    free(s.dense_data);
     free_custom(s.custom);
     return 0;
 }
@@ -1725,8 +2071,8 @@ static int decode_band(jscan *s)
             continue;
         }
 #if defined(TIMG_ARCH_ARM64) && defined(__linux__)
-        /* Raw RGB never reads resize tags. Walk the six 4:2:0 blocks directly. */
-        if (s->raw_output && s->scale == 2) {
+        /* Walk the six 4:2:0 blocks directly when the consumer only needs pixels. */
+        if (s->omit_tile_tags && s->scale == 2) {
             int16_t unused;
             uint8_t *y = planes[0] + m * 16;
             uint8_t *below = y + 8 * s->pitch[0];
@@ -1897,6 +2243,39 @@ static void timg_jpeg_rgbx_row(uint8_t *dst, const uint8_t *y, const uint8_t *u,
 {
     convert_444(dst, y, u, v, n, 4);
 }
+static void timg_jpeg_ycck_row(uint8_t *dst, const uint8_t *const row[4], unsigned w)
+{
+    unsigned x = 0;
+#if defined(TIMG_ARCH_ARM64)
+    for (; x + 8 <= w; x += 8) {
+        uint8x8x4_t out = color8(vld1_u8(row[0] + x), vld1_u8(row[1] + x), vld1_u8(row[2] + x));
+        out.val[3] = vmvn_u8(vld1_u8(row[3] + x));
+        vst4_u8(dst + 4u * x, out);
+    }
+#else
+    for (; x + 16 <= w; x += 16) {
+        jpeg_color16 c =
+            color_sixteen(_mm_loadu_si128((const void *)(row[0] + x)), _mm_loadu_si128((const void *)(row[1] + x)),
+                          _mm_loadu_si128((const void *)(row[2] + x)));
+        __m128i k = _mm_xor_si128(_mm_loadu_si128((const void *)(row[3] + x)), _mm_set1_epi8(-1));
+#if defined(TIMG_JPEG_AVX2_ONLY)
+        __m128i rg0 = _mm_unpacklo_epi8(c.r, c.g), rg1 = _mm_unpackhi_epi8(c.r, c.g);
+        __m128i bk0 = _mm_unpacklo_epi8(c.b, k), bk1 = _mm_unpackhi_epi8(c.b, k);
+        _mm_storeu_si128((void *)(dst + 4u * x), _mm_unpacklo_epi16(rg0, bk0));
+        _mm_storeu_si128((void *)(dst + 4u * x + 16), _mm_unpackhi_epi16(rg0, bk0));
+        _mm_storeu_si128((void *)(dst + 4u * x + 32), _mm_unpacklo_epi16(rg1, bk1));
+        _mm_storeu_si128((void *)(dst + 4u * x + 48), _mm_unpackhi_epi16(rg1, bk1));
+#else
+        store_sixteen(dst + 4u * x, _mm512_inserti32x4(c, k, 3), 4);
+#endif
+    }
+#endif
+    for (; x < w; x++) {
+        rgb(dst + 4u * x, row[0][x], row[1][x], row[2][x]);
+        dst[4u * x + 3] = (uint8_t)~row[3][x];
+    }
+}
+
 static inline void emit_pixels(void *user, unsigned first, unsigned n, uint8_t *dst, unsigned bpp)
 {
     jscan *s = user;
@@ -2351,6 +2730,25 @@ static int64_t prepare(jscan *s, const uint8_t *data, size_t len)
     s->pitch[1] = s->pitch[2] = s->cols * 8;
     s->out_width = s->w;
     (void)prepare_dense_stream(s);
+#if defined(TIMG_JPEG_COMPACT_TABLES)
+    uint64_t pixels = (uint64_t)s->w * s->h;
+    if (!s->custom && s->common && !s->dense_data &&
+        (pixels <= 65536 || (pixels <= 262144 && (size_t)(s->end - s->p) <= 65536))) {
+        for (unsigned c = 0; c < s->components; c++) {
+            s->component[c].dc = &s->common->compact[0][s->dcid[c]];
+            s->component[c].ac = &s->common->compact[1][s->acid[c]];
+            s->component[c].packets = s->common->compact_packets[s->acid[c]];
+        }
+        for (unsigned id = 0; id < (s->components == 1 ? 1u : 2u); id++) {
+            for (unsigned i = 0; i < COMPACT_SIZE; i += 16) {
+                __builtin_prefetch(s->common->compact[0][id].combined + i);
+                __builtin_prefetch(s->common->compact[1][id].combined + i);
+            }
+            for (unsigned i = 0; i < COMPACT_SIZE; i += 8)
+                __builtin_prefetch(s->common->compact_packets[id] + i);
+        }
+    }
+#endif
     if (s->single_row) {
         s->band_bytes = 8u * s->pitch[0] + (s->components - 1u) * 8u * s->pitch[1];
         s->ring = malloc(s->band_bytes);
@@ -2375,6 +2773,7 @@ static int finished(const jscan *s)
 static void release(jscan *s)
 {
     if (s) {
+        free(s->wide_quant);
         free(s->spans);
         free(s->ring);
 #if defined(TIMG_ARCH_X86_64)
@@ -2418,7 +2817,7 @@ static int64_t timg_native_jpeg_raw(const toks_img_ctx *ctx, const uint8_t *data
         pix = malloc((size_t)s->w * s->h * bpp);
 #if defined(TIMG_ARCH_ARM64)
 #if defined(__linux__)
-        s->raw_output = s->spans == NULL;
+        s->omit_tile_tags = s->spans == NULL;
 #endif
         if (!s->single_row && s->scale == 2)
             s->chroma_rows = malloc(2u * (size_t)s->w);
@@ -2516,6 +2915,10 @@ static int64_t timg_native_jpeg_encode(const toks_img_ctx *ctx, const uint8_t *d
          * The x86 path uses its existing cached-color tiles for these rows. */
         if (g.resized_w == s->w && g.resized_h == s->h && (uint64_t)s->w * s->h >= (1u << 20) && flat)
             s->spans = malloc(((s->w + ROW_TILE - 1) / ROW_TILE) * sizeof(*s->spans));
+#if defined(__linux__)
+        /* Only the flat-span consumers inspect per-block tags after the first band. */
+        s->omit_tile_tags = !s->filter && !s->spans;
+#endif
         if (!s->filter && s->scale == 2)
             s->chroma_rows = malloc(2u * (size_t)s->w);
 #else
@@ -2553,8 +2956,9 @@ const timg_jpeg_ops timg_jpeg_avx2_ops = {
 #else
 const timg_jpeg_ops timg_jpeg_native_ops = {
 #endif
-    timg_jpeg_codebooks_make,   timg_native_jpeg_raw,   timg_native_jpeg_encode, timg_jpeg_decode_planes,
-    timg_jpeg_reconstruct_simd, timg_jpeg_upsample_420, timg_jpeg_rgb_row, timg_jpeg_rgbx_row};
+    timg_jpeg_codebooks_make, timg_native_jpeg_raw,       timg_native_jpeg_encode,
+    timg_jpeg_decode_planes,  timg_jpeg_reconstruct_simd, timg_jpeg_upsample_420,
+    timg_jpeg_rgb_row,        timg_jpeg_rgbx_row,         timg_jpeg_ycck_row};
 
 #if defined(TIMG_ARCH_X86_64)
 #if defined(__clang__)

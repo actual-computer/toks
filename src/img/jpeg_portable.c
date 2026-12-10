@@ -17,7 +17,6 @@ typedef struct {
     const uint8_t *definition;
     huff_lookup *lookup;
     unsigned first[17], count[17], base[17], size;
-    uint8_t values[256];
 } portable_huff;
 
 typedef struct {
@@ -42,7 +41,7 @@ typedef struct {
     int progressive, arithmetic, lossless, jfif, adobe, simd;
     unsigned sample_bits;
     unsigned lower[16], upper[16], boundary[16];
-    timg_jpeg_arith arith;
+    timg_jpeg_arith *arith;
     const toks_img_ctx *ctx;
     uint16_t quant[4][64];
     portable_huff tables[2][4];
@@ -117,11 +116,13 @@ static int read_table(portable_huff *t, const uint8_t *p, size_t len, unsigned k
         t->first[k] = code;
         t->base[k] = t->size;
         t->count[k] = num;
+        if (!t->lookup) {
+            t->size += num;
+            code = (code + num) << 1;
+            continue;
+        }
         for (unsigned i = 0; i < num; i++) {
-            uint8_t v = p[16 + t->size];
-            t->values[t->size++] = v;
-            if (!t->lookup)
-                continue;
+            uint8_t v = p[16 + t->size++];
             if (k <= 9)
                 for (unsigned j = 0; j < (1u << (9 - k)); j++)
                     t->lookup->fast[((code + i) << (9 - k)) + j] = (uint16_t)(k * 256 + v);
@@ -162,7 +163,7 @@ static unsigned long_symbol(bit_reader *reader, const portable_huff *table)
         unsigned offset = (prefix >> (width - k)) - table->first[k];
         if (offset < table->count[k]) {
             reader->available -= k;
-            return table->values[table->base[k] + offset];
+            return table->definition[16 + table->base[k] + offset];
         }
     }
     reader->error = 1;
@@ -571,7 +572,7 @@ static unsigned fixed_category_width(const portable_huff *t)
         if (!t->size || t->count[width] != t->size)
             continue;
         for (unsigned i = 0; i < t->size; i++)
-            if (t->values[i] != i)
+            if (t->definition[16 + i] != i)
                 return 0;
         return width;
     }
@@ -832,7 +833,7 @@ static int read_scan(portable_jpeg *j, const uint8_t *p, size_t len, const uint8
     }
     bit_reader bits = {*next, end, 0, 0, 0};
     if (j->arithmetic)
-        timg_jpeg_arith_init(&j->arith, *next, end);
+        timg_jpeg_arith_init(j->arith, *next, end);
     unsigned cols = nc == 1 ? scan[0]->bx : j->mcu_cols;
     unsigned rows = nc == 1 ? scan[0]->by : j->mcu_rows;
     if (!j->progressive) {
@@ -898,7 +899,7 @@ static int read_scan(portable_jpeg *j, const uint8_t *p, size_t len, const uint8
         for (unsigned x = 0; x < cols; x++) {
             if (j->interval && !remaining) {
                 if (j->arithmetic)
-                    bits.pos = j->arith.pos;
+                    bits.pos = j->arith->pos;
                 while (end - bits.pos > 2 && bits.pos[0] == 255 && bits.pos[1] == 255)
                     bits.pos++;
                 if (end - bits.pos < 2 || word(bits.pos) != 0xffd0u + restart || s.eobs)
@@ -908,7 +909,7 @@ static int read_scan(portable_jpeg *j, const uint8_t *p, size_t len, const uint8
                 remaining = j->interval;
                 restart = (restart + 1u) & 7u;
                 if (j->arithmetic)
-                    timg_jpeg_arith_init(&j->arith, bits.pos, end);
+                    timg_jpeg_arith_init(j->arith, bits.pos, end);
                 for (unsigned i = 0; i < nc; i++) {
                     scan[i]->predictor = 0;
                     scan[i]->dc_history = 0;
@@ -936,7 +937,7 @@ static int read_scan(portable_jpeg *j, const uint8_t *p, size_t len, const uint8
                             block = scratch;
                         }
                         int ok = j->arithmetic
-                                     ? timg_jpeg_arith_block(&j->arith, s.start, s.end, s.high, s.low, c->dc, c->ac,
+                                     ? timg_jpeg_arith_block(j->arith, s.start, s.end, s.high, s.low, c->dc, c->ac,
                                                              j->lower[c->dc], j->upper[c->dc], j->boundary[c->ac],
                                                              &c->predictor, &c->dc_history, block)
                                      : decode_coefficients(j, &bits, c, &s, block);
@@ -951,7 +952,7 @@ static int read_scan(portable_jpeg *j, const uint8_t *p, size_t len, const uint8
         }
     if (s.eobs || bits.available >= 8)
         return TOKS_IMG_E_FORMAT;
-    *next = j->arithmetic ? j->arith.pos : bits.pos;
+    *next = j->arithmetic ? j->arith->pos : bits.pos;
     return 0;
 }
 
@@ -1221,6 +1222,7 @@ static inline void convert_row(uint8_t *restrict dst, const uint8_t *const row[4
 static int raster(portable_jpeg *j, toks_img_raw *out)
 {
     unsigned hx[4], vy[4];
+    int subsampled = 0;
     for (unsigned i = 0; i < j->components; i++) {
         portable_component *c = &j->plane[i];
         if ((!c->coeff && !c->pixels) || c->precision[0] < 0)
@@ -1229,6 +1231,7 @@ static int raster(portable_jpeg *j, toks_img_raw *out)
             return TOKS_IMG_E_UNSUPPORTED;
         hx[i] = j->max_x / c->sx;
         vy[i] = j->max_y / c->sy;
+        subsampled |= hx[i] != 1 || vy[i] != 1;
         if (c->pixels)
             continue;
         size_t pitch = c->pitch;
@@ -1265,8 +1268,8 @@ static int raster(portable_jpeg *j, toks_img_raw *out)
         n == 3 && !j->jfif &&
         (j->adobe == 0 || (j->adobe < 0 && j->plane[0].id == 'R' && j->plane[1].id == 'G' && j->plane[2].id == 'B'));
     int ycc = n == 3 ? !rgb : n == 4 && j->adobe > 0;
-    uint8_t *expanded = malloc((size_t)j->w * n);
-    if (!expanded) {
+    uint8_t *expanded = subsampled ? malloc((size_t)j->w * n) : NULL;
+    if (subsampled && !expanded) {
         free(data);
         return TOKS_IMG_E_NOMEM;
     }
@@ -1291,8 +1294,11 @@ static int raster(portable_jpeg *j, toks_img_raw *out)
             }
         }
 #if defined(TIMG_JPEG_NATIVE)
-        if (ycc && n == 3 && j->simd) {
-            j->ctx->jpeg_ops->rgb_row(dst, row[0], row[1], row[2], j->w);
+        if (ycc && j->simd) {
+            if (n == 4)
+                j->ctx->jpeg_ops->ycck_row(dst, row, j->w);
+            else
+                j->ctx->jpeg_ops->rgb_row(dst, row[0], row[1], row[2], j->w);
             continue;
         }
 #endif
@@ -1371,6 +1377,11 @@ static int walk(portable_jpeg *j, const uint8_t *p, size_t len, toks_img_raw *ou
             if (!out && !j->progressive)
                 return TIMG_STREAM_FALLBACK;
             rc = read_frame(j, q, size);
+            if (!rc && j->arithmetic) {
+                j->arith = malloc(sizeof *j->arith);
+                if (!j->arith)
+                    return TOKS_IMG_E_NOMEM;
+            }
             if (!rc && !out &&
                 (j->components != 3 || j->plane[0].sx != 2 || j->plane[0].sy != 2 || j->plane[1].sx != 1 ||
                  j->plane[1].sy != 1 || j->plane[2].sx != 1 || j->plane[2].sy != 1 || j->plane[1].width <= 2))
@@ -1455,6 +1466,7 @@ static void release_portable(portable_jpeg *j)
     for (unsigned kind = 0; kind < 2; kind++)
         for (unsigned id = 0; id < 4; id++)
             free(j->tables[kind][id].lookup);
+    free(j->arith);
     free(j);
 }
 

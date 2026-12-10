@@ -191,6 +191,21 @@ def check_without_libjpeg(lib, auto, scalar, info):
             for kind in ("rgb", "bf16", "f32"):
                 assert check(lib, auto, blob, kind, len(mode), 255) == check(lib, scalar, blob, kind, len(mode), 0)
             count += 1
+    # Extended sequential frames can use a 16-bit AC or DC multiplier.
+    # Exercise both the streaming and portable paths, with custom Huffman codes.
+    for dc in (7, 257):
+        quant = [dc] + [7, 269, 17] * 21
+        encoded = io.BytesIO()
+        img.save(encoded, "JPEG", qtables=[quant], optimize=True, subsampling=1)
+        blob = encoded.getvalue()
+        assert b"\xff\xc1" in blob
+        ref = Image.open(io.BytesIO(blob))
+        digest = hashlib.sha256(ref.tobytes()).digest()
+        for ctx in (auto, scalar):
+            assert check(lib, ctx, blob, "decode", 3, 0)[1] == digest, dc
+        for kind in ("rgb", "bf16", "f32"):
+            assert check(lib, auto, blob, kind, 3, 255) == check(lib, scalar, blob, kind, 3, 0), (dc, kind)
+        count += 1
     # The Adobe transform byte selects YCCK for a four-component frame.
     # Reinterpret valid component samples and compare the conversion with Pillow.
     encoded = io.BytesIO()

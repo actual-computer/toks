@@ -262,6 +262,7 @@ typedef struct timg_jpeg_ops {
     void (*upsample_420)(uint8_t *, const uint8_t *, const uint8_t *, unsigned);
     void (*rgb_row)(uint8_t *, const uint8_t *, const uint8_t *, const uint8_t *, unsigned);
     void (*rgbx_row)(uint8_t *, const uint8_t *, const uint8_t *, const uint8_t *, unsigned);
+    void (*ycck_row)(uint8_t *, const uint8_t *const[4], unsigned);
 } timg_jpeg_ops;
 extern const timg_jpeg_ops timg_jpeg_native_ops;
 #if defined(TIMG_ARCH_X86_64)
