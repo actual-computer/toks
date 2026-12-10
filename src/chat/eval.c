@@ -32,6 +32,8 @@ _Noreturn void r_fail(rstate *r, int64_t code, uint32_t line, const char *fmt, .
     CH_LONGJMP(r->jb, (int)(code < 0 ? -code : 1));
 }
 
+_Noreturn void r_oom(void *r) { r_fail(r, TOKS_E_NOMEM, 0, "out of memory"); }
+
 #define FAIL(line, ...) r_fail(r, TOKS_CHAT_E_TEMPLATE, (line), __VA_ARGS__)
 #define UNSUP(line, ...) r_fail(r, TOKS_E_UNSUPPORTED, (line), "unsupported template feature: " __VA_ARGS__)
 
@@ -481,14 +483,15 @@ static val repeat(rstate *r, const val *seq, int64_t k, uint32_t line)
 {
     if (k < 0) k = 0;
     if (seq->t == VT_STR) {
-        if ((uint64_t)k * seq->n > (1u << 28)) FAIL(line, "MemoryError: string repetition too large");
+        if (seq->n && (uint64_t)k > (1u << 28) / seq->n) FAIL(line, "MemoryError: string repetition too large");
         uint8_t *o = ar_alloc(&r->ar, (size_t)k * seq->n + 1);
         for (int64_t i = 0; i < k; i++) memcpy(o + (size_t)i * seq->n, seq->u.s, seq->n);
         val v = v_str(o, (size_t)k * seq->n);
         v.aux = seq->aux;
         return v;
     }
-    if ((uint64_t)k * seq->u.l->n > (1u << 22)) FAIL(line, "MemoryError: list repetition too large");
+    if (seq->u.l->n && (uint64_t)k > (1u << 22) / seq->u.l->n) FAIL(line, "MemoryError: list repetition too large");
+    if (!seq->u.l->n) k = 0;
     vlist *l = l_new(r, (uint32_t)((uint64_t)k * seq->u.l->n) + 1);
     for (int64_t i = 0; i < k; i++) for (uint32_t j = 0; j < seq->u.l->n; j++) l_push(r, l, seq->u.l->v[j]);
     val v = v_list(l);
@@ -1390,10 +1393,9 @@ static val call_value(ex *e, const val *fn, const args *a, uint32_t line)
         }
         case FN_STRFTIME: {
             if (a->np != 1 || a->pos[0].t != VT_STR) FAIL(line, "TypeError: strftime_now(format)");
-            time_t t = r->now ? (time_t)r->now : time(NULL);
             struct tm tmv;
-            if (r->now) gmtime_r(&t, &tmv); else localtime_r(&t, &tmv);
-            char fmt[256], buf[512];
+            if (!c_tm(r->now ? r->now : (int64_t)time(NULL), r->now != 0, &tmv)) UNSUP(line, "strftime_now: time out of range");
+            char fmt[256], buf[8192];                           /* 127 directives of at most ~30 bytes each */
             if (a->pos[0].n >= sizeof fmt) UNSUP(line, "strftime format longer than 255 bytes");
             memcpy(fmt, a->pos[0].u.s, a->pos[0].n);
             fmt[a->pos[0].n] = 0;
@@ -1402,7 +1404,8 @@ static val call_value(ex *e, const val *fn, const args *a, uint32_t line)
                 char c = fmt[++i];
                 if (!strchr("aAbBcdHIjmMpSUwWxXyY%", c)) UNSUP(line, "strftime directive %%%c", c);
             }
-            size_t n = strftime(buf, sizeof buf, fmt, &tmv);
+            size_t n = c_strftime(buf, sizeof buf, fmt, &tmv);
+            if (n == 0 && a->pos[0].n) UNSUP(line, "strftime_now result longer than %zu bytes", sizeof buf - 1);
             return v_strn(r, (const uint8_t *)buf, n);
         }
         case FN_RANGE: {
@@ -1465,7 +1468,7 @@ static val do_int(ex *e, const val *v, const args *a, uint32_t line)
         double t = trunc(f);
         if (t >= -9.2e18 && t <= 9.2e18) return v_int((int64_t)t);
         char b[400];
-        int n = snprintf(b, sizeof b, "%.0f", t);
+        int n = c_snprintf(b, sizeof b, "%.0f", t);
         val s = v_strn(r, (const uint8_t *)b, (size_t)n);
         s.t = VT_BIGINT;
         return s;
@@ -1495,7 +1498,7 @@ static val do_float(ex *e, const val *v, const args *a, uint32_t line)
     case VT_UNDEF: undef_fail(r, v, line, "float() of");
     case VT_FLOAT: return *v;
     case VT_INT: case VT_BOOL: return v_float((double)v->u.i);
-    case VT_BIGINT: return v_float(strtod((const char *)v_strn(r, v->u.s, v->n).u.s, NULL));
+    case VT_BIGINT: return v_float(c_strtod((const char *)v_strn(r, v->u.s, v->n).u.s, NULL));
     case VT_STR: { double f; return py_parse_float(r, v, &f) == 0 ? v_float(f) : dflt; }
     default: return dflt;
     }
@@ -1555,8 +1558,8 @@ static val do_round(ex *e, const val *v, const args *a, uint32_t line)
     if (!isfinite(x) || p > 323) return v_float(x);
     if (p < 0) UNSUP(line, "round(float, negative precision)");
     char b[400];
-    snprintf(b, sizeof b, "%.*f", (int)p, x);                   /* correctly rounded, ties to even, as python */
-    double y = strtod(b, NULL);
+    c_snprintf(b, sizeof b, "%.*f", (int)p, x);                 /* correctly rounded, ties to even, as python */
+    double y = c_strtod(b, NULL);
     if (y == 0) y = copysign(0.0, x);
     return v_float(y);
 }
@@ -1990,6 +1993,14 @@ static int contains(ex *e, const val *container, const val *item, uint32_t line)
     }
 }
 
+/* how many indices st, st+step, ... lie before en (after en for a negative step): counted, never stepped past,
+ * since st + step can leave int64 for a step near INT64_MAX */
+static int64_t slice_count(int64_t st, int64_t en, int64_t step)
+{
+    if (step > 0) return st < en ? (int64_t)(((uint64_t)en - (uint64_t)st - 1) / (uint64_t)step) + 1 : 0;
+    return st > en ? (int64_t)(((uint64_t)st - (uint64_t)en - 1) / (0 - (uint64_t)step)) + 1 : 0;
+}
+
 /* python's own obj[a:b:c] (jinja compiles a slice to it, bypassing environment.getitem) */
 static val slice(ex *e, const val *obj, const node *x)
 {
@@ -2023,14 +2034,20 @@ static val slice(ex *e, const val *obj, const node *x)
     else { en = ve.u.i; if (en < 0) { en += N; if (en < 0) en = step > 0 ? 0 : -1; } else if (en >= N) en = step > 0 ? N : N - 1; }
     if (obj->t == VT_RANGE) {
         const vrange *g = obj->u.rg;
-        return new_range(r, g->start + st * g->step, g->start + en * g->step, g->step * step);
+        int64_t a, b, c;
+        if (__builtin_mul_overflow(st, g->step, &a) || __builtin_add_overflow(g->start, a, &a) ||
+            __builtin_mul_overflow(en, g->step, &b) || __builtin_add_overflow(g->start, b, &b) ||
+            __builtin_mul_overflow(g->step, step, &c))
+            UNSUP(x->line, "range slice beyond 64-bit integers");
+        return new_range(r, a, b, c);
     }
     if (obj->t == VT_STR) {
         val res;
         if (obj->ascii && step == 1) res = st < en ? v_str(obj->u.s + st, (size_t)(en - st)) : v_str(obj->u.s, 0);
         else {
             outbuf o = OB_TEMP;
-            for (int64_t i = st; step > 0 ? i < en : i > en; i += step) {
+            int64_t cnt = slice_count(st, en, step), i = st;
+            for (int64_t c = 0; c < cnt; c++, i = c < cnt ? i + step : i) {
                 if (obj->ascii) ob_putc(r, &o, obj->u.s[i]);
                 else ob_put(r, &o, items->v[i].u.s, items->v[i].n);
             }
@@ -2040,7 +2057,8 @@ static val slice(ex *e, const val *obj, const node *x)
         return res;
     }
     vlist *l = l_new(r, 8);
-    for (int64_t i = st; step > 0 ? i < en : i > en; i += step) l_push(r, l, items->v[i]);
+    int64_t cnt = slice_count(st, en, step), i = st;
+    for (int64_t c = 0; c < cnt; c++, i = c < cnt ? i + step : i) l_push(r, l, items->v[i]);
     val res = v_list(l);
     res.t = obj->t;
     return res;
@@ -2397,6 +2415,8 @@ int64_t chat_render(const struct toks_chat *c, const uint8_t *req, uint64_t len,
     rstate *r = calloc(1, sizeof *r);
     if (!r) return TOKS_E_NOMEM;
     r->err = err;
+    r->ar.oom = r_oom;
+    r->ar.oom_ctx = r;
     r->chat = c;
     r->out = out;
     r->now = opts ? opts->now : 0;
@@ -2407,9 +2427,16 @@ int64_t chat_render(const struct toks_chat *c, const uint8_t *req, uint64_t len,
         goto done;
     }
     val reqv;
-    if (json_to_val(r, req, len, &reqv) != 0 || reqv.t != VT_DICT) {
-        if (err) { err->code = TOKS_E_FORMAT; snprintf(err->msg, sizeof err->msg, "request is not a json object"); }
-        rc = TOKS_E_FORMAT;
+    int64_t jrc = json_to_val(r, req, len, &reqv);
+    if (jrc == 0 && reqv.t != VT_DICT) jrc = TOKS_E_FORMAT;
+    if (jrc != 0) {                                             /* UNSUPPORTED: valid json toks refuses */
+        if (err) {
+            err->code = jrc;
+            snprintf(err->msg, sizeof err->msg, jrc == TOKS_E_UNSUPPORTED ?
+                     "unsupported request: json nested deeper than 512 or a lone surrogate escape" :
+                     "request is not a json object");
+        }
+        rc = jrc;
         goto done;
     }
     r->globals = ar_alloc(&r->ar, (c->n_names + 1) * sizeof(val));

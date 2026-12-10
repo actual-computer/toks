@@ -28,7 +28,7 @@ static int push(struct toks_chat *c, ctoks *o, token t)
     if (o->n == o->cap) {
         uint32_t nc = o->cap ? o->cap * 2 : 256;
         token *nt = realloc(o->t, (size_t)nc * sizeof *nt);
-        if (!nt) return 0;
+        if (!nt) { o->code = TOKS_E_NOMEM; return 0; }
         o->t = nt;
         o->cap = nc;
     }
@@ -229,7 +229,7 @@ static size_t lex_tag(struct toks_chat *c, ctoks *o, const uint8_t *s, size_t n,
             if (isf) {
                 for (size_t q = i; q < k && bn < sizeof buf - 1; q++) if (s[q] != '_') buf[bn++] = (char)s[q];
                 buf[bn] = 0;
-                t.t = TK_FLOAT; t.f = strtod(buf, NULL);
+                t.t = TK_FLOAT; t.f = c_strtod(buf, NULL);
                 i = k;
             } else {
                 if (ch == '0' && j > i + 1) {
@@ -296,6 +296,10 @@ static size_t lex_tag(struct toks_chat *c, ctoks *o, const uint8_t *s, size_t n,
             i++;
             if (!push(c, o, t)) return 0;
             continue;
+        }
+        if (ch >= 0x80) {                                       /* jinja2 names are unicode identifiers (é, 名前) */
+            if (err) { err->code = TOKS_E_UNSUPPORTED; err->line = *line; snprintf(err->msg, sizeof err->msg, "unsupported template feature: non-ascii identifier (line %u)", *line); }
+            return 0;
         }
         lx_fail(err, *line, "unexpected character");
         return 0;
@@ -392,7 +396,7 @@ int64_t chat_lex(struct toks_chat *c, const uint8_t *src0, size_t len0, ctoks *o
         if (!push(c, o, t)) return TOKS_E_NOMEM;
         int ok;
         size_t j = lex_tag(c, o, src, n, q, kind == '%', &line, err, &ok);
-        if (!ok) return err && err->code ? err->code : TOKS_E_FORMAT;
+        if (!ok) return o->code ? o->code : err && err->code ? err->code : TOKS_E_FORMAT;
         i = j;
     }
     token t = {0};

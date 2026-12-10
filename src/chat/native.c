@@ -1581,6 +1581,8 @@ int64_t chat_native_render(const struct toks_chat *c, const uint8_t *req, uint64
     rstate *r = calloc(1, sizeof *r);
     if (!r) return TOKS_E_NOMEM;
     r->err = err;
+    r->ar.oom = r_oom;
+    r->ar.oom_ctx = r;
     r->chat = c;
     r->out = out;
     int64_t rc = 0;
@@ -1590,9 +1592,16 @@ int64_t chat_native_render(const struct toks_chat *c, const uint8_t *req, uint64
         goto done;
     }
     val reqv;
-    if (json_to_val(r, req, len, &reqv) != 0 || reqv.t != VT_DICT) {
-        if (err) { err->code = TOKS_E_FORMAT; snprintf(err->msg, sizeof err->msg, "request is not a json object"); }
-        rc = TOKS_E_FORMAT;
+    int64_t jrc = json_to_val(r, req, len, &reqv);
+    if (jrc == 0 && reqv.t != VT_DICT) jrc = TOKS_E_FORMAT;
+    if (jrc != 0) {                                             /* UNSUPPORTED: valid json toks refuses */
+        if (err) {
+            err->code = jrc;
+            snprintf(err->msg, sizeof err->msg, jrc == TOKS_E_UNSUPPORTED ?
+                     "unsupported request: json nested deeper than 512 or a lone surrogate escape" :
+                     "request is not a json object");
+        }
+        rc = jrc;
         goto done;
     }
     nst s = {r, out, segs, c->native, 0, 0, 0, {0}, NULL, 0};

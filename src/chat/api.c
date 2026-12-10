@@ -4,30 +4,51 @@
 #include <stdlib.h>
 #include "chat.h"
 
+_Noreturn static void compile_oom(void *jb) { CH_LONGJMP(*(jmp_buf *)jb, 1); }
+
 TOKS_CHAT_API int64_t toks_chat_compile(toks_chat **out, const void *tmpl, uint64_t len, toks_chat_err *err)
 {
-    if (err) memset(err, 0, sizeof *err);
+    toks_chat_err local;                                        /* the lexer and parser report codes through err */
+    if (!err) err = &local;
+    memset(err, 0, sizeof *err);
     if (!out || (!tmpl && len)) return TOKS_E_ARG;
     *out = NULL;
     if (len > (1u << 24)) return TOKS_E_LIMIT;
     toks_chat *c = calloc(1, sizeof *c);
-    if (!c) return TOKS_E_NOMEM;
-    ctoks tk = {0};
-    int64_t rc = chat_lex(c, tmpl ? tmpl : (const void *)"", (size_t)len, &tk, err);
-    if (rc == 0) rc = chat_parse(c, &tk, err);
-    free(tk.t);
-    if (rc != 0) {
-        if (err && !err->code) err->code = rc;
-        ar_free(&c->ar);
-        free(c);
-        return rc;
+    ctoks *tk = calloc(1, sizeof *tk);                          /* on the heap: still valid after a longjmp */
+    if (!c || !tk) { free(c); free(tk); return TOKS_E_NOMEM; }
+    jmp_buf jb;
+    int64_t rc;
+    if (CH_SETJMP(jb)) {                                        /* the compile arena ran out of memory */
+        rc = TOKS_E_NOMEM;
+        err->code = rc;
+        snprintf(err->msg, sizeof err->msg, "out of memory");
+        goto fail;
     }
+    c->ar.oom = compile_oom;
+    c->ar.oom_ctx = &jb;
+    rc = chat_lex(c, tmpl ? tmpl : (const void *)"", (size_t)len, tk, err);
+    if (rc == 0) rc = chat_parse(c, tk, err);
+    if (rc != 0) {
+        if (!err->code) err->code = rc;
+        goto fail;
+    }
+    free(tk->t);
+    free(tk);
+    c->ar.oom = NULL;                                           /* jb dies here: nothing allocates from c->ar after */
+    c->ar.oom_ctx = NULL;
     chat_mark_folds(c);
     c->loop_nm = UINT32_MAX;
     for (uint32_t i = 0; i < c->n_names; i++)
         if (c->name_len[i] == 4 && memcmp(c->names[i], "loop", 4) == 0) c->loop_nm = i;
     *out = c;
     return 0;
+fail:
+    free(tk->t);
+    free(tk);
+    ar_free(&c->ar);
+    free(c);
+    return rc;
 }
 
 TOKS_CHAT_API int64_t toks_chat_native(toks_chat **out, uint32_t format, toks_chat_err *err)
@@ -103,6 +124,10 @@ TOKS_CHAT_API int64_t toks_chat_encode(const toks_chat *c, const toks_ctx *ctx, 
             if (k < 0) rc = k; else total += (uint64_t)k;
         }
         if (rc >= 0) rc = (int64_t)total;
+    }
+    if (rc < 0 && err && !err->code) {                          /* toks_encode failed: say so through err too */
+        err->code = rc;
+        snprintf(err->msg, sizeof err->msg, "toks_encode failed (%lld)", (long long)rc);
     }
     free(segs.p);
     free(o.p);

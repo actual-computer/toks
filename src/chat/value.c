@@ -11,8 +11,6 @@
 #include "utab.h"
 
 /* ---- arena ---- */
-void (*ar_oom)(void *ctx);
-void *ar_oom_ctx;
 
 #define AR_HDR ((sizeof(ar_blk) + 15u) & ~(size_t)15u)
 
@@ -71,7 +69,7 @@ void *ar_alloc(arena *a, size_t n)
         b = ar_take(cap);
         if (!b) {
             b = malloc(AR_HDR + cap);
-            if (!b) { if (ar_oom) ar_oom(ar_oom_ctx); abort(); }
+            if (!b) { if (a->oom) a->oom(a->oom_ctx); abort(); }
             b->cap = cap;
         }
         b->used = 0;
@@ -324,7 +322,7 @@ static int big_vs_float(const val *big, double f)
     if (isinf(f)) return f > 0 ? -1 : 1;
     double t = trunc(f);
     char b[400];
-    int n = snprintf(b, sizeof b, "%.0f", fabs(t));             /* exact: a double's integer part */
+    int n = c_snprintf(b, sizeof b, "%.0f", fabs(t));           /* exact: a double's integer part */
     int fneg = t < 0 || (t == 0 && f < 0);
     if (neg != fneg && !(t == 0 && f != t)) return neg ? -1 : 1;
     const uint8_t *d = big->u.s + neg;
@@ -394,8 +392,8 @@ void py_float_repr(outbuf *o, rstate *r, double f)
     char buf[40];
     int prec;
     for (prec = 1; prec <= 17; prec++) {
-        snprintf(buf, sizeof buf, "%.*e", prec - 1, f);
-        if (strtod(buf, NULL) == f) break;
+        c_snprintf(buf, sizeof buf, "%.*e", prec - 1, f);
+        if (c_strtod(buf, NULL) == f) break;
     }
     /* buf: [-]d.ddde[+-]xx */
     const char *p = buf;
@@ -808,7 +806,7 @@ done:
         char sb[64], *b = n < sizeof sb ? sb : ar_alloc(&j->r->ar, n + 1);
         memcpy(b, s, n);
         b[n] = 0;
-        if (isf) { *out = v_float(strtod(b, NULL)); return 1; }
+        if (isf) { *out = v_float(c_strtod(b, NULL)); return 1; }
         size_t nd = (size_t)(j->p - d0);
         if (nd < 19 || (nd == 19 && memcmp(d0, s[0] == '-' ? "9223372036854775808" : "9223372036854775807", 19) <= 0)) {
             *out = v_int(strtoll(b, NULL, 10));

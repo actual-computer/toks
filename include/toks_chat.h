@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /*
- * toks_chat.h: chat templates (libtoks_chat). DRAFT: greenfield, the abi is not frozen.
+ * toks_chat.h: chat templates (libtoks_chat). Experimental: the abi is not frozen.
  *
  * A model's chat template (the jinja in tokenizer_config.json / chat_template.jinja) is compiled once and rendered
  * per request, byte for byte as transformers 5.18's apply_chat_template renders it (jinja2 3.1 in an

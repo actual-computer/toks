@@ -23,12 +23,12 @@
 
 /* ---- arena ----------------------------------------------------------------------------------------------- */
 typedef struct ar_blk { struct ar_blk *next; size_t cap, used; } ar_blk;   /* data follows, 16-aligned */
-typedef struct arena { ar_blk *head; size_t total; } arena;
-void *ar_alloc(arena *a, size_t n);           /* 16-aligned, uninitialized; NULL never (longjmps via ar_oom) */
+/* oom: called when a block cannot be allocated and must not return (it longjmps out with TOKS_E_NOMEM); every
+ * arena allocated from while a request or compile runs has one */
+typedef struct arena { ar_blk *head; size_t total; void (*oom)(void *ctx); void *oom_ctx; } arena;
+void *ar_alloc(arena *a, size_t n);           /* 16-aligned, uninitialized; NULL never (a->oom longjmps) */
 void *ar_zalloc(arena *a, size_t n);
 void  ar_free(arena *a);
-extern void (*ar_oom)(void *ctx);
-extern void *ar_oom_ctx;
 
 /* ---- values ---------------------------------------------------------------------------------------------- */
 enum {
@@ -109,6 +109,17 @@ typedef struct rstate {
 } rstate;
 
 _Noreturn void r_fail(rstate *r, int64_t code, uint32_t line, const char *fmt, ...);
+_Noreturn void r_oom(void *r);                /* an rstate arena's oom: r_fail with TOKS_E_NOMEM */
+
+/* cloc.c: libc's number and date conversions in the C locale, whatever the host set with setlocale */
+struct tm;
+double c_strtod(const char *s, char **end);
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((format(printf, 3, 4)))
+#endif
+int    c_snprintf(char *b, size_t n, const char *fmt, ...);
+size_t c_strftime(char *b, size_t n, const char *fmt, const struct tm *tm);
+int    c_tm(int64_t t, int utc, struct tm *out);             /* 1 on success */
 
 /* ---- python semantics (value.c) ------------------------------------------------------------------------------ */
 void   ob_put(rstate *r, outbuf *o, const void *p, size_t n);
@@ -214,7 +225,7 @@ typedef struct token {
     double   f;
 } token;
 
-typedef struct ctoks { token *t; uint32_t n, cap; } ctoks;
+typedef struct ctoks { token *t; uint32_t n, cap; int64_t code; } ctoks;   /* code: a NOMEM from push */
 int64_t chat_lex(struct toks_chat *c, const uint8_t *src, size_t len, ctoks *out, toks_chat_err *err);
 int64_t chat_parse(struct toks_chat *c, const ctoks *tk, toks_chat_err *err);
 uint32_t chat_intern(struct toks_chat *c, const uint8_t *s, uint32_t n);

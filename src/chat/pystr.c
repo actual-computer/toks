@@ -302,7 +302,7 @@ int py_parse_float(rstate *r, const val *s, double *out)
     }
     if (!digits || (seen_e && !edigits)) return -1;
     b[k] = 0;
-    *out = strtod(b, NULL);
+    *out = c_strtod(b, NULL);
     return 0;
 }
 
@@ -419,6 +419,7 @@ val py_percent(rstate *r, const val *fmt, const val *args, uint32_t line)
                 k = snprintf(nb, sizeof nb, spec, (long long)x);
             }
             (void)zero;
+            if (k < 0 || (size_t)k >= sizeof nb) { ob_free(&o); goto unsup; }   /* cannot happen: width <= 1000 */
             ob_put(r, &o, nb, (size_t)k);
             continue;
         }
@@ -432,8 +433,13 @@ val py_percent(rstate *r, const val *fmt, const val *args, uint32_t line)
             if (width >= 0) sk += (uint32_t)snprintf(spec + sk, sizeof spec - sk, "%d", width);
             if (prec >= 0) sk += (uint32_t)snprintf(spec + sk, sizeof spec - sk, ".%d", prec);
             spec[sk++] = (char)ty; spec[sk] = 0;
-            k = snprintf(nb, sizeof nb, spec, x);
-            ob_put(r, &o, nb, (size_t)k);
+            k = c_snprintf(nb, sizeof nb, spec, x);
+            if (k < 0) { ob_free(&o); goto unsup; }
+            if ((size_t)k >= sizeof nb) {                       /* '%.900f' % 1e300: over 1100 digits */
+                char *big = ar_alloc(&r->ar, (size_t)k + 1);
+                (void)c_snprintf(big, (size_t)k + 1, spec, x);
+                ob_put(r, &o, big, (size_t)k);
+            } else ob_put(r, &o, nb, (size_t)k);
             continue;
         }
         default:
