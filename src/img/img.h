@@ -16,23 +16,15 @@
 
 /* ---- architecture & CPU feature bits (matching src/platform/cpu.h layout) ---------------------------- */
 
-#define TIMG_X86_SSE42        (1ull << 0)
-#define TIMG_X86_POPCNT       (1ull << 1)
-#define TIMG_X86_AVX2         (1ull << 2)
-#define TIMG_X86_BMI1         (1ull << 3)
-#define TIMG_X86_BMI2         (1ull << 4)
-#define TIMG_X86_LZCNT        (1ull << 5)
-#define TIMG_X86_AVX512F      (1ull << 6)
-#define TIMG_X86_AVX512BW     (1ull << 7)
-#define TIMG_X86_AVX512VL     (1ull << 8)
-#define TIMG_X86_AVX512VBMI   (1ull << 9)
-#define TIMG_ARM64_NEON       (1ull << 16)
-#define TIMG_ARM64_CRC32      (1ull << 17)
-
-#if defined(__x86_64__) || defined(_M_X64)
-#  define TIMG_ARCH_X86_64 1
-#elif defined(__aarch64__) || defined(_M_ARM64)
-#  define TIMG_ARCH_ARM64 1
+#if defined(__x86_64__) || defined(_M_X64) || defined(__aarch64__) || defined(_M_ARM64)
+#  include "../platform/cpu.h"
+#  if defined(TOKS_ARCH_X86_64)
+#    define TIMG_ARCH_X86_64 1
+#    define TIMG_X86_AVX2 TOKS_X86_AVX2
+#    define TIMG_X86_BMI2 TOKS_X86_BMI2
+#  else
+#    define TIMG_ARCH_ARM64 1
+#  endif
 #else
 #  define TIMG_ARCH_GENERIC 1
 #endif
@@ -203,7 +195,14 @@ struct toks_img_ctx {
 
 /* config.c */
 uint64_t timg_cpu_features(void);
-uint16_t timg_f32_to_bf16_rne(float f);
+
+static inline uint16_t timg_f32_to_bf16_rne(float f)
+{
+    uint32_t bits = 0u;
+    memcpy(&bits, &f, sizeof bits);
+    if ((bits & 0x7FFFFFFFu) > 0x7F800000u) { return (uint16_t)((bits >> 16) | 0x0040u); }
+    return (uint16_t)((bits + 0x00007FFFu + ((bits >> 16) & 1u)) >> 16);
+}
 
 /* sniff.c */
 uint32_t timg_sniff_magic(const uint8_t *buf, uint64_t len);
@@ -211,10 +210,10 @@ uint32_t timg_sniff_magic(const uint8_t *buf, uint64_t len);
 /* pix.c (internal helpers used by api.c and streaming decoders) */
 int64_t timg_center_crop_rgb(const uint8_t *src, uint32_t sw, uint32_t sh, uint64_t src_stride,
                              uint32_t cw, uint32_t ch, uint8_t *dst, uint64_t dst_stride);
-int64_t timg_resize_norm_chw_f32(const toks_img_ctx *ctx, const toks_img_raw *raw,
-                                 uint32_t nw, uint32_t nh, float *out, uint64_t cap_elems);
-int64_t timg_resize_norm_chw_bf16(const toks_img_ctx *ctx, const toks_img_raw *raw,
-                                  uint32_t nw, uint32_t nh, uint16_t *out, uint64_t cap_elems);
+int64_t timg_resize_norm_chw(const toks_img_ctx *ctx, const toks_img_raw *raw,
+                             uint32_t nw, uint32_t nh, int kind, void *out, uint64_t cap);
+int64_t timg_stream_raw(const toks_img_ctx *ctx, const toks_img_raw *raw, const toks_img_geo *geo,
+                        int kind, void *out, uint64_t cap, uint64_t rgb_stride);
 
 /* Fused zero-frame-alloc streaming pipeline: pulls rows from src -> L2-ring resize -> L2 strip ->
  * direct RGB8 or SIMD-normalized patchified f32/bf16 (with non-temporal streaming stores for large outputs).

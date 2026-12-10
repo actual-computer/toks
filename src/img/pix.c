@@ -961,7 +961,7 @@ static TIMG_TARGET_AVX2 size_t timg_v8_i16_row_avx2(const uint8_t * const *rows,
 static inline int timg_use_neon(const toks_img_ctx *ctx)
 {
     return ctx->tier == TOKS_IMG_TIER_NEON ||
-           (ctx->tier == TOKS_IMG_TIER_AUTO && (ctx->cpu_features & TIMG_ARM64_NEON) != 0ull);
+           (ctx->tier == TOKS_IMG_TIER_AUTO && (ctx->cpu_features & TOKS_ARM64_NEON) != 0ull);
 }
 #endif
 
@@ -969,7 +969,7 @@ static inline int timg_use_neon(const toks_img_ctx *ctx)
 static inline int timg_use_avx2(const toks_img_ctx *ctx)
 {
     return ctx->tier == TOKS_IMG_TIER_AVX2 ||
-           (ctx->tier == TOKS_IMG_TIER_AUTO && (ctx->cpu_features & TIMG_X86_AVX2) != 0ull);
+           (ctx->tier == TOKS_IMG_TIER_AUTO && (ctx->cpu_features & TOKS_X86_AVX2) != 0ull);
 }
 #endif
 
@@ -1615,14 +1615,6 @@ static void timg_emit(const toks_img_ctx *ctx, const toks_img_raw *raw, const ui
 
 /* ---- PyTorch antialiased float32 bicubic resizer (TORCH_F32_BICUBIC_AA) ------------------------------ */
 
-static inline uint16_t timg_f32_to_bf16_local(float f)
-{
-    uint32_t bits = 0u;
-    memcpy(&bits, &f, sizeof bits);
-    if ((bits & 0x7FFFFFFFu) > 0x7F800000u) { return (uint16_t)((bits >> 16) | 0x0040u); }
-    return (uint16_t)((bits + 0x00007FFFu + ((bits >> 16) & 1u)) >> 16);
-}
-
 static inline uint8_t timg_f32_to_u8_rne(float v)
 {
     if (!(v > 0.0f)) { return 0u; }
@@ -2094,7 +2086,7 @@ static void timg_torch_sink_row(const toks_img_ctx *ctx, const float *frow, uint
         float r = timg_norm_one_f32(frow[0], do_rescale, use_div_255, rf_f, do_normalize, ctx->mean_f[0], ctx->std_f[0]);
         float g = timg_norm_one_f32(frow[1], do_rescale, use_div_255, rf_f, do_normalize, ctx->mean_f[1], ctx->std_f[1]);
         float b = timg_norm_one_f32(frow[2], do_rescale, use_div_255, rf_f, do_normalize, ctx->mean_f[2], ctx->std_f[2]);
-        if (is_bf16) { br[x] = timg_f32_to_bf16_local(r); bg[x] = timg_f32_to_bf16_local(g); bb[x] = timg_f32_to_bf16_local(b); }
+        if (is_bf16) { br[x] = timg_f32_to_bf16_rne(r); bg[x] = timg_f32_to_bf16_rne(g); bb[x] = timg_f32_to_bf16_rne(b); }
         else { fr[x] = r; fg[x] = g; fb[x] = b; }
     }
 }
@@ -2156,7 +2148,7 @@ static void timg_torch_gray_chw(const toks_img_ctx *ctx, const float *src, size_
             float v = timg_norm_one_f32(src[x], scale, div255, (float)ctx->rescale_factor,
                                         norm, ctx->mean_f[c], ctx->std_f[c]);
             if (f32) f32[start + x] = v;
-            else bf16[start + x] = timg_f32_to_bf16_local(v);
+            else bf16[start + x] = timg_f32_to_bf16_rne(v);
         }
     }
 }
@@ -2178,7 +2170,7 @@ static int64_t timg_torch_resize_stream(const toks_img_ctx *ctx, const toks_img_
         for (uint32_t c = 0u; c < 3u; c++) {
             for (uint32_t px = 0u; px < 256u; px++) {
                 lut_f[c][px] = timg_norm_one_f32((float)px, do_rescale, use_div_255, rf_f, do_normalize, ctx->mean_f[c], ctx->std_f[c]);
-                lut_b[c][px] = timg_f32_to_bf16_local(lut_f[c][px]);
+                lut_b[c][px] = timg_f32_to_bf16_rne(lut_f[c][px]);
             }
         }
         uint8_t *scratch = NULL;
@@ -2302,9 +2294,8 @@ cleanup:
 
 /* ---- internal helpers: direct float32/bf16 CHW resize+norm & center crop ----------------------------- */
 
-static int64_t timg_validate_resize_norm_chw(const toks_img_ctx *ctx, const toks_img_raw *raw,
-                                             uint32_t nw, uint32_t nh, const void *out,
-                                             uint64_t cap_elems, uint64_t *out_elems)
+int64_t timg_resize_norm_chw(const toks_img_ctx *ctx, const toks_img_raw *raw,
+                             uint32_t nw, uint32_t nh, int kind, void *out, uint64_t cap_elems)
 {
     if (ctx == NULL || raw == NULL || out == NULL || raw->pix == NULL ||
         raw->w == 0u || raw->h == 0u || nw == 0u || nh == 0u ||
@@ -2326,28 +2317,12 @@ static int64_t timg_validate_resize_norm_chw(const toks_img_ctx *ctx, const toks
     }
     uint64_t need_elems = (uint64_t)nw * (uint64_t)nh * 3ull;
     if (cap_elems < need_elems) { return TOKS_IMG_E_CAP; }
-    *out_elems = need_elems;
-    return 0;
-}
-
-int64_t timg_resize_norm_chw_f32(const toks_img_ctx *ctx, const toks_img_raw *raw,
-                                 uint32_t nw, uint32_t nh, float *out, uint64_t cap_elems)
-{
-    uint64_t need_elems = 0ull;
-    int64_t rc = timg_validate_resize_norm_chw(ctx, raw, nw, nh, out, cap_elems, &need_elems);
-    if (rc != 0) { return rc; }
-    rc = timg_torch_resize_stream(ctx, raw, nw, nh, TIMG_SINK_CHW_F32, NULL, 0ull, out, NULL);
-    return (rc != 0) ? rc : (int64_t)need_elems;
-}
-
-int64_t timg_resize_norm_chw_bf16(const toks_img_ctx *ctx, const toks_img_raw *raw,
-                                  uint32_t nw, uint32_t nh, uint16_t *out, uint64_t cap_elems)
-{
-    uint64_t need_elems = 0ull;
-    int64_t rc = timg_validate_resize_norm_chw(ctx, raw, nw, nh, out, cap_elems, &need_elems);
-    if (rc != 0) { return rc; }
-    rc = timg_torch_resize_stream(ctx, raw, nw, nh, TIMG_SINK_CHW_BF16, NULL, 0ull, NULL, out);
-    return (rc != 0) ? rc : (int64_t)need_elems;
+    int64_t rc;
+    if (kind == TIMG_OUT_F32)
+        rc = timg_torch_resize_stream(ctx, raw, nw, nh, TIMG_SINK_CHW_F32, NULL, 0, out, NULL);
+    else
+        rc = timg_torch_resize_stream(ctx, raw, nw, nh, TIMG_SINK_CHW_BF16, NULL, 0, NULL, out);
+    return rc != 0 ? rc : (int64_t)need_elems;
 }
 
 int64_t timg_center_crop_rgb(const uint8_t *src, uint32_t sw, uint32_t sh, uint64_t src_stride,
@@ -3600,6 +3575,18 @@ int64_t timg_stream_encode(const toks_img_ctx *ctx, const timg_stream_src *src,
     return timg_stream_encode_ex(ctx, src, geo, out_kind, out, cap, 0ull, NULL);
 }
 
+/* Already-decoded pixels can feed the resizer directly at their original pitch. */
+int64_t timg_stream_raw(const toks_img_ctx *ctx, const toks_img_raw *raw, const toks_img_geo *geo,
+                        int kind, void *out, uint64_t cap, uint64_t rgb_stride)
+{
+    timg_stream_src rsrc = {0};
+    rsrc.w = raw->w; rsrc.h = raw->h; rsrc.mode = raw->mode;
+    rsrc.has_trns = raw->has_trns; rsrc.trns_v = raw->trns_v; rsrc.pcore = raw->pcore;
+    rsrc.pal = (raw->mode == TOKS_IMG_MODE_P) ? raw->pal : NULL;
+
+    return timg_stream_encode_ex(ctx, &rsrc, geo, kind, out, cap, rgb_stride, raw->pix);
+}
+
 /* ---- public API: toks_img_resize_rgb ----------------------------------------------------------------- */
 
 TOKS_IMG_API int64_t toks_img_resize_rgb(const toks_img_ctx *ctx, const toks_img_raw *raw,
@@ -3635,16 +3622,11 @@ TOKS_IMG_API int64_t toks_img_resize_rgb(const toks_img_ctx *ctx, const toks_img
         return timg_torch_resize_stream(ctx, raw, nw, nh, TIMG_SINK_RGB8, out, stride, NULL, NULL);
     }
 
-    timg_stream_src rsrc = {0};
-    rsrc.w = raw->w; rsrc.h = raw->h; rsrc.mode = raw->mode;
-    rsrc.has_trns = raw->has_trns; rsrc.trns_v = raw->trns_v; rsrc.pcore = raw->pcore;
-    rsrc.pal = (raw->mode == TOKS_IMG_MODE_P) ? raw->pal : NULL;
-
     toks_img_geo g = {0};
     g.src_w = raw->w; g.src_h = raw->h; g.resized_w = g.padded_w = nw; g.resized_h = g.padded_h = nh;
     g.rgb_bytes = (uint64_t)nw * (uint64_t)nh * 3ull;
 
-    int64_t rc = timg_stream_encode_ex(ctx, &rsrc, &g, TIMG_OUT_RGB8, out, 0ull, stride, raw->pix);
+    int64_t rc = timg_stream_raw(ctx, raw, &g, TIMG_OUT_RGB8, out, 0, stride);
     if (rc != TIMG_STREAM_FALLBACK) { return (rc < 0) ? rc : 0; }
 
     const int pil_filter = (ctx->resample == TOKS_IMG_RESAMPLE_PIL_BILINEAR) ? 1 : 0;
