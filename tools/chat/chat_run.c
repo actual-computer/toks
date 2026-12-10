@@ -8,7 +8,10 @@
  * in.json: {"vars": {...template variables...}, "now": unix} (tools/bench/chat_ref.py's golden input) or a bare
  * object of variables. Prints the render to stdout; with --bench, the median us per render on stderr as
  * "CHAT us=<median> n=<bytes>". --cold N: N times toks_chat_compile + the first render + toks_chat_free, medians
- * on stderr as "COLD compile_us=<..> first_render_us=<..>" (what a server pays the first time it sees a template). Errors: "ERR <code> <msg>" on stderr, exit 2. */
+ * on stderr as "COLD compile_us=<..> first_render_us=<..>" (what a server pays the first time it sees a template).
+ * --locale NAME: setlocale(LC_ALL, NAME) first, as a host might (output must not change). Errors: "ERR <code> <msg>" on
+ * stderr, exit 2. */
+#include <locale.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -71,6 +74,9 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--now") && i + 1 < argc) now_cli = atoll(argv[++i]);
         else if (!strcmp(argv[i], "--tok") && i + 1 < argc) tok = argv[++i];
         else if (!strcmp(argv[i], "--cold") && i + 1 < argc) cold = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--locale") && i + 1 < argc) {
+            if (!setlocale(LC_ALL, argv[++i])) { fprintf(stderr, "ERR locale %s not available\n", argv[i]); return 1; }
+        }
     }
     size_t tn = 0, in_n, vn;
     static const char *const natives[] = {"", "@dsv32", "@dsv4", "@dsv4_0731", "@k3", "@dsv41"};
