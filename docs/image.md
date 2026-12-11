@@ -51,7 +51,8 @@ directory containing one.
 - **JPEG** is built in on every CPU. It decodes 8-bit sequential and progressive DCT images
   using Huffman or arithmetic coding, including grayscale, RGB, YCbCr, CMYK and YCCK.
   NEON, AVX2 and AVX-512 accelerate common single-scan grayscale and YCbCr layouts. Progressive
-  scans retain coefficients until reconstruction. The decoder also supports 2–8-bit Huffman-coded
+  scans retain coefficients until reconstruction. All processors share standard Huffman tables generated
+  at build time. Custom Huffman tables belong to each scan. The decoder also supports 2–8-bit Huffman-coded
   lossless JPEG with all seven predictors and point transforms. The JPEG capability bit is always set.
 - **WebP** (`dec_webp.c`): runtime-bound `libwebp` (`libwebp.so.7` / `libwebp.7.dylib`), loaded once
   into `toks_img_ctx`, with a full RIFF/VP8X/ANIM/ANMF frame-0 demuxer.

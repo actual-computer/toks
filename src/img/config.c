@@ -1037,9 +1037,6 @@ TOKS_IMG_API int64_t toks_img_load_mem(toks_img_ctx **out, const void *data, uin
 
 #if defined(TIMG_JPEG_NATIVE)
     ctx->jpeg_ops = timg_jpeg_select_ops(ctx);
-    if (ctx->jpeg_ops) {
-        ctx->jpeg_codebooks = ctx->jpeg_ops->make_codebooks();
-    }
 #endif
     *out = ctx;
     if (opts != NULL) { timg_set_diag(opts->diag, 0, NULL); }
@@ -1145,7 +1142,6 @@ TOKS_IMG_API void toks_img_unload(toks_img_ctx *ctx)
 {
     if (ctx != NULL) {
         timg_webp_unbind(&ctx->webp);
-        free(ctx->jpeg_codebooks);
         free(ctx);
     }
 }

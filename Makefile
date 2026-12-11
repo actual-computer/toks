@@ -110,7 +110,12 @@ endif
 # libtoks_img: separate companion library built into $(BUILD_DIR)/img_obj/ so libtoks.a's objects,
 # size budgets and control-flow audit stay strictly isolated.
 IMG_CSTRICT  := -std=c17 -O3 -fno-strict-aliasing -fwrapv -Wall -Wextra -Wconversion -Wsign-conversion -Werror
-IMG_CPPFLAGS := -Iinclude -Isrc/img
+IMG_CPPFLAGS := -Iinclude -Isrc/img -I$(BUILD_DIR)/img_gen
+HOSTCC ?= cc
+JPEG_TABLE_FLAGS := $(if $(filter arm64,$(ISA)),-DTIMG_ARCH_ARM64,-DTIMG_ARCH_X86_64)
+ifneq ($(filter x86_64 macos,$(ISA) $(OS)),)
+  JPEG_TABLE_FLAGS += -DTIMG_JPEG_COMPACT_TABLES
+endif
 IMG_SRC_C    := $(wildcard src/img/*.c)
 IMG_OBJS     := $(patsubst %.c,$(BUILD_DIR)/img_obj/%.o,$(IMG_SRC_C))
 IMG_TEST_BIN := $(BUILD_DIR)/tests/test_img
@@ -156,6 +161,17 @@ $(LIB): $(OBJS) $(HAVE_FILE)
 
 $(SHLIB): $(OBJS) $(HAVE_FILE)
 	$(CC) $(TFLAGS) $(SHFLAGS) $(HARDEN) -o $@ $(OBJS) $(PAR_LIBS)
+
+# Use a host executable even when the library is cross-compiled. Its C output
+# uses the target layout and contains no host addresses or native-endian blobs.
+$(BUILD_DIR)/img_gen/jpeg_tables: tools/gen/jpeg_tables.c src/img/jpeg_huffman.h src/img/jpeg_common.h Makefile
+	@mkdir -p $(dir $@)
+	$(HOSTCC) -std=c17 -O2 -Isrc/img $(JPEG_TABLE_FLAGS) $< -o $@
+
+$(BUILD_DIR)/img_gen/jpeg_standard.inc: $(BUILD_DIR)/img_gen/jpeg_tables
+	tmp=$@.$$$$; $< > "$$tmp" && mv "$$tmp" $@
+
+$(BUILD_DIR)/img_obj/src/img/jpeg_native.o: $(BUILD_DIR)/img_gen/jpeg_standard.inc
 
 $(BUILD_DIR)/img_obj/%.o: %.c Makefile
 	@mkdir -p $(dir $@)

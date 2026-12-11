@@ -29,7 +29,7 @@ int64_t timg_dec_jpeg(const toks_img_ctx *ctx, const uint8_t *buf, uint64_t len,
         return TOKS_IMG_E_FORMAT;
 #if defined(TIMG_JPEG_NATIVE)
     if (ctx->jpeg_ops) {
-        int64_t rc = ctx->jpeg_ops->raw(ctx, buf, (size_t)len, out);
+        int64_t rc = ctx->jpeg_ops->raw(buf, (size_t)len, out);
         if (rc != TIMG_STREAM_FALLBACK)
             return rc;
     }
