@@ -1,0 +1,239 @@
+{
+ "version": "toks-png-extra-v1",
+ "images": [
+  {
+   "path": "png/bench/adam7_github_2160.png",
+   "group": "png-kinds-real",
+   "width": 3840,
+   "height": 2160,
+   "bytes": 743889,
+   "sha256": "adf6127814286cd2a8821fd8c97b32140bfa461af8af213627d5c9154526fa5b",
+   "source": "made by tools/bench/png_formats.py (toks, commit fe8da59) from the bench set; deterministic"
+  },
+  {
+   "path": "png/bench/gray16_photo_2160.png",
+   "group": "png-kinds-real",
+   "width": 3840,
+   "height": 2160,
+   "bytes": 15622015,
+   "sha256": "9e2556fda3abb56ea61cc69692c776292a7e29a56b06eb0fdc05458265d296fe",
+   "source": "made by tools/bench/png_formats.py (toks, commit fe8da59) from the bench set; deterministic"
+  },
+  {
+   "path": "png/bench/gray1_wiki_1080.png",
+   "group": "png-kinds-real",
+   "width": 1920,
+   "height": 1080,
+   "bytes": 33337,
+   "sha256": "b8511b61fa96322d5ea98dac463606360ccb9d62b31fa9a48084397df0e7d622",
+   "source": "made by tools/bench/png_formats.py (toks, commit fe8da59) from the bench set; deterministic"
+  },
+  {
+   "path": "png/bench/gray8_photo_2160.png",
+   "group": "png-kinds-real",
+   "width": 3840,
+   "height": 2160,
+   "bytes": 6425749,
+   "sha256": "affd2a619eaf0147de7264f6b02bdc116b495673f5c19fa13523c32e6201a2f2",
+   "source": "made by tools/bench/png_formats.py (toks, commit fe8da59) from the bench set; deterministic"
+  },
+  {
+   "path": "png/bench/gray8_wiki_2160.png",
+   "group": "png-kinds-real",
+   "width": 3840,
+   "height": 2160,
+   "bytes": 432873,
+   "sha256": "62fbd77f52718aec8debbb5e0c59eff84813ed095d9469d9fdefdb6d4210477f",
+   "source": "made by tools/bench/png_formats.py (toks, commit fe8da59) from the bench set; deterministic"
+  },
+  {
+   "path": "png/bench/la8_chart_2160.png",
+   "group": "png-kinds-real",
+   "width": 3840,
+   "height": 2112,
+   "bytes": 299525,
+   "sha256": "d8fcdb981651b65cca3536ce7c7294c240fe56aaaebd599ed085820305a28843",
+   "source": "made by tools/bench/png_formats.py (toks, commit fe8da59) from the bench set; deterministic"
+  },
+  {
+   "path": "png/bench/pal4_deck_3187.png",
+   "group": "png-kinds-real",
+   "width": 3187,
+   "height": 1619,
+   "bytes": 91437,
+   "sha256": "6081311676f2289d85774258d76f96a38d29382463801cf8b1cabeca15aaaeea",
+   "source": "made by tools/bench/png_formats.py (toks, commit fe8da59) from the bench set; deterministic"
+  },
+  {
+   "path": "png/bench/pal8_github_2160.png",
+   "group": "png-kinds-real",
+   "width": 3840,
+   "height": 2160,
+   "bytes": 231246,
+   "sha256": "8d1d25755247c50cd0920991a6ecf9d499cd9dc6f53b1311b5cb100e96d0f925",
+   "source": "made by tools/bench/png_formats.py (toks, commit fe8da59) from the bench set; deterministic"
+  },
+  {
+   "path": "png/bench/rgb16_photo_2160.png",
+   "group": "png-kinds-real",
+   "width": 3840,
+   "height": 2160,
+   "bytes": 46635839,
+   "sha256": "091e682ac8ec2d2dd1a569d34b3fa69f7a26a489bef2f64c3afda345ed61facf",
+   "source": "made by tools/bench/png_formats.py (toks, commit fe8da59) from the bench set; deterministic"
+  },
+  {
+   "path": "png/bench/rgba16_chart_2160.png",
+   "group": "png-kinds-real",
+   "width": 3840,
+   "height": 2112,
+   "bytes": 536797,
+   "sha256": "3e1ecd2dd5e25877ff33a12f96a09631a6e3b80084abf2ecbf5b6eea398c7f22",
+   "source": "made by tools/bench/png_formats.py (toks, commit fe8da59) from the bench set; deterministic"
+  },
+  {
+   "path": "png/regress/bad_adler_shot2160.png",
+   "group": "png-damaged",
+   "width": 3840,
+   "height": 2160,
+   "bytes": 579162,
+   "sha256": "932b6a900a5ac9cc503952ae09636615da6773526d02394ebd744093d8aec33f",
+   "source": "deliberately corrupt copy of shot_github_2160 (bad Adler-32 / truncated at 90%)"
+  },
+  {
+   "path": "png/regress/bad_trunc90_shot2160.png",
+   "group": "png-damaged",
+   "width": 3840,
+   "height": 2160,
+   "bytes": 521245,
+   "sha256": "d7c93719048700aad01bc3ba4f997f94566977776de62c5a5755a2a974e78aef",
+   "source": "deliberately corrupt copy of shot_github_2160 (bad Adler-32 / truncated at 90%)"
+  },
+  {
+   "path": "png/regress/gray16_shot.png",
+   "group": "png-regress",
+   "width": 1280,
+   "height": 720,
+   "bytes": 55161,
+   "sha256": "cc8e2bd2226c0b3b2e5a6fba25af8c57d46727823f31ec837322a5ec09a31b9c",
+   "source": "early 1280x720 format variant of a bench picture (PR #77 development)"
+  },
+  {
+   "path": "png/regress/gray8_shot.png",
+   "group": "png-regress",
+   "width": 1280,
+   "height": 720,
+   "bytes": 36367,
+   "sha256": "8c130a0ab49825463ce0970ac64f73383a6d112560568e8ff40611ce5ee4bd08",
+   "source": "early 1280x720 format variant of a bench picture (PR #77 development)"
+  },
+  {
+   "path": "png/regress/pal8_shot.png",
+   "group": "png-regress",
+   "width": 1280,
+   "height": 720,
+   "bytes": 21963,
+   "sha256": "27b5ca3ec1f60fa2b8d8d01bac19ae79ea3a63b6695cc18cc15177e9c4d0b9e9",
+   "source": "early 1280x720 format variant of a bench picture (PR #77 development)"
+  },
+  {
+   "path": "png/regress/rgb16_photo.png",
+   "group": "png-regress",
+   "width": 1280,
+   "height": 720,
+   "bytes": 4573887,
+   "sha256": "fb63f1bbd842945733891e351aceeae8ea8a59e777301197397d5ee51032a88c",
+   "source": "early 1280x720 format variant of a bench picture (PR #77 development)"
+  },
+  {
+   "path": "png/regress/small_photo_128.png",
+   "group": "png-regress",
+   "width": 128,
+   "height": 128,
+   "bytes": 40769,
+   "sha256": "ab08ef104972abcbec25ff774d62a2aa52a7f9dea5b344f7f29156154051f7c7",
+   "source": "crop of photo_2160 / shot_github_2160"
+  },
+  {
+   "path": "png/regress/small_photo_256.png",
+   "group": "png-regress",
+   "width": 256,
+   "height": 256,
+   "bytes": 154912,
+   "sha256": "2519d07414d3c3427bfb7f41e0472742ba3c6192ce72a85b0f4209466f9a6d48",
+   "source": "crop of photo_2160 / shot_github_2160"
+  },
+  {
+   "path": "png/regress/small_photo_32.png",
+   "group": "png-regress",
+   "width": 32,
+   "height": 32,
+   "bytes": 2844,
+   "sha256": "e61369ce37753a503abc9b1d70afd4475023e37768acb22b3a8eb5ffb5e69a4b",
+   "source": "crop of photo_2160 / shot_github_2160"
+  },
+  {
+   "path": "png/regress/small_photo_512.png",
+   "group": "png-regress",
+   "width": 512,
+   "height": 512,
+   "bytes": 614852,
+   "sha256": "0f118b849b9afe8c989910e266ae93f1256b427b1e90a13ee873f10dc3c71152",
+   "source": "crop of photo_2160 / shot_github_2160"
+  },
+  {
+   "path": "png/regress/small_photo_64.png",
+   "group": "png-regress",
+   "width": 64,
+   "height": 64,
+   "bytes": 10777,
+   "sha256": "366eab477b08e6000785133d9de8613d21067da9da3f37c517d2fb8a7e6e121e",
+   "source": "crop of photo_2160 / shot_github_2160"
+  },
+  {
+   "path": "png/regress/small_shot_128.png",
+   "group": "png-regress",
+   "width": 128,
+   "height": 128,
+   "bytes": 3933,
+   "sha256": "9edce6b66963d85a3c71ad358db060e110217938d2ed198d72acb570d755e1d8",
+   "source": "crop of photo_2160 / shot_github_2160"
+  },
+  {
+   "path": "png/regress/small_shot_256.png",
+   "group": "png-regress",
+   "width": 256,
+   "height": 256,
+   "bytes": 9582,
+   "sha256": "e04439554d58bfc62b5fbae2bc8ffc349628a69fe2d0d3e6c00389adccee31d5",
+   "source": "crop of photo_2160 / shot_github_2160"
+  },
+  {
+   "path": "png/regress/small_shot_32.png",
+   "group": "png-regress",
+   "width": 32,
+   "height": 32,
+   "bytes": 101,
+   "sha256": "3950c8b8e0d0d2905a3ee73e070542bc2a033334e9032a97e7e64982dea4eb61",
+   "source": "crop of photo_2160 / shot_github_2160"
+  },
+  {
+   "path": "png/regress/small_shot_512.png",
+   "group": "png-regress",
+   "width": 512,
+   "height": 512,
+   "bytes": 32632,
+   "sha256": "7420916476f8cb6acb8d8d453f68a1e744701a14b6c21f13621c3831fff04a3c",
+   "source": "crop of photo_2160 / shot_github_2160"
+  },
+  {
+   "path": "png/regress/small_shot_64.png",
+   "group": "png-regress",
+   "width": 64,
+   "height": 64,
+   "bytes": 384,
+   "sha256": "6432bda39d80cd0cac013c4bae15d5b6e4b2849dd7b7d20e637526944e09a41d",
+   "source": "crop of photo_2160 / shot_github_2160"
+  }
+ ]
+}

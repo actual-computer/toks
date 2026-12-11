@@ -10,12 +10,12 @@ A second manifest freezes all 41 named entries in the public codec-corpus valid 
 
 ## Replay
 
-The benchmark checkout carries both archives under `tools/corpora/data`. Extraction checks the embedded manifest and every input and config hash. It writes into a new directory only after verification succeeds. The alternative `--from-v1` option downloads pinned sources and regenerates the controlled thumbnails with Pillow. The frozen thumbnails were generated with Pillow 13.0.0 and libjpeg-turbo 3.2.0.
+Both archives are kept with the image fixtures, outside the repository ([decode.md](decode.md)). Extraction checks the embedded manifest and every input and config hash. It writes into a new directory only after verification succeeds. The alternative `--from-v1` option downloads pinned sources and regenerates the controlled thumbnails with Pillow. The frozen thumbnails were generated with Pillow 13.0.0 and libjpeg-turbo 3.2.0.
 
 ```sh
-python3 tools/corpora/jpeg_everyday.py --archive tools/corpora/data/everyday-v1.zip build/jpeg-everyday
+python3 tools/corpora/jpeg_everyday.py --archive <fixtures>/archives/jpeg-everyday-v1.zip build/jpeg-everyday
 python3 tools/corpora/jpeg_everyday.py --suite public-valid \
-  --archive tools/corpora/data/public-valid-v1.zip build/jpeg-public-valid
+  --archive <fixtures>/archives/jpeg-public-valid-v1.zip build/jpeg-public-valid
 ```
 
 Build the baseline from master with libjpeg-turbo 3.2.0 and the candidate with the same compiler and options. Confirm which JPEG library the baseline actually loads. On Linux pin both builds to the same idle physical core and check the SMT sibling and shared cache for other tenants. On macOS record the CPU and host load. The following shell function runs the full shuffled tensor comparison twice. Supply the two toks shared-library paths through `BASE` and `CANDIDATE` and the actual libjpeg binary through `JPEG_LIB`. The runner records all three hashes.

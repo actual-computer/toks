@@ -1,5 +1,12 @@
 #!/usr/bin/env python3
-"""Verify or unpack the frozen image benchmark corpus using Python's standard library."""
+"""Verify or unpack a pinned image set using Python's standard library.
+
+Each set is a manifest in tools/corpora (images-v1.json, grid-v1.json, png-extra-v1.json) listing every file's path,
+length and SHA-256. The files themselves live outside Git; see docs/bench/decode.md.
+
+    python3 tools/corpora/image_corpus.py verify <dir> [--manifest grid-v1]
+    python3 tools/corpora/image_corpus.py unpack <archive.zip> <dir> [--manifest images-v1]
+"""
 import argparse
 import hashlib
 import json
@@ -10,9 +17,15 @@ import zipfile
 MANIFEST = Path(__file__).with_name("images-v1.json")
 
 
-def records():
-    manifest = json.loads(MANIFEST.read_bytes())
-    return manifest["images"] + manifest["models"] + manifest["metadata"]
+def manifest_path(name):
+    """A set's manifest: a bare name (images-v1) is looked up in tools/corpora."""
+    path = Path(name)
+    return path if path.suffix == ".json" else MANIFEST.with_name(name + ".json")
+
+
+def records(manifest=MANIFEST):
+    data = json.loads(Path(manifest).read_bytes())
+    return data["images"] + data.get("models", []) + data.get("metadata", [])
 
 
 def verify_stream(stream, entry, output=None):
@@ -29,8 +42,8 @@ def verify_stream(stream, entry, output=None):
         raise ValueError(f"{entry['path']} differs from the pinned corpus")
 
 
-def verify(root):
-    expected = records()
+def verify(root, manifest=MANIFEST):
+    expected = records(manifest)
     actual = {f.relative_to(root).as_posix() for f in root.rglob("*") if f.is_file()}
     names = {entry["path"] for entry in expected}
     if actual != names:
@@ -40,11 +53,11 @@ def verify(root):
             verify_stream(stream, entry)
 
 
-def unpack(archive, root):
+def unpack(archive, root, manifest=MANIFEST):
     if root.exists():
         raise FileExistsError(f"{root} already exists. Use verify to check it.")
     root.parent.mkdir(parents=True, exist_ok=True)
-    entries = records()
+    entries = records(manifest)
     with tempfile.TemporaryDirectory(dir=root.parent) as temp, zipfile.ZipFile(archive) as bundle:
         if sorted(bundle.namelist()) != sorted(entry["path"] for entry in entries):
             raise ValueError("Archive members differ from the pinned manifest")
@@ -60,16 +73,20 @@ def unpack(archive, root):
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     commands = ap.add_subparsers(dest="command", required=True)
-    commands.add_parser("verify").add_argument("directory", type=Path)
+    check = commands.add_parser("verify")
+    check.add_argument("directory", type=Path)
     extract = commands.add_parser("unpack")
     extract.add_argument("archive", type=Path)
     extract.add_argument("directory", type=Path)
+    for sub in (check, extract):
+        sub.add_argument("--manifest", default="images-v1", help="set name in tools/corpora, or a .json path")
     args = ap.parse_args()
+    manifest = manifest_path(args.manifest)
     if args.command == "unpack":
-        unpack(args.archive, args.directory)
+        unpack(args.archive, args.directory, manifest)
     else:
-        verify(args.directory)
-    print(f"Verified {len(records())} files against {MANIFEST.name}")
+        verify(args.directory, manifest)
+    print(f"Verified {len(records(manifest))} files against {manifest.name}")
 
 
 if __name__ == "__main__":

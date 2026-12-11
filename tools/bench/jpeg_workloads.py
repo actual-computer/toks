@@ -13,7 +13,7 @@ import time
 
 import numpy as np
 
-from image_corpus_ab import MANIFEST, bind_lib, prepare, sha
+from decode_ab import MANIFEST, bind_lib, prepare, sha
 from image_corpus import verify_stream
 
 

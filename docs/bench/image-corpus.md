@@ -5,7 +5,7 @@ The manifest freezes 278 JPEGs, 81 PNGs and 13 model preprocessing configuration
 | Group | Inputs | Selection |
 | --- | ---: | --- |
 | Original JPEG sweep | 207 | Photo, screenshot and chart at 144p, 1080p and 2160p, Q30/60/85/95/100, grayscale and three chroma samplings, plus 27 special encodings |
-| Extended JPEG sweep | 71 | Camera originals, small and odd dimensions, EXIF/ICC, separate scans, unusual subsampling, lossless predictors, progressive with restarts and additional 4K content |
+| Extended JPEG sweep | 71 | Camera originals, small and odd dimensions, EXIF/ICC, separate scans, unusual subsampling, lossless predictors, progressive with restarts and additional 2160p content |
 | Published PNG benchmark | 21 | The exact bytes identified in the published PNG benchmark receipt, including the screenshots, photos, charts and Mac inputs |
 | libpng PNGSuite | 60 | Every PNG under `contrib/pngsuite/` in libpng v1.6.54, including its interlaced subdirectory |
 
@@ -18,13 +18,14 @@ Use two builds of the toks image library and a Python environment with Pillow an
 ```sh
 python3 tools/corpora/image_corpus.py unpack toks-images-v1.zip build/image-corpus-v1
 python3 tools/corpora/image_corpus.py verify build/image-corpus-v1
-python3 tools/bench/image_corpus_ab.py \
+python3 tools/bench/decode_ab.py \
   --base /path/to/reference/libtoks_img.so \
   --candidate /path/to/candidate/libtoks_img.so \
-  --corpus build/image-corpus-v1 --format jpeg --out jpeg-results.jsonl
+  --fixtures <dir holding images-v1/> --sets images-v1 --format jpeg --tokenize --out jpeg-results.jsonl
 ```
 
-Use `--format png` for the full PNG set or `--format all` for both. On macOS use the corresponding dylibs. Pin to an idle physical core on Linux and record the reference codec version and CPU dispatch alongside the receipt. A comparison against libjpeg needs a reference build configured to use libjpeg for every JPEG. A libjpeg-turbo 3.2.0 reference can read the lossless fixtures.
+The decoder suite ([decode.md](decode.md)) runs this corpus with the other sets, decoding only. `--tokenize` adds the
+model lanes described here. Use `--format png` for the full PNG set or `--format all` for both. On macOS use the corresponding dylibs. Pin to an idle physical core on Linux and record the reference codec version and CPU dispatch alongside the receipt. A comparison against libjpeg needs a reference build configured to use libjpeg for every JPEG. A libjpeg-turbo 3.2.0 reference can read the lossless fixtures.
 
 The runner checks the manifest before timing. It times raw decode once per image and full FP32 and BF16 tokenization for every model. Each block alternates the two builds in mirrored, randomized order on the same input. Tensor timing uses an aligned, preallocated output. The default run uses nine blocks. Cases above +1.5% get 24 new blocks, and the receipt retains both timings. Negative change means less elapsed time. Geometry and output hashes are checked outside the timer.
 
