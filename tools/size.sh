@@ -24,7 +24,8 @@ for isa in arm64 x86_64; do
     row "asm $isa (src/asm/$isa)" "$(lines src/asm/$isa/*)" 5000 lines
 done
 if [ -d src/img ]; then
-    row "toks_img (src/img)" "$(lines src/img/*)" 15000 lines
+    # 16,000 since 2026-12-11 (was 15,000): the standalone JPEG decoder and PNG fast path for every kind
+    row "toks_img (src/img)" "$(lines src/img/*)" 16000 lines
 fi
 
 if [ -n "$B" ] && [ -d "$B/obj" ]; then
