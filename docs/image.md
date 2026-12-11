@@ -49,12 +49,14 @@ directory containing one.
   byte for byte (`tests/img/test_png_fast.c`).
 - **GIF** (`dec_gif.c`): built-in pure C17 frame-0 LZW decoder matching Pillow's `GifDecode.c`,
   GCE transparency, interlacing, and palette/gray-ramp rules. Zero external deps.
-- **JPEG** (`dec_jpeg.c`): runtime-bound `libjpeg-turbo` (`libjpeg.so.8` / `libjpeg.so.62` /
-  `libjpeg.8.dylib` / `jpeg8.dll`), loaded once into `toks_img_ctx` at `toks_img_load()`, using
-  `JDCT_ISLOW`, fancy upsampling, suspending source, and `CMYK;I` inversion.
+- **JPEG** is built in on every CPU. It decodes 8-bit sequential and progressive DCT images
+  using Huffman or arithmetic coding, including grayscale, RGB, YCbCr, CMYK and YCCK.
+  NEON, AVX2 and AVX-512 accelerate common single-scan grayscale and YCbCr layouts. Progressive
+  scans retain coefficients until reconstruction. The decoder also supports 2–8-bit Huffman-coded
+  lossless JPEG with all seven predictors and point transforms. The JPEG capability bit is always set.
 - **WebP** (`dec_webp.c`): runtime-bound `libwebp` (`libwebp.so.7` / `libwebp.7.dylib`), loaded once
   into `toks_img_ctx`, with a full RIFF/VP8X/ANIM/ANMF frame-0 demuxer.
-- If `libjpeg` or `libwebp` is absent on a host, `toks_img_load()` still succeeds,
+- If `libwebp` is absent on a host, `toks_img_load()` still succeeds,
   `toks_img_info.codecs` reports active codecs, and decoding an unavailable format returns
   `TOKS_IMG_E_NOCODEC`.
 - All decoders enforce Pillow's decompression-bomb limit (`TOKS_IMG_MAX_PIXELS = 178,956,970`) in
@@ -70,18 +72,18 @@ directory containing one.
 - **Decode & compact RGB8 output**: `toks_img_decode` / `toks_img_raw_free` (original PIL mode
   preserved), `toks_img_resize_rgb`, `toks_img_encode_rgb`.
 - **Normalized tensors (fp32 / bf16)**: `toks_img_normalize_u8`, `toks_img_patchify_f32` /
-  `toks_img_patchify_bf16`, and streaming zero-frame-allocation `toks_img_encode_f32` /
-  `toks_img_encode_bf16` (streams JPEG/PNG scanlines through an L2-resident resize ring and strip
-  buffer straight into caller output using SIMD normalize and non-temporal stores on large outputs).
+  `toks_img_patchify_bf16`, and streaming `toks_img_encode_f32` /
+  `toks_img_encode_bf16`. Supported single-scan JPEG and PNG paths feed scanlines through the resize
+  ring and strip buffer into caller output. Progressive JPEGs store coefficients across scans.
 - **Sizing & bounds**: passing `out == NULL && cap == 0` validates the input, populates `*geo`, and
   returns the exact required byte or element count. Smaller non-NULL buffers return
   `TOKS_IMG_E_CAP` without writing output.
 
 ## Streaming pipeline and stage breakdown
 
-Rather than materializing full decoded RGB frames (~25-90 MB on 2160p inputs), `toks_img_encode_f32` and
-`toks_img_encode_bf16` stream JPEG/PNG scanlines through an L2-resident resize ring using native `int16` / 22-bit
-SIMD kernels, normalize in registers, and write large tensors with 64-byte-aligned non-temporal stores
+For supported single-scan JPEGs and PNGs, `toks_img_encode_f32` and `toks_img_encode_bf16` can consume
+scanlines as they are decoded. The resize ring uses native `int16` / 22-bit SIMD kernels. The pipeline
+normalizes in registers and writes large tensors with 64-byte-aligned non-temporal stores
 (`_mm256_stream_ps` / `stnp`).
 
 <picture>
@@ -91,7 +93,7 @@ SIMD kernels, normalize in registers, and write large tensors with 64-byte-align
 
 *Separate stages (`toks_img_decode` + `toks_img_resize_rgb` + `toks_img_patchify_f32`) vs fused streaming
 (`toks_img_encode_f32`), one pinned core, commit `68c7c24` ([`docs/bench/img.md`](bench/img.md)). On Threadripper
-9970X (AVX2), `libjpeg-turbo` entropy decode alone accounts for 50% of Qwen3-VL 2160p (17.9 ms), 67% of Kimi K3.1
+9970X (AVX2), that build used `libjpeg-turbo` for JPEG decode, which accounted for 50% of Qwen3-VL 2160p (17.9 ms), 67% of Kimi K3.1
 2160p (13.4 ms), 69% of Gemma 4 2160p (12.8 ms), and 68% of SigLIP-384 1080p (3.3 ms).*
 
 ### PNG speed: decode and tokenization
