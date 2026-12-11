@@ -1,0 +1,402 @@
+{
+  "version": "toks-jpeg-public-valid-v1",
+  "source": "https://github.com/imazen/codec-corpus/tree/370c70db1afef36792b0234814801e5d9a0968b4/jpeg-conformance/valid",
+  "attribution": "https://github.com/imazen/codec-corpus/blob/370c70db1afef36792b0234814801e5d9a0968b4/jpeg-conformance/SOURCES.md",
+  "images": [
+    {
+      "path": "jpeg/16bit-qtables.jpg",
+      "group": "upstream-valid",
+      "url": "https://raw.githubusercontent.com/imazen/codec-corpus/370c70db1afef36792b0234814801e5d9a0968b4/jpeg-conformance/valid/16bit-qtables.jpg",
+      "bytes": 758,
+      "sha256": "361b5310287d576ca9d0b87b3999765e80baac2e92dc46438daaf33b2874322b",
+      "git_blob": "4db9597f1403f38362b0e3d65c6afff9b1386748"
+    },
+    {
+      "path": "jpeg/Canon_40D.jpg",
+      "group": "upstream-valid",
+      "url": "https://raw.githubusercontent.com/imazen/codec-corpus/370c70db1afef36792b0234814801e5d9a0968b4/jpeg-conformance/valid/Canon_40D.jpg",
+      "bytes": 7958,
+      "sha256": "6bfdabd4fc33d112283c147acccc574e770bbe6fbdbc3d4da968ba7b606ecc2f",
+      "git_blob": "6eb33f12d1d9b3e837c151e9913f0a82061028e1"
+    },
+    {
+      "path": "jpeg/Fujifilm_FinePix_E500.jpg",
+      "group": "upstream-valid",
+      "url": "https://raw.githubusercontent.com/imazen/codec-corpus/370c70db1afef36792b0234814801e5d9a0968b4/jpeg-conformance/valid/Fujifilm_FinePix_E500.jpg",
+      "bytes": 2241,
+      "sha256": "ffbee7b07bf267dc0fb52817f8866df647758f7d48ac93e7a73d1914fb4c74da",
+      "git_blob": "8cf1e5ca4e12aba21288c9ebcc5749cf7b26ab21"
+    },
+    {
+      "path": "jpeg/Konica_Minolta_DiMAGE_Z3.jpg",
+      "group": "upstream-valid",
+      "url": "https://raw.githubusercontent.com/imazen/codec-corpus/370c70db1afef36792b0234814801e5d9a0968b4/jpeg-conformance/valid/Konica_Minolta_DiMAGE_Z3.jpg",
+      "bytes": 36971,
+      "sha256": "b1b914f47528384e6252fa7caabb489f123b88c81ebd62ecb8eacdf64c46fd5e",
+      "git_blob": "7ac84040c79648390b7f8e47c6c4f97fa5201227"
+    },
+    {
+      "path": "jpeg/Nikon_D70.jpg",
+      "group": "upstream-valid",
+      "url": "https://raw.githubusercontent.com/imazen/codec-corpus/370c70db1afef36792b0234814801e5d9a0968b4/jpeg-conformance/valid/Nikon_D70.jpg",
+      "bytes": 14034,
+      "sha256": "8e2a627b96ca71c20129161f46bda3d338407da99bd11b1055adb27af27d7ef5",
+      "git_blob": "8ea0bcc5b0a95ba353eea714ae5f6a8b5c2dc4fd"
+    },
+    {
+      "path": "jpeg/Olympus_C8080WZ.jpg",
+      "group": "upstream-valid",
+      "url": "https://raw.githubusercontent.com/imazen/codec-corpus/370c70db1afef36792b0234814801e5d9a0968b4/jpeg-conformance/valid/Olympus_C8080WZ.jpg",
+      "bytes": 3224,
+      "sha256": "3495de26279d8d1e442177ba43cef855438e3b321481b9ee2ff513decb13ed9c",
+      "git_blob": "6771637aac0f698233869fdaeab1fb8f760788f2"
+    },
+    {
+      "path": "jpeg/Panasonic_DMC-FZ30.jpg",
+      "group": "upstream-valid",
+      "url": "https://raw.githubusercontent.com/imazen/codec-corpus/370c70db1afef36792b0234814801e5d9a0968b4/jpeg-conformance/valid/Panasonic_DMC-FZ30.jpg",
+      "bytes": 10769,
+      "sha256": "c092a4ade7ae7b63ac13d50c3dc9da51ce2fb465caf7d1b6193d4c53f59e8ad8",
+      "git_blob": "6a39d8c013c01c03f2ecd1c9025d91fc0f247599"
+    },
+    {
+      "path": "jpeg/Pentax_K10D.jpg",
+      "group": "upstream-valid",
+      "url": "https://raw.githubusercontent.com/imazen/codec-corpus/370c70db1afef36792b0234814801e5d9a0968b4/jpeg-conformance/valid/Pentax_K10D.jpg",
+      "bytes": 12077,
+      "sha256": "146601c9d406410abdaa832508ee4ccddbc7ad54530e81d57962c1b7728e2e6d",
+      "git_blob": "eeaec60133d2b04e937b3b261a9655a208530685"
+    },
+    {
+      "path": "jpeg/Reconyx_HC500_Hyperfire.jpg",
+      "group": "upstream-valid",
+      "url": "https://raw.githubusercontent.com/imazen/codec-corpus/370c70db1afef36792b0234814801e5d9a0968b4/jpeg-conformance/valid/Reconyx_HC500_Hyperfire.jpg",
+      "bytes": 425890,
+      "sha256": "d7ba6bc532a225c955411cb96c733a45ee39403fa973312bded7732e6f8e4b3c",
+      "git_blob": "2d6a14bda1a3530e7129048ce24f78a8f0757e1e"
+    },
+    {
+      "path": "jpeg/Ricoh_Caplio_RR330.jpg",
+      "group": "upstream-valid",
+      "url": "https://raw.githubusercontent.com/imazen/codec-corpus/370c70db1afef36792b0234814801e5d9a0968b4/jpeg-conformance/valid/Ricoh_Caplio_RR330.jpg",
+      "bytes": 3662,
+      "sha256": "e920d750c491f3088eeb0f31fb4659164755af11e4bbbe269430f32c3ae10928",
+      "git_blob": "7c0411b95ae4155719bab8ce33ed10d4dcb5329c"
+    },
+    {
+      "path": "jpeg/Samsung_Digimax_i50_MP3.jpg",
+      "group": "upstream-valid",
+      "url": "https://raw.githubusercontent.com/imazen/codec-corpus/370c70db1afef36792b0234814801e5d9a0968b4/jpeg-conformance/valid/Samsung_Digimax_i50_MP3.jpg",
+      "bytes": 45286,
+      "sha256": "e61da5ee8d7ba1726bd0a887216ed5ae7ca38c97fcf7aac11b808e1c269e1722",
+      "git_blob": "a8ca9a8ae0d94a6549448b9209eec480ad983666"
+    },
+    {
+      "path": "jpeg/Sony_HDR-HC3.jpg",
+      "group": "upstream-valid",
+      "url": "https://raw.githubusercontent.com/imazen/codec-corpus/370c70db1afef36792b0234814801e5d9a0968b4/jpeg-conformance/valid/Sony_HDR-HC3.jpg",
+      "bytes": 3565,
+      "sha256": "4f707d9b40d423a5246748bc1e05b66c4b87e30863f7a51ce18904a7ec43a39e",
+      "git_blob": "1b5066d4e7410d949b317c949162722939798947"
+    },
+    {
+      "path": "jpeg/blank_800x280.jpg",
+      "group": "upstream-valid",
+      "url": "https://raw.githubusercontent.com/imazen/codec-corpus/370c70db1afef36792b0234814801e5d9a0968b4/jpeg-conformance/valid/blank_800x280.jpg",
+      "bytes": 1036,
+      "sha256": "78509405d9c6cbf9ee6393e0e74731e34fa0bc3efcc55a84c89f52707b8643cc",
+      "git_blob": "370d324db951565ca795a3b12e29eb1fa9fafcfb"
+    },
+    {
+      "path": "jpeg/cmyk_logo.jpg",
+      "group": "upstream-valid",
+      "url": "https://raw.githubusercontent.com/imazen/codec-corpus/370c70db1afef36792b0234814801e5d9a0968b4/jpeg-conformance/valid/cmyk_logo.jpg",
+      "bytes": 164662,
+      "sha256": "1ebe10e651c34c8cdb42c3559bee1ce5d1918af611d1dc4238dc6dbf1792e550",
+      "git_blob": "b3bff54676cf61a7c6f27f4705c70774847acbf0"
+    },
+    {
+      "path": "jpeg/cymk.jpg",
+      "group": "upstream-valid",
+      "url": "https://raw.githubusercontent.com/imazen/codec-corpus/370c70db1afef36792b0234814801e5d9a0968b4/jpeg-conformance/valid/cymk.jpg",
+      "bytes": 96660,
+      "sha256": "4257eeb390b6a5145ab31046bfb1ebcef690cf80e2fce10b26f988c3cff4084e",
+      "git_blob": "45a9927bfed3cbc4915566b1a5104aeed1e5d765"
+    },
+    {
+      "path": "jpeg/extraneous-data.jpg",
+      "group": "upstream-valid",
+      "url": "https://raw.githubusercontent.com/imazen/codec-corpus/370c70db1afef36792b0234814801e5d9a0968b4/jpeg-conformance/valid/extraneous-data.jpg",
+      "bytes": 449,
+      "sha256": "fb1038d735030426cc05deea8e073628b0bc31438b208be4773d453fad8609ef",
+      "git_blob": "3d1a75f1ad6c4d58050ce9d0fe783bc19d7e90e7"
+    },
+    {
+      "path": "jpeg/grayscale_16x24_sampling2x2.jpg",
+      "group": "upstream-valid",
+      "url": "https://raw.githubusercontent.com/imazen/codec-corpus/370c70db1afef36792b0234814801e5d9a0968b4/jpeg-conformance/valid/grayscale_16x24_sampling2x2.jpg",
+      "bytes": 571,
+      "sha256": "b6a104d1d022554023fc3208bf14b56c6e1caf163b48620e43b6a10b89a14027",
+      "git_blob": "18e99e9676bf0489df797a03706097862eca142c"
+    },
+    {
+      "path": "jpeg/grayscale_24x16_sampling2x2.jpg",
+      "group": "upstream-valid",
+      "url": "https://raw.githubusercontent.com/imazen/codec-corpus/370c70db1afef36792b0234814801e5d9a0968b4/jpeg-conformance/valid/grayscale_24x16_sampling2x2.jpg",
+      "bytes": 568,
+      "sha256": "22c80daf3c6308d954797e7ff7a72443458ab1ffcf1265039218ea5c905d2163",
+      "git_blob": "9e8fe581fb19ac0f971598000812b292a3df08df"
+    },
+    {
+      "path": "jpeg/grayscale_large.jpg",
+      "group": "upstream-valid",
+      "url": "https://raw.githubusercontent.com/imazen/codec-corpus/370c70db1afef36792b0234814801e5d9a0968b4/jpeg-conformance/valid/grayscale_large.jpg",
+      "bytes": 1397,
+      "sha256": "944bdb5edaea4065676e26681f779d24d11ff56bc7395411b53163d1ec9ae526",
+      "git_blob": "ba8d21cfd002ddad484add7420996107787220a1"
+    },
+    {
+      "path": "jpeg/grayscale_long.jpg",
+      "group": "upstream-valid",
+      "url": "https://raw.githubusercontent.com/imazen/codec-corpus/370c70db1afef36792b0234814801e5d9a0968b4/jpeg-conformance/valid/grayscale_long.jpg",
+      "bytes": 1481,
+      "sha256": "c75b33df68ed283c3f45351c6c966cc99b3bce99ae94d06199daff8f1ca8dfc8",
+      "git_blob": "9cac5a1977722b542293e1f165c2abc62957270d"
+    },
+    {
+      "path": "jpeg/grayscale_square.jpg",
+      "group": "upstream-valid",
+      "url": "https://raw.githubusercontent.com/imazen/codec-corpus/370c70db1afef36792b0234814801e5d9a0968b4/jpeg-conformance/valid/grayscale_square.jpg",
+      "bytes": 331,
+      "sha256": "b300b1182487aaacd944e86b58cfa9b5a0349c65f16d7cdb32ec783cf02d3604",
+      "git_blob": "0ce7a73973b5db03050bd995c8a9762d7c8e4dbe"
+    },
+    {
+      "path": "jpeg/mjpeg.jpg",
+      "group": "upstream-valid",
+      "url": "https://raw.githubusercontent.com/imazen/codec-corpus/370c70db1afef36792b0234814801e5d9a0968b4/jpeg-conformance/valid/mjpeg.jpg",
+      "bytes": 122041,
+      "sha256": "7762b7960f899868bf60dfbb0b8a66e5563b040b9d889c1c097bdf938ce972a0",
+      "git_blob": "233181c8a48d0f4e83c1299fb5c1a668926b6f02"
+    },
+    {
+      "path": "jpeg/non-interleaved-mcu.jpg",
+      "group": "upstream-valid",
+      "url": "https://raw.githubusercontent.com/imazen/codec-corpus/370c70db1afef36792b0234814801e5d9a0968b4/jpeg-conformance/valid/non-interleaved-mcu.jpg",
+      "bytes": 572,
+      "sha256": "5abd83bf44756cb67018ef8b452c31a709146706e9c71800cd24628cce3ef9c4",
+      "git_blob": "114a00566db2b3833fe458e36b8443f9efc127cc"
+    },
+    {
+      "path": "jpeg/partial_progressive.jpg",
+      "group": "upstream-valid",
+      "url": "https://raw.githubusercontent.com/imazen/codec-corpus/370c70db1afef36792b0234814801e5d9a0968b4/jpeg-conformance/valid/partial_progressive.jpg",
+      "bytes": 1330,
+      "sha256": "3b809d450dedbe4fc8b12afc57e64f296eee89ae61e69563e7b44e4e9049e7d9",
+      "git_blob": "e121e68b9d69381c759cc1530cf53f94d691297a"
+    },
+    {
+      "path": "jpeg/progressive-missing-ac.jpg",
+      "group": "upstream-valid",
+      "url": "https://raw.githubusercontent.com/imazen/codec-corpus/370c70db1afef36792b0234814801e5d9a0968b4/jpeg-conformance/valid/progressive-missing-ac.jpg",
+      "bytes": 139,
+      "sha256": "ab24ace780b7efb1e74b58d4a87bcd9d4753a5b71a4b4552043fb83ba8e24cda",
+      "git_blob": "6dc5bb64ef489741c7358d1f4d9a40fb3d815b69"
+    },
+    {
+      "path": "jpeg/progressive-missing-dc.jpg",
+      "group": "upstream-valid",
+      "url": "https://raw.githubusercontent.com/imazen/codec-corpus/370c70db1afef36792b0234814801e5d9a0968b4/jpeg-conformance/valid/progressive-missing-dc.jpg",
+      "bytes": 139,
+      "sha256": "102f457601e15b5d44c6afad9d8a79e32338081012deb5878e46a65b859c3a9e",
+      "git_blob": "eebb0b0d07ae4343155eab08735e1bfc33bccef2"
+    },
+    {
+      "path": "jpeg/progressive3.jpg",
+      "group": "upstream-valid",
+      "url": "https://raw.githubusercontent.com/imazen/codec-corpus/370c70db1afef36792b0234814801e5d9a0968b4/jpeg-conformance/valid/progressive3.jpg",
+      "bytes": 91072,
+      "sha256": "d19ebc7245629cc1e55cd0876fe671bde324893e73a75f3c467b8b4991214837",
+      "git_blob": "d30ac2ac36c66bf735036baa755f836b00fa47a6"
+    },
+    {
+      "path": "jpeg/progressive_rst_420.jpg",
+      "group": "upstream-valid",
+      "url": "https://raw.githubusercontent.com/imazen/codec-corpus/370c70db1afef36792b0234814801e5d9a0968b4/jpeg-conformance/valid/progressive_rst_420.jpg",
+      "bytes": 479,
+      "sha256": "db57ee4239f9e6330421d60e6fd07c925ea06eebc48af0e3796951e7b0bcc5bc",
+      "git_blob": "93f57ff1f9c2d63e4a1037249f4d2d9dfe856ac9"
+    },
+    {
+      "path": "jpeg/restarts.jpg",
+      "group": "upstream-valid",
+      "url": "https://raw.githubusercontent.com/imazen/codec-corpus/370c70db1afef36792b0234814801e5d9a0968b4/jpeg-conformance/valid/restarts.jpg",
+      "bytes": 1438,
+      "sha256": "938a8107def3aca05261dccbc91a29cc31e98688c90f3ede200cb3f142030e8b",
+      "git_blob": "e7187f31a7dcc5d34789e6dd1e13cf68db15b934"
+    },
+    {
+      "path": "jpeg/rgb.jpg",
+      "group": "upstream-valid",
+      "url": "https://raw.githubusercontent.com/imazen/codec-corpus/370c70db1afef36792b0234814801e5d9a0968b4/jpeg-conformance/valid/rgb.jpg",
+      "bytes": 148263,
+      "sha256": "35f1fcee1a93fbc6e30a945c661fd966e0962f60e0ef40729b8d9e76cabaadfc",
+      "git_blob": "a34466694fdbdd7ad1148a83378482389164471d"
+    },
+    {
+      "path": "jpeg/rst_16block.jpg",
+      "group": "upstream-valid",
+      "url": "https://raw.githubusercontent.com/imazen/codec-corpus/370c70db1afef36792b0234814801e5d9a0968b4/jpeg-conformance/valid/rst_16block.jpg",
+      "bytes": 1074,
+      "sha256": "5aa9e3adc19f727b1e2cbc9aa023ce7689ff7f6e00b14038e3413443c324c9d3",
+      "git_blob": "a6fa27ab213ea52fcd56c38d4f8ec2ae64599727"
+    },
+    {
+      "path": "jpeg/rst_1block.jpg",
+      "group": "upstream-valid",
+      "url": "https://raw.githubusercontent.com/imazen/codec-corpus/370c70db1afef36792b0234814801e5d9a0968b4/jpeg-conformance/valid/rst_1block.jpg",
+      "bytes": 1141,
+      "sha256": "3e35d1a026a1bb7cb6f45fc85f9402593a0fe4ea018bfbe501a353c4ea59be8a",
+      "git_blob": "804c6f4f9f908fe1a95fae31475a8ecb581ed739"
+    },
+    {
+      "path": "jpeg/rst_1row.jpg",
+      "group": "upstream-valid",
+      "url": "https://raw.githubusercontent.com/imazen/codec-corpus/370c70db1afef36792b0234814801e5d9a0968b4/jpeg-conformance/valid/rst_1row.jpg",
+      "bytes": 1092,
+      "sha256": "95e3a3afa28e682f7a01dca95ed950bf10ea3df2cbfdb4e154f2b2c13ad0b3c8",
+      "git_blob": "c3252b4e39df7e55fc72dcee0fbb52b0b32d58b4"
+    },
+    {
+      "path": "jpeg/rst_2row.jpg",
+      "group": "upstream-valid",
+      "url": "https://raw.githubusercontent.com/imazen/codec-corpus/370c70db1afef36792b0234814801e5d9a0968b4/jpeg-conformance/valid/rst_2row.jpg",
+      "bytes": 1080,
+      "sha256": "030ae8e0a331de8f937f4c0e3578e1c133fa5004229635eccd45f3c2d628e308",
+      "git_blob": "13670016e317e32c91cbb3f8bd476a0dfe1668fc"
+    },
+    {
+      "path": "jpeg/rst_4row.jpg",
+      "group": "upstream-valid",
+      "url": "https://raw.githubusercontent.com/imazen/codec-corpus/370c70db1afef36792b0234814801e5d9a0968b4/jpeg-conformance/valid/rst_4row.jpg",
+      "bytes": 1074,
+      "sha256": "5aa9e3adc19f727b1e2cbc9aa023ce7689ff7f6e00b14038e3413443c324c9d3",
+      "git_blob": "a6fa27ab213ea52fcd56c38d4f8ec2ae64599727"
+    },
+    {
+      "path": "jpeg/rst_8block.jpg",
+      "group": "upstream-valid",
+      "url": "https://raw.githubusercontent.com/imazen/codec-corpus/370c70db1afef36792b0234814801e5d9a0968b4/jpeg-conformance/valid/rst_8block.jpg",
+      "bytes": 1080,
+      "sha256": "030ae8e0a331de8f937f4c0e3578e1c133fa5004229635eccd45f3c2d628e308",
+      "git_blob": "13670016e317e32c91cbb3f8bd476a0dfe1668fc"
+    },
+    {
+      "path": "jpeg/testimgari.jpg",
+      "group": "upstream-valid",
+      "url": "https://raw.githubusercontent.com/imazen/codec-corpus/370c70db1afef36792b0234814801e5d9a0968b4/jpeg-conformance/valid/testimgari.jpg",
+      "bytes": 5126,
+      "sha256": "4672c7f08864cd0a8c73a4fa4b66ca32b635d38464551c1ecf06564ae8c89b38",
+      "git_blob": "896648741b9b512b2f1f8e2ef0471a88ee0e6ca5"
+    },
+    {
+      "path": "jpeg/testimgint.jpg",
+      "group": "upstream-valid",
+      "url": "https://raw.githubusercontent.com/imazen/codec-corpus/370c70db1afef36792b0234814801e5d9a0968b4/jpeg-conformance/valid/testimgint.jpg",
+      "bytes": 5756,
+      "sha256": "491679b8057739b3c8e5bacd1e918efb1691d271cbbd69820ff8d480dcb90963",
+      "git_blob": "2501c6159865e84615235a62899150282cab6104"
+    },
+    {
+      "path": "jpeg/testorig.jpg",
+      "group": "upstream-valid",
+      "url": "https://raw.githubusercontent.com/imazen/codec-corpus/370c70db1afef36792b0234814801e5d9a0968b4/jpeg-conformance/valid/testorig.jpg",
+      "bytes": 5770,
+      "sha256": "acc6ec555d41d15b368320edaa3b20958ee6fa97cb6e4a18d1213d5ae8bec73b",
+      "git_blob": "9816a0c6231a7c5eaafd445368a9eeb1cffc63df"
+    },
+    {
+      "path": "jpeg/testorig12.jpg",
+      "group": "upstream-valid",
+      "url": "https://raw.githubusercontent.com/imazen/codec-corpus/370c70db1afef36792b0234814801e5d9a0968b4/jpeg-conformance/valid/testorig12.jpg",
+      "bytes": 12394,
+      "sha256": "34790770f76db8e60a7765b52ca4edf5f16bc21bcb8c6045ca2efef39a8a013e",
+      "git_blob": "861aff98e2a78131bf546b82fd38b00a4f741dd2"
+    },
+    {
+      "path": "jpeg/ycck.jpg",
+      "group": "upstream-valid",
+      "url": "https://raw.githubusercontent.com/imazen/codec-corpus/370c70db1afef36792b0234814801e5d9a0968b4/jpeg-conformance/valid/ycck.jpg",
+      "bytes": 731616,
+      "sha256": "3a17e3cca71f580d84ce054a5dd7e303766b3448a76d4583923f615a5eb5eb48",
+      "git_blob": "a489c0dfd73daf078ce72db8fe73bbf97f58e88f"
+    }
+  ],
+  "models": [
+    {
+      "path": "configs/clip.json",
+      "bytes": 316,
+      "sha256": "d253881f65322dc546df59cf925a408e5538b8ecb5a1b496cdd36af9992686d4"
+    },
+    {
+      "path": "configs/gemma3.json",
+      "bytes": 570,
+      "sha256": "f688d6bb20c5017601c4011de7ca656da8485b540b05013efdaf986c0fcc918d"
+    },
+    {
+      "path": "configs/gemma4.json",
+      "bytes": 1689,
+      "sha256": "32bdf45d2ad4cc29a0822ddd157a182de76644f0419a6228d151495256e9813c"
+    },
+    {
+      "path": "configs/glm45v.json",
+      "bytes": 364,
+      "sha256": "d71bebc1307f2d1e38e87563b50faa78c72fd2e4093b5c69c756f12c444fec6a"
+    },
+    {
+      "path": "configs/glm53.json",
+      "bytes": 332,
+      "sha256": "a4dd8c8ccb60793973a53af4a1fff6ca890bf7ea4020f9942459c5ed77a0b265"
+    },
+    {
+      "path": "configs/kimik3.json",
+      "bytes": 1170,
+      "sha256": "5750989cb376fb4c5c970e92d3b3ad5acdadbf696b5427a8e14da4e96dd8d93c"
+    },
+    {
+      "path": "configs/kimik31.json",
+      "bytes": 1011,
+      "sha256": "4be333605990c53a816e586dee9d5dd545afb7a59947c17f8f7ef26b4782668e"
+    },
+    {
+      "path": "configs/nemotron.json",
+      "bytes": 250,
+      "sha256": "b5e6c4c3914b68c12f0b3808fed9d632d5426674d675d210f8d2ae0ac6e636e4"
+    },
+    {
+      "path": "configs/qwen25vl.json",
+      "bytes": 350,
+      "sha256": "f2058c716eef96ccaed1cc1e2d0c08306b62586d535b28d9d08e691b2fab7ca0"
+    },
+    {
+      "path": "configs/qwen2vl.json",
+      "bytes": 394,
+      "sha256": "f62069fa3baa4cdf1fc6a793af3e3a03a940d9e1f531b1bd5bf9052e5824ee3d"
+    },
+    {
+      "path": "configs/qwen3vl.json",
+      "bytes": 390,
+      "sha256": "27225450ac9c6529872ee1924fcb0962ff5634834f817040f444118116f4e516"
+    },
+    {
+      "path": "configs/siglip.json",
+      "bytes": 368,
+      "sha256": "f59da2f87c3cd079bd4f8f3037e81b277c60c498e279a8020331f67a5a3157e8"
+    },
+    {
+      "path": "configs/vit.json",
+      "bytes": 198,
+      "sha256": "877b22dd0bd05976bfc648997d3dcd36974b7b1711c26cf599202b1f96ac6c65"
+    }
+  ]
+}
