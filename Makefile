@@ -192,9 +192,11 @@ $(CHAT_LIB): $(CHAT_OBJS)
 $(CHAT_RUN): tools/chat/chat_run.c $(CHAT_LIB) $(LIB)
 	$(CC) $(TFLAGS) $(IMG_CSTRICT) $(HARDEN) $(CHAT_CPPFLAGS) -o $@ $< $(CHAT_LIB) $(LIB) -lm $(PAR_LIBS)
 
-$(CHAT_TEST): tests/chat/test_chat.c $(CHAT_LIB) $(LIB)
+# a guard build's libtoks calls tests/common/guard.c (test-guard), so the guard build of test_chat links it as the others do
+$(CHAT_TEST): tests/chat/test_chat.c $(CHAT_LIB) $(LIB) $(if $(GUARD),tests/common/guard.c)
 	@mkdir -p $(dir $@)
-	$(CC) $(TFLAGS) $(CTEST) $(HARDEN) $(CHAT_CPPFLAGS) -o $@ $< $(CHAT_LIB) $(LIB) -lm $(PAR_LIBS)
+	$(CC) $(TFLAGS) $(CTEST) $(HARDEN) $(CHAT_CPPFLAGS) $(if $(GUARD),$(CPPFLAGS) -Itests/common) -o $@ $< \
+	    $(if $(GUARD),tests/common/guard.c) $(CHAT_LIB) $(LIB) -lm $(PAR_LIBS)
 
 test-chat: $(CHAT_TEST)
 	$(CHAT_TEST)
