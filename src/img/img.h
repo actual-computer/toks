@@ -188,7 +188,6 @@ struct toks_img_ctx {
     uint16_t     norm_bf16[3][256];
     timg_webp_vt webp;
     const struct timg_jpeg_ops *jpeg_ops;
-    struct timg_jpeg_codebooks *jpeg_codebooks;
 };
 
 /* ---- cross-module internal prototypes ---------------------------------------------------------------- */
@@ -230,6 +229,7 @@ int64_t timg_png_encode_stream(const toks_img_ctx *ctx, const uint8_t *buf, uint
 int64_t timg_dec_gif(const toks_img_ctx *ctx, const uint8_t *buf, uint64_t len, toks_img_raw *out);
 
 /* dec_jpeg.c */
+int timg_jpeg_wide_block(const int16_t *natural, uint8_t *dst, size_t pitch);
 int64_t timg_portable_jpeg_raw(const toks_img_ctx *ctx, const uint8_t *buf, size_t len, toks_img_raw *out);
 int64_t timg_progressive_jpeg_encode(const toks_img_ctx *ctx, const uint8_t *buf, size_t len, int kind,
                                      void *out, uint64_t cap, toks_img_geo *geo);
@@ -252,10 +252,9 @@ typedef struct {
     size_t dc_size, ac_size;
 } timg_jpeg_scan_plane;
 typedef struct timg_jpeg_ops {
-    struct timg_jpeg_codebooks *(*make_codebooks)(void);
-    int64_t (*raw)(const toks_img_ctx *, const uint8_t *, size_t, toks_img_raw *);
+    int64_t (*raw)(const uint8_t *, size_t, toks_img_raw *);
     int64_t (*encode)(const toks_img_ctx *, const uint8_t *, size_t, int, void *, uint64_t, toks_img_geo *);
-    int (*decode_planes)(const toks_img_ctx *, const uint8_t **, const uint8_t *, unsigned, unsigned,
+    int (*decode_planes)(const uint8_t **, const uint8_t *, unsigned, unsigned,
                          unsigned, unsigned, const timg_jpeg_scan_plane *);
     int (*reconstruct)(const int16_t *, const uint16_t *, uint8_t *, size_t);
     void (*upsample_420)(uint8_t *, const uint8_t *, const uint8_t *, unsigned);

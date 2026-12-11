@@ -52,7 +52,8 @@ directory containing one.
 - **JPEG** is built in on every CPU. It decodes 8-bit sequential and progressive DCT images
   using Huffman or arithmetic coding, including grayscale, RGB, YCbCr, CMYK and YCCK.
   NEON, AVX2 and AVX-512 accelerate common single-scan grayscale and YCbCr layouts. Progressive
-  scans retain coefficients until reconstruction. The decoder also supports 2–8-bit Huffman-coded
+  scans retain coefficients until reconstruction. All processors share standard Huffman tables generated
+  at build time. Custom Huffman tables belong to each scan. The decoder also supports 2–8-bit Huffman-coded
   lossless JPEG with all seven predictors and point transforms. The JPEG capability bit is always set.
 - **WebP** (`dec_webp.c`): runtime-bound `libwebp` (`libwebp.so.7` / `libwebp.7.dylib`), loaded once
   into `toks_img_ctx`, with a full RIFF/VP8X/ANIM/ANMF frame-0 demuxer.
@@ -126,9 +127,16 @@ on a slide-deck chart.
   ```sh
   make img          # build libtoks_img.a and libtoks_img.{so,dylib}
   make test-img     # run standalone C ABI, multi-family, guard-page, thread, and fuzz suite,
-                    # and the PNG fast path against the exact path, byte for byte
+                    # PNG fast-path parity, and the offline JPEG fixture tests
   ```
 - Differential parity, hostile fuzzing, and benchmarks against HuggingFace `transformers` / Pillow:
   ```sh
   python3 tests/img/parity.py --lib build/<os>-<isa>/libtoks_img.<ext> --configs-dir <dir> [--fuzz 50000] [--bench]
   ```
+
+Tiny JPEG regression fixtures live in `tests/img/fixtures/`. Both `make test` and `make test-img`
+check their decoded pixels and RGB8, BF16, and FP32 outputs on native and scalar paths.
+The larger JPEG benchmark inputs belong in the fixtures bucket. For the everyday upload benchmark,
+use `everyday-v1.zip` (SHA-256 `654f3f7c9d0e3ef0eb4f1e58f938abfac894ee55e47db20837632d084f895fbd`).
+Its [versioned manifest](../tools/corpora/jpeg-everyday-v1.json) pins the 43 images and 13 model
+configurations by path, size, and SHA-256 so benchmarks on different machines use identical inputs.
