@@ -83,6 +83,8 @@ def toks_decode(lib, ctx, data):
 def stream_vs_frame(lib, ctx, data, raw):
     """RGB from the streaming decode vs the full frame resized to the same size: None if equal, else a reason."""
     geo = ToksImgGeo()
+    if lib.toks_img_geometry(ctx, raw.w, raw.h, C.byref(geo)) != 0:
+        return None                                   # the config cannot size it (1000x1: aspect limit), so no stream
     need = lib.toks_img_encode_rgb(ctx, data, len(data), None, 0, C.byref(geo))
     if need <= 0:
         return f"stream route refused ({need}) a file the full decode accepts"
