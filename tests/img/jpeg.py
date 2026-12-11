@@ -75,6 +75,31 @@ def check_padded_jpeg(lib):
         lib.toks_img_unload(scalar)
 
 
+def check_jpeg_resize_edges(lib):
+    config = Path(__file__).with_name("fixtures") / "qwen25vl.json"
+    auto, scalar, _ = load_ctx_pair(lib, str(config))
+    try:
+        # A 392-wide target exercises both directions of horizontal resize and the
+        # direct vertical-only path. Flat and textured bands alternate within a file.
+        for w in (385, 392, 397):
+            pixels = np.random.default_rng(w).integers(256, size=(257, w, 3), dtype=np.uint8)
+            pixels[32:112] = pixels[32]
+            pixels[144:208, :w // 2] = 123
+            jpeg = io.BytesIO()
+            Image.fromarray(pixels).save(jpeg, "JPEG", quality=88, subsampling=2)
+            blob = jpeg.getvalue()
+            png = io.BytesIO()
+            Image.open(io.BytesIO(blob)).convert("RGB").save(png, "PNG")
+            for kind in ("rgb", "bf16", "f32"):
+                expected = check(lib, scalar, png.getvalue(), kind, 3, 0)
+                geometry = ToksImgGeo.from_buffer_copy(expected[0])
+                assert (geometry.resized_w, geometry.resized_h) == (392, 252)
+                assert check(lib, auto, blob, kind, 3, 255) == expected, (w, kind)
+    finally:
+        lib.toks_img_unload(auto)
+        lib.toks_img_unload(scalar)
+
+
 def check_lossless_predictors(lib, auto, scalar):
     # A 4x3 grayscale frame. Each Huffman symbol is the one-bit code 0
     # for category 1. The following bit selects a difference of +1 or -1.
@@ -259,6 +284,7 @@ def main():
     args = ap.parse_args()
     lib = bind_lib(str(args.lib.resolve()))
     auto, scalar, info = load_ctx_pair(lib, str(args.config))
+    check_jpeg_resize_edges(lib)
     check_lossless_predictors(lib, auto, scalar)
     check_lossless_category_tables(lib, auto, scalar)
     check_coded_fixtures(lib, auto, scalar)

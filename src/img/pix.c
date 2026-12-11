@@ -564,10 +564,25 @@ static size_t timg_v8_row_neon(const uint8_t * const *rows, int32_t count, const
     } while (0)
 
 static size_t timg_v8_i16_row_neon(const uint8_t * const *rows, int32_t count, const int16_t *k,
-                                   int p, uint8_t *drow, size_t row_bytes)
+                                   int p, uint8_t *drow, size_t row_bytes, int jpeg_rows)
 {
     const int32x4_t vinit = vdupq_n_s32(1 << (p - 1)), vnegp = vdupq_n_s32(-p);
     size_t x = 0u;
+    if (jpeg_rows && count == 4) {
+        const int16x4_t weights = vld1_s16(k);
+        const uint8_t *r0 = rows[0], *r1 = rows[1], *r2 = rows[2], *r3 = rows[3];
+        for (; x + 16u <= row_bytes; x += 16u) {
+            int32x4_t a0 = vinit, a1 = vinit, a2 = vinit, a3 = vinit;
+            TIMG_NEON_V16_TAP16(a0, a1, a2, a3, r0 + x, weights, 0);
+            TIMG_NEON_V16_TAP16(a0, a1, a2, a3, r1 + x, weights, 1);
+            TIMG_NEON_V16_TAP16(a0, a1, a2, a3, r2 + x, weights, 2);
+            TIMG_NEON_V16_TAP16(a0, a1, a2, a3, r3 + x, weights, 3);
+            int16x8_t lo = vcombine_s16(vqmovn_s32(vshlq_s32(a0, vnegp)), vqmovn_s32(vshlq_s32(a1, vnegp)));
+            int16x8_t hi = vcombine_s16(vqmovn_s32(vshlq_s32(a2, vnegp)), vqmovn_s32(vshlq_s32(a3, vnegp)));
+            vst1q_u8(drow + x, vcombine_u8(vqmovun_s16(lo), vqmovun_s16(hi)));
+        }
+        return x;
+    }
     /* Bilinear enlargement needs at most two input rows. Keep their
      * coefficients live across the whole output scanline. */
     if (count == 2) {
@@ -902,12 +917,35 @@ static TIMG_TARGET_AVX2 void timg_h8_i16_4ch_avx2(const uint8_t *src, uint8_t *d
 /* Native int16 vertical row SIMD kernel (_mm256_madd_epi16: paired rows, 16 MACs/instruction). */
 static TIMG_TARGET_AVX2 size_t timg_v8_i16_row_avx2(const uint8_t * const *rows, int32_t count,
                                                     const int16_t *k, int p,
-                                                    uint8_t *drow, size_t row_bytes)
+                                                    uint8_t *drow, size_t row_bytes, int jpeg_rows)
 {
     const __m256i vinit = _mm256_set1_epi32(1 << (p - 1));
     const __m128i vshift = _mm_cvtsi32_si128(p), vzero128 = _mm_setzero_si128();
     const __m256i perm32 = _mm256_setr_epi32(0, 4, 1, 5, 2, 6, 3, 7);
     size_t x = 0u;
+    if (jpeg_rows && count == 4) {
+        uint32_t k01, k23;
+        memcpy(&k01, k, 4);
+        memcpy(&k23, k + 2, 4);
+        const __m256i w01 = _mm256_set1_epi32((int32_t)k01), w23 = _mm256_set1_epi32((int32_t)k23);
+        const uint8_t *r0 = rows[0], *r1 = rows[1], *r2 = rows[2], *r3 = rows[3];
+        for (; x + 32u <= row_bytes; x += 32u) {
+            __m256i a0 = vinit, a1 = vinit, a2 = vinit, a3 = vinit;
+            TIMG_AVX2_V16_MADD16(a0, a1, _mm_loadu_si128((const __m128i *)(r0 + x)),
+                                 _mm_loadu_si128((const __m128i *)(r1 + x)), w01);
+            TIMG_AVX2_V16_MADD16(a0, a1, _mm_loadu_si128((const __m128i *)(r2 + x)),
+                                 _mm_loadu_si128((const __m128i *)(r3 + x)), w23);
+            TIMG_AVX2_V16_MADD16(a2, a3, _mm_loadu_si128((const __m128i *)(r0 + x + 16)),
+                                 _mm_loadu_si128((const __m128i *)(r1 + x + 16)), w01);
+            TIMG_AVX2_V16_MADD16(a2, a3, _mm_loadu_si128((const __m128i *)(r2 + x + 16)),
+                                 _mm_loadu_si128((const __m128i *)(r3 + x + 16)), w23);
+            __m256i l = _mm256_packs_epi32(_mm256_sra_epi32(a0, vshift), _mm256_sra_epi32(a1, vshift));
+            __m256i h = _mm256_packs_epi32(_mm256_sra_epi32(a2, vshift), _mm256_sra_epi32(a3, vshift));
+            _mm256_storeu_si256((__m256i *)(drow + x),
+                                _mm256_permutevar8x32_epi32(_mm256_packus_epi16(l, h), perm32));
+        }
+        return x;
+    }
     for (; x + 32u <= row_bytes; x += 32u) {
         __m256i a0 = vinit, a1 = vinit, a2 = vinit, a3 = vinit;
         int32_t t = 0;
@@ -1006,6 +1044,228 @@ static void timg_h8(const toks_img_ctx *ctx, const uint8_t *src, uint8_t *dst,
 #endif
         timg_h8_1ch_scalar(src, dst, nrows, co);
     }
+}
+
+#if defined(TIMG_ARCH_ARM64)
+/* Across adjacent scanlines, reuse the horizontal result only when every
+ * source byte covered by this tile's filter agrees. */
+static int jpeg_reuse_horizontal(const toks_img_ctx *ctx, const uint8_t *src, uint8_t *dst, uint32_t rows,
+                                 const timg_co *co)
+{
+    size_t pitch = (size_t)co->insize * 4, op = (size_t)co->outsize * 4;
+    if (rows != 4 || co->outsize < 256 || co->insize < 256)
+        return 0;
+    int same = 0;
+    for (unsigned j = 0; j < 8; j++) {
+        size_t off = (pitch - 64) * j / 7;
+        same += memcmp(src + off, src + pitch + off, 64) == 0;
+    }
+    if (same < 4)
+        return 0;
+    timg_h8(ctx, src, dst, 1, 4, co);
+    for (uint32_t y = 1; y < rows; y++) {
+        src += pitch;
+        dst += op;
+        if (!memcmp(src, src - pitch, pitch)) {
+            memcpy(dst, dst - op, op);
+            continue;
+        }
+        for (uint32_t x = 0; x < co->outsize; x += 64) {
+            uint32_t n = co->outsize - x;
+            if (n > 64)
+                n = 64;
+            uint32_t last = x + n - 1;
+            size_t left = (size_t)co->bounds[2u * x] * 4;
+            size_t right = (size_t)(co->bounds[2u * last] + co->bounds[2u * last + 1]) * 4;
+            size_t offset = (size_t)x * 4;
+            if (!memcmp(src + left, src - pitch + left, right - left)) {
+                memcpy(dst + offset, dst - op + offset, (size_t)n * 4);
+            } else {
+                timg_co t = *co;
+                t.outsize = n;
+                t.bounds += 2 * x;
+                t.kk_i32 += (size_t)x * (size_t)t.ksize;
+                if (t.kk_i16)
+                    t.kk_i16 += (size_t)x * (size_t)t.ksize2;
+                timg_h8(ctx, src, dst + offset, 1, 4, &t);
+            }
+        }
+    }
+    return 1;
+}
+
+#endif
+
+#if defined(TIMG_JPEG_NATIVE)
+/* Four adjacent four-tap outputs use seven source pixels. Pack the weights
+ * once for the whole image; retain the generic filter for edge pixels and
+ * groups where the source bounds do not advance by exactly one. */
+typedef struct {
+    int32_t start;
+#if defined(TIMG_ARCH_ARM64)
+    int16_t weights[4][4];
+#else
+    /* VNNI multiplies unsigned pixels by signed bytes: weight = 256 * high + low. */
+    int8_t high[4][4], low[4][4];
+#endif
+} jpeg_filter_group;
+
+static jpeg_filter_group *jpeg_make_filter_groups(const toks_img_ctx *ctx, const timg_co *co)
+{
+#if defined(TIMG_ARCH_ARM64)
+    if (co->shift_p != 14 && co->shift_p != 15)
+        return NULL;
+#elif defined(TIMG_ARCH_X86_64)
+    if (ctx->jpeg_ops != &timg_jpeg_native_ops || !__builtin_cpu_supports("avx512vnni"))
+        return NULL;
+#else
+    return NULL;
+#endif
+    if (ctx->tier == TOKS_IMG_TIER_SCALAR || !co->kk_i16 || co->outsize < 128 ||
+        (uint64_t)co->insize * 100 < (uint64_t)co->outsize * 98 ||
+        (uint64_t)co->insize * 100 > (uint64_t)co->outsize * 102)
+        return NULL;
+    jpeg_filter_group *groups = malloc(sizeof(*groups) * (co->outsize / 4u));
+    if (!groups)
+        return NULL;
+    uint32_t usable = 0;
+    for (uint32_t i = 0; i < co->outsize / 4u; i++) {
+        jpeg_filter_group *g = groups + i;
+        uint32_t x = i * 4u;
+        g->start = co->bounds[2u * x];
+        for (unsigned j = 0; j < 4; j++) {
+            if (co->bounds[2u * (x + j)] != g->start + (int32_t)j || co->bounds[2u * (x + j) + 1] != 4 ||
+                (uint32_t)g->start + 8u > co->insize) {
+                g->start = -1;
+                break;
+            }
+            const int16_t *w = co->kk_i16 + (size_t)(x + j) * (size_t)co->ksize2;
+#if defined(TIMG_ARCH_ARM64)
+            memcpy(g->weights[j], w, sizeof(g->weights[j]));
+#else
+            for (unsigned t = 0; t < 4; t++) {
+                int low = (int)(uint8_t)w[t];
+                if (low >= 128)
+                    low -= 256;
+                int high = (w[t] - low) / 256;
+                if (high > 127) {
+                    g->start = -1;
+                    break;
+                }
+                g->high[j][t] = (int8_t)high;
+                g->low[j][t] = (int8_t)low;
+            }
+            if (g->start < 0)
+                break;
+#endif
+        }
+        usable += g->start >= 0;
+    }
+    /* Uncommon bounds can leave most groups on the generic tail. In that case
+     * run the existing batched kernel over whole rows. */
+    if (usable < (co->outsize / 4u) * 3u / 4u) {
+        free(groups);
+        return NULL;
+    }
+    return groups;
+}
+
+#if defined(TIMG_ARCH_ARM64)
+static inline uint8x16_t jpeg_short_four(const uint8_t *src, const jpeg_filter_group *g, int p)
+{
+    uint8x16_t a = vld1q_u8(src), b = vld1q_u8(src + 16);
+    int16x8_t p01 = vreinterpretq_s16_u16(vmovl_u8(vget_low_u8(a)));
+    int16x8_t p23 = vreinterpretq_s16_u16(vmovl_high_u8(a));
+    int16x8_t p45 = vreinterpretq_s16_u16(vmovl_u8(vget_low_u8(b)));
+    int16x8_t p67 = vreinterpretq_s16_u16(vmovl_high_u8(b));
+    int16x4_t px[7] = {vget_low_s16(p01), vget_high_s16(p01), vget_low_s16(p23), vget_high_s16(p23),
+                       vget_low_s16(p45), vget_high_s16(p45), vget_low_s16(p67)};
+    int32x4_t sum[4];
+    for (int j = 0; j < 4; j++) {
+        int16x4_t k = vld1_s16(g->weights[j]);
+        sum[j] = vmull_lane_s16(px[j], k, 0);
+        sum[j] = vmlal_lane_s16(sum[j], px[j + 1], k, 1);
+        sum[j] = vmlal_lane_s16(sum[j], px[j + 2], k, 2);
+        sum[j] = vmlal_lane_s16(sum[j], px[j + 3], k, 3);
+    }
+    uint16x8_t lo, hi;
+    if (p == 14) {
+        lo = vcombine_u16(vqrshrun_n_s32(sum[0], 14), vqrshrun_n_s32(sum[1], 14));
+        hi = vcombine_u16(vqrshrun_n_s32(sum[2], 14), vqrshrun_n_s32(sum[3], 14));
+    } else {
+        lo = vcombine_u16(vqrshrun_n_s32(sum[0], 15), vqrshrun_n_s32(sum[1], 15));
+        hi = vcombine_u16(vqrshrun_n_s32(sum[2], 15), vqrshrun_n_s32(sum[3], 15));
+    }
+    return vcombine_u8(vqmovn_u16(lo), vqmovn_u16(hi));
+}
+#define JPEG_FILTER_TARGET
+#elif defined(TIMG_ARCH_X86_64)
+#define JPEG_FILTER_TARGET __attribute__((target("avx512f,avx512bw,avx512vnni")))
+#endif
+
+static JPEG_FILTER_TARGET void jpeg_filter_rows(const toks_img_ctx *ctx, const uint8_t *src, uint8_t *dst,
+                                                uint32_t batch, const timg_co *co, const jpeg_filter_group *groups)
+{
+    for (uint32_t y = 0; y < batch; y++, src += (size_t)co->insize * 4, dst += (size_t)co->outsize * 4) {
+        for (uint32_t x = 0; x < co->outsize; x += 4) {
+            uint32_t n = co->outsize - x;
+            if (n >= 4 && groups[x / 4].start >= 0) {
+                const jpeg_filter_group *g = groups + x / 4;
+                const uint8_t *s = src + (size_t)g->start * 4;
+#if defined(TIMG_ARCH_ARM64)
+                vst1q_u8(dst + (size_t)x * 4, jpeg_short_four(s, g, co->shift_p));
+#elif defined(TIMG_ARCH_X86_64)
+                const __m512i offsets = _mm512_setr_epi32(0, 1, 2, 3, 1, 2, 3, 4, 2, 3, 4, 5, 3, 4, 5, 6);
+                const __m512i transpose =
+                    _mm512_broadcast_i32x4(_mm_setr_epi8(0, 4, 8, 12, 1, 5, 9, 13, 2, 6, 10, 14, 3, 7, 11, 15));
+                const __m512i lanes = _mm512_setr_epi32(0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3);
+                __m512i pixels = _mm512_shuffle_epi8(
+                    _mm512_permutexvar_epi32(offsets,
+                                             _mm512_castsi256_si512(_mm256_loadu_si256((const __m256i *)s))),
+                    transpose);
+                __m512i hi = _mm512_permutexvar_epi32(
+                    lanes, _mm512_castsi128_si512(_mm_loadu_si128((const __m128i *)g->high)));
+                __m512i lo = _mm512_permutexvar_epi32(
+                    lanes, _mm512_castsi128_si512(_mm_loadu_si128((const __m128i *)g->low)));
+                __m512i h = _mm512_dpbusd_epi32(_mm512_setzero_si512(), pixels, hi);
+                __m512i v = _mm512_dpbusd_epi32(
+                    _mm512_add_epi32(_mm512_slli_epi32(h, 8), _mm512_set1_epi32(1 << (co->shift_p - 1))), pixels,
+                    lo);
+                v = _mm512_max_epi32(_mm512_sra_epi32(v, _mm_cvtsi32_si128(co->shift_p)), _mm512_setzero_si512());
+                _mm_storeu_si128((__m128i *)(dst + (size_t)x * 4), _mm512_cvtusepi32_epi8(v));
+#endif
+                continue;
+            }
+            timg_co tail = *co;
+            tail.outsize = n < 4 ? n : 4;
+            tail.bounds += 2u * x;
+            tail.kk_i16 += (size_t)x * (size_t)co->ksize2;
+            tail.kk_i32 += (size_t)x * (size_t)co->ksize;
+            timg_h8(ctx, src, dst + (size_t)x * 4, 1, 4, &tail);
+        }
+    }
+}
+
+#undef JPEG_FILTER_TARGET
+#else
+typedef struct jpeg_filter_group jpeg_filter_group;
+#endif
+
+static inline void jpeg_horizontal_rows(const toks_img_ctx *ctx, const uint8_t *src, uint8_t *dst,
+                                        uint32_t batch, const timg_co *co, const jpeg_filter_group *groups)
+{
+#if defined(TIMG_ARCH_ARM64)
+    if (jpeg_reuse_horizontal(ctx, src, dst, batch, co)) return;
+#endif
+#if defined(TIMG_JPEG_NATIVE)
+    if (groups) {
+        jpeg_filter_rows(ctx, src, dst, batch, co, groups);
+        return;
+    }
+#else
+    (void)groups;
+#endif
+    timg_h8(ctx, src, dst, batch, 4u, co);
 }
 
 #if defined(TIMG_JPEG_NATIVE) && defined(TIMG_ARCH_ARM64)
@@ -1116,13 +1376,14 @@ static void timg_v8_row(const toks_img_ctx *ctx, const uint8_t * const *rows, in
 }
 
 static void timg_v8_i16_row(const toks_img_ctx *ctx, const uint8_t * const *rows, int32_t count,
-                            const int16_t *k, int p, uint8_t *drow, size_t row_bytes)
+                            const int16_t *k, int p, uint8_t *drow, size_t row_bytes, int jpeg_rows)
 {
+    (void)jpeg_rows;
     size_t x = 0u;
 #if defined(TIMG_ARCH_ARM64)
-    if (timg_use_neon(ctx)) { x = timg_v8_i16_row_neon(rows, count, k, p, drow, row_bytes); }
+    if (timg_use_neon(ctx)) { x = timg_v8_i16_row_neon(rows, count, k, p, drow, row_bytes, jpeg_rows); }
 #elif defined(TIMG_ARCH_X86_64)
-    if (timg_use_avx2(ctx)) { x = timg_v8_i16_row_avx2(rows, count, k, p, drow, row_bytes); }
+    if (timg_use_avx2(ctx)) { x = timg_v8_i16_row_avx2(rows, count, k, p, drow, row_bytes, jpeg_rows); }
 #else
     (void)ctx;
 #endif
@@ -1151,7 +1412,7 @@ static int64_t timg_v8(const toks_img_ctx *ctx, const uint8_t *src, uint8_t *dst
         for (int32_t t = 0; t < count; t++) { row_ptrs[t] = sbase + (size_t)(uint32_t)t * row_bytes; }
         uint8_t *drow = dst + (size_t)yy * row_bytes;
         if (co->kk_i16 != NULL) {
-            timg_v8_i16_row(ctx, row_ptrs, count, co->kk_i16 + (size_t)yy * ksize2, co->shift_p, drow, row_bytes);
+            timg_v8_i16_row(ctx, row_ptrs, count, co->kk_i16 + (size_t)yy * ksize2, co->shift_p, drow, row_bytes, 0);
         } else {
             timg_v8_row(ctx, row_ptrs, count, co->kk_i32 + (size_t)yy * ksize, drow, row_bytes);
         }
@@ -3426,12 +3687,17 @@ static int64_t timg_stream_encode_ex(const toks_img_ctx *ctx, const timg_stream_
     const size_t in_row_bytes = (size_t)w * (size_t)bpp, out_row_bytes = (size_t)nw * (size_t)bpp;
 
     timg_co co_h = {0}, co_v = {0};
+    jpeg_filter_group *filter_groups = NULL;
     uint8_t *pull_buf = NULL, *prep_rows = NULL, *ring = NULL, *work_buf = NULL, *strip = NULL;
     const uint8_t **row_ptrs = NULL;
     int64_t rc = 0;
 
     if (need_h && (rc = timg_co_build(w, nw, quant, filter_kind, &co_h)) != 0) { goto cleanup; }
     if (need_v && (rc = timg_co_build(h, nh, quant, filter_kind, &co_v)) != 0) { goto cleanup; }
+#if defined(TIMG_JPEG_NATIVE)
+    if (need_h && need_v && filter_kind == 0 && src->next_strided && src->is_rgbx)
+        filter_groups = jpeg_make_filter_groups(ctx, &co_h);
+#endif
     if (direct_pix == NULL) {
         uint64_t pb = 0ull;
         if (!timg_mul_u64((uint64_t)pull_cap, (uint64_t)src_pitch, &pb)) { rc = TOKS_IMG_E_LIMIT; goto cleanup; }
@@ -3513,7 +3779,19 @@ static int64_t timg_stream_encode_ex(const toks_img_ctx *ctx, const timg_stream_
             if (ymin > next_sy) { next_sy = ymin; }
             while (next_sy < ymin + count) {
                 size_t slot0 = (size_t)(uint32_t)next_sy % ring_cap;
-                if (need_h) {
+                if (!need_h && !need_prep && src->next_strided && direct_pix == NULL &&
+                    puller.pulled == (uint32_t)next_sy && !puller.n_avail) {
+                    size_t room = ring_cap - (size_t)(next_sy - ymin);
+                    if (room > ring_cap - slot0) room = ring_cap - slot0;
+                    uint32_t batch = (uint32_t)(ybox_last - next_sy), got = 0;
+                    if (batch > room) batch = (uint32_t)room;
+                    rc = src->next_strided(src->ud, ring + slot0 * out_row_bytes, out_row_bytes, batch, &got);
+                    if (rc != 0) goto cleanup;
+                    if (!got || got > batch) { rc = TOKS_IMG_E_FORMAT; goto cleanup; }
+                    puller.pulled += got;
+                    puller.cur_sy += got;
+                    next_sy += (int32_t)got;
+                } else if (need_h) {
                     size_t avail = (size_t)(uint32_t)(ybox_last - next_sy);
                     size_t av_end = ring_cap - slot0, av_win = ring_cap - (size_t)(uint32_t)(next_sy - ymin);
                     if (av_end < avail) { avail = av_end; }
@@ -3523,7 +3801,12 @@ static int64_t timg_stream_encode_ex(const toks_img_ctx *ctx, const timg_stream_
                     const uint8_t *h_src = timg_stream_prep_h_batch(
                         ctx, &raw_meta, &prep_luts, timg_puller_ptr(&puller), src_pitch,
                         prep_rows, in_row_bytes, (uint32_t)next_sy, batch, need_prep, torch_rgbx);
-                    timg_h8(ctx, h_src, ring + slot0 * out_row_bytes, batch, bpp, &co_h);
+                    uint8_t *destination = ring + slot0 * out_row_bytes;
+                    if (src->next_strided && src->is_rgbx) {
+                        jpeg_horizontal_rows(ctx, h_src, destination, batch, &co_h, filter_groups);
+                    } else {
+                        timg_h8(ctx, h_src, destination, batch, bpp, &co_h);
+                    }
                     timg_puller_consume(&puller, batch);
                     next_sy += (int32_t)batch;
                 } else {
@@ -3541,7 +3824,7 @@ static int64_t timg_stream_encode_ex(const toks_img_ctx *ctx, const timg_stream_
             for (int32_t t = 0; t < count; t++) { row_ptrs[t] = ring + ((size_t)(uint32_t)(ymin + t) % ring_cap) * out_row_bytes; }
             uint8_t *v_dst = direct_rgbx_out ? (strip + (size_t)strip_y * strip_stride) : work_buf;
             if (co_v.kk_i16 != NULL) {
-                timg_v8_i16_row(ctx, row_ptrs, count, co_v.kk_i16 + (size_t)yy * ksize2_v, co_v.shift_p, v_dst, out_row_bytes);
+                timg_v8_i16_row(ctx, row_ptrs, count, co_v.kk_i16 + (size_t)yy * ksize2_v, co_v.shift_p, v_dst, out_row_bytes, src->next_strided != NULL);
             } else {
                 timg_v8_row(ctx, row_ptrs, count, co_v.kk_i32 + (size_t)yy * ksize_v, v_dst, out_row_bytes);
             }
@@ -3563,6 +3846,7 @@ static int64_t timg_stream_encode_ex(const toks_img_ctx *ctx, const timg_stream_
     rc = timg_puller_drain(&puller);
 
 cleanup:
+    free(filter_groups);
     free((void *)row_ptrs); free(strip); free(work_buf); free(ring); free(prep_rows); free(pull_buf);
     timg_co_free(&co_h); timg_co_free(&co_v);
     timg_nt_fence(use_nt);
