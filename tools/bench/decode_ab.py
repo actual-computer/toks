@@ -244,8 +244,8 @@ def main():
             if (not groups or e["group"] in groups) and (only is None or e["path"] in only):
                 cases_in.append((name, root, e))
     paths = [args.base.resolve(), args.candidate.resolve()]
-    # Load order matters: on Linux the second library lands at a fixed offset from the first, and on some machines
-    # (Zen 5, JPEG) the same bytes run a few percent slower there. The fresh-process rechecks load in both orders.
+    # Order matters: the second library and the second decoder context land at fixed offsets from the first, and on
+    # Zen 5 identical JPEG decodes ran a few percent slower there. The fresh-process rechecks load in both orders.
     order = (1, 0) if args.candidate_first else (0, 1)
     loaded = {i: bind_lib(str(paths[i])) for i in order}
     libs = [loaded[0], loaded[1]]
@@ -258,7 +258,8 @@ def main():
     results = []
     with ExitStack() as stack:
         def pair(path):
-            ctxs = [load_ctx(lib, path) for lib in libs]
+            made = {i: load_ctx(libs[i], path) for i in order}   # contexts too: their tables' addresses matter
+            ctxs = [made[0], made[1]]
             for lib, ctx in zip(libs, ctxs):
                 stack.callback(lib.toks_img_unload, ctx)
             return ctxs
