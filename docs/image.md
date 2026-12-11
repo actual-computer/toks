@@ -127,9 +127,16 @@ on a slide-deck chart.
   ```sh
   make img          # build libtoks_img.a and libtoks_img.{so,dylib}
   make test-img     # run standalone C ABI, multi-family, guard-page, thread, and fuzz suite,
-                    # and the PNG fast path against the exact path, byte for byte
+                    # PNG fast-path parity, and the offline JPEG fixture tests
   ```
 - Differential parity, hostile fuzzing, and benchmarks against HuggingFace `transformers` / Pillow:
   ```sh
   python3 tests/img/parity.py --lib build/<os>-<isa>/libtoks_img.<ext> --configs-dir <dir> [--fuzz 50000] [--bench]
   ```
+
+Tiny JPEG regression fixtures live in `tests/img/fixtures/`. Both `make test` and `make test-img`
+check their decoded pixels and RGB8, BF16, and FP32 outputs on native and scalar paths.
+The larger JPEG benchmark inputs belong in the fixtures bucket. For the everyday upload benchmark,
+use `everyday-v1.zip` (SHA-256 `654f3f7c9d0e3ef0eb4f1e58f938abfac894ee55e47db20837632d084f895fbd`).
+Its [versioned manifest](../tools/corpora/jpeg-everyday-v1.json) pins the 43 images and 13 model
+configurations by path, size, and SHA-256 so benchmarks on different machines use identical inputs.

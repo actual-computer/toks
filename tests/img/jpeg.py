@@ -16,32 +16,8 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image
-from parity import ToksImgGeo, ToksImgHead, ToksImgRaw, bind_lib, load_ctx_pair
-
-
-def check(lib, ctx, blob, kind, channels, poison, *, allow_error=False):
-    if kind == "decode":
-        raw = ToksImgRaw()
-        rc = lib.toks_img_decode(ctx, blob, len(blob), C.byref(raw))
-        if rc:
-            assert allow_error, (kind, rc)
-            return rc
-        try:
-            return (raw.w, raw.h, raw.mode, raw.format), hashlib.sha256(
-                C.string_at(raw.pix, raw.w * raw.h * channels)).digest()
-        finally:
-            lib.toks_img_raw_free(C.byref(raw))
-    fn = getattr(lib, "toks_img_encode_" + kind)
-    g = ToksImgGeo()
-    n = fn(ctx, blob, len(blob), None, 0, C.byref(g))
-    if n <= 0:
-        assert allow_error, (kind, n)
-        return n
-    buf = C.create_string_buffer(n * {"rgb": 1, "bf16": 2, "f32": 4}[kind])
-    C.memset(buf, poison, C.sizeof(buf))
-    rc = fn(ctx, blob, len(blob), buf, n, C.byref(g))
-    assert rc == n, (kind, rc, n)
-    return bytes(g), hashlib.sha256(buf).digest()
+from img_abi import ToksImgGeo, ToksImgHead, bind_lib, load_ctx_pair
+from jpeg_fixtures import check, check_coded_fixtures
 
 
 def check_concurrent_processors(lib, config, survivor):
@@ -145,28 +121,6 @@ def check_lossless_category_tables(lib, auto, scalar):
         blob = frame + table + scan + data + bytes.fromhex("ffd9")
         for ctx in (auto, scalar):
             assert check(lib, ctx, blob, "decode", 1, 0) == expected, (width, categories)
-
-
-def check_coded_fixtures(lib, auto, scalar):
-    fixtures = Path(__file__).with_name("fixtures")
-    # Arithmetic transcodes preserve the source DCT coefficients. The lossless
-    # fixtures use predictor 4, a two-bit point transform and restart intervals.
-    for name, w, h, mode, channels, sha in (
-        ("lossless-gray.jpg", 41, 17, 2, 1, "7c0b7f68706f8ac28b36b5abf8fe27b61af0a6282f182a830eb7ba7b5b149b75"),
-        ("lossless-rgb.jpg", 41, 17, 5, 3, "76118d9af4ab82c31a9d2720b909644f554930dc851d2c6ec4e8f8040fc5c545"),
-        ("arithmetic-progressive.jpg", 41, 17, 5, 3, "0fa7a1b4b8853aac400bfc926f4ed435b3f92a2768c643e71273a9024c8f38a3"),
-        ("arithmetic-cmyk.jpg", 41, 17, 8, 4, "fb25d1e55c3f2f2fdce165e1b7213eca07977b3c481bb3dadead116061522abd"),
-        ("extraneous-data.jpg", 16, 16, 5, 3, "001671073b43bceefb1e6bdf8294a2cd22875165b63276058602dcf8caaf008e"),
-        ("mjpeg.jpg", 41, 17, 5, 3, "0fa7a1b4b8853aac400bfc926f4ed435b3f92a2768c643e71273a9024c8f38a3"),
-        ("partial_progressive.jpg", 4, 4, 5, 3, "4c7db9bc4b333b931c027e610ac6a67dcb4dfe54327788a205ded389feee7a0c"),
-        ("progressive-missing-dc.jpg", 8, 8, 2, 1, "028ce0f404c7c0fd36b0d6ae9fae0fe53a67269c016ea3320ffff0a555fec078"),
-    ):
-        blob = (fixtures / name).read_bytes()
-        expected = ((w, h, mode, 2), bytes.fromhex(sha))
-        for ctx in (auto, scalar):
-            assert check(lib, ctx, blob, "decode", channels, 0) == expected, name
-        for kind in ("rgb", "bf16", "f32"):
-            assert check(lib, auto, blob, kind, channels, 255) == check(lib, scalar, blob, kind, channels, 0), name
 
 
 def check_without_libjpeg(lib, auto, scalar, info):

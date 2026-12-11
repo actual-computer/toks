@@ -1,0 +1,913 @@
+{
+  "version": "toks-jpeg-everyday-v1",
+  "images": [
+    {
+      "path": "jpeg/party-1.jpg",
+      "group": "upload",
+      "subject": "party",
+      "title": "File:Sweet 16 birthday party 2010-04-19.jpg",
+      "width": 1504,
+      "height": 1000,
+      "bytes": 178434,
+      "source": "https://commons.wikimedia.org/wiki/File:Sweet_16_birthday_party_2010-04-19.jpg",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/9/95/Sweet_16_birthday_party_2010-04-19.jpg",
+      "source_sha1": "543c065db40aaf9b196278b9cc63fd9d5df31e7c",
+      "credit": {
+        "Credit": "https://www.flickr.com/photos/pseudoplacebo/4510851663/",
+        "Artist": "pseudoplacebo",
+        "LicenseShortName": "CC BY 2.0",
+        "LicenseUrl": "https://creativecommons.org/licenses/by/2.0"
+      },
+      "sha256": "4f5d595cbaca5d7d6aa026f93c1632729b7541a7ba5495e8b20dfd5bbd825a23",
+      "sof": "0xc0",
+      "precision": 8,
+      "sampling": [
+        "0x22",
+        "0x11",
+        "0x11"
+      ]
+    },
+    {
+      "path": "jpeg/party-2.jpg",
+      "group": "upload",
+      "subject": "party",
+      "title": "File:Butch Bustria celebrates his birthday at the Wikimania 2023 Dinner and Dance Closing Party 2.jpg",
+      "width": 1800,
+      "height": 4000,
+      "bytes": 2039004,
+      "source": "https://commons.wikimedia.org/wiki/File:Butch_Bustria_celebrates_his_birthday_at_the_Wikimania_2023_Dinner_and_Dance_Closing_Party_2.jpg",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/0/00/Butch_Bustria_celebrates_his_birthday_at_the_Wikimania_2023_Dinner_and_Dance_Closing_Party_2.jpg",
+      "source_sha1": "2b8500e22542e2e7ab6b9efde7bce8d6e7fadd82",
+      "credit": {
+        "Credit": "Own work",
+        "Artist": "Exec8",
+        "LicenseShortName": "CC BY-SA 4.0",
+        "LicenseUrl": "https://creativecommons.org/licenses/by-sa/4.0"
+      },
+      "sha256": "0f4831500b11584d417d9707e71755bd2885525a004c029e4196c66ad8c42213",
+      "sof": "0xc0",
+      "precision": 8,
+      "sampling": [
+        "0x22",
+        "0x11",
+        "0x11"
+      ]
+    },
+    {
+      "path": "jpeg/sports-1.jpg",
+      "group": "upload",
+      "subject": "sports",
+      "title": "File:Basketball game brings KFOR, Kosovo players together DVIDS235502.jpg",
+      "width": 864,
+      "height": 665,
+      "bytes": 218518,
+      "source": "https://commons.wikimedia.org/wiki/File:Basketball_game_brings_KFOR,_Kosovo_players_together_DVIDS235502.jpg",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/e/ec/Basketball_game_brings_KFOR%2C_Kosovo_players_together_DVIDS235502.jpg",
+      "source_sha1": "37c86b0be7392634866d6468cd775b0b0cba2f2e",
+      "credit": {
+        "Credit": "https://www.dvidshub.net/image/235502",
+        "Artist": "Sgt. 1st Class Mike Hagburg",
+        "LicenseShortName": "Public domain"
+      },
+      "sha256": "4736eb04b7906bf2159dbefe344346f67719313e3bad6f6c0f87b69ae533d0c6",
+      "sof": "0xc0",
+      "precision": 8,
+      "sampling": [
+        "0x22",
+        "0x11",
+        "0x11"
+      ]
+    },
+    {
+      "path": "jpeg/sports-2.jpg",
+      "group": "upload",
+      "subject": "sports",
+      "title": "File:Alex Jackson basketball player.jpg",
+      "width": 6048,
+      "height": 4024,
+      "bytes": 12179199,
+      "source": "https://commons.wikimedia.org/wiki/File:Alex_Jackson_basketball_player.jpg",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/f/f0/Alex_Jackson_basketball_player.jpg",
+      "source_sha1": "b414372632a8db8d47d02b7d43c30e8a05b46135",
+      "credit": {
+        "Credit": "Own work",
+        "Artist": "Baluchiemilano",
+        "LicenseShortName": "CC BY-SA 4.0",
+        "LicenseUrl": "https://creativecommons.org/licenses/by-sa/4.0"
+      },
+      "sha256": "3c5127a4167fa83c09f4e54830e8a53147c955cc26eb691981bba852cdd001f7",
+      "sof": "0xc0",
+      "precision": 8,
+      "sampling": [
+        "0x21",
+        "0x11",
+        "0x11"
+      ]
+    },
+    {
+      "path": "jpeg/diagram-1.jpg",
+      "group": "upload",
+      "subject": "diagram",
+      "title": "File:Schematic wiring diagram of domestic refrigerator.JPG",
+      "width": 996,
+      "height": 970,
+      "bytes": 70528,
+      "source": "https://commons.wikimedia.org/wiki/File:Schematic_wiring_diagram_of_domestic_refrigerator.JPG",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/1/1b/Schematic_wiring_diagram_of_domestic_refrigerator.JPG",
+      "source_sha1": "69845494abaa7f8c47f47e22f51482ee5c266b25",
+      "credit": {
+        "Credit": "Own work",
+        "Artist": "Dmitry G",
+        "LicenseShortName": "CC BY-SA 3.0",
+        "LicenseUrl": "https://creativecommons.org/licenses/by-sa/3.0"
+      },
+      "sha256": "a93d98ae487d0d5d6681fdc9199687367cd2c1e005614c07bf45d91c772e7b7e",
+      "sof": "0xc0",
+      "precision": 8,
+      "sampling": [
+        "0x22",
+        "0x11",
+        "0x11"
+      ]
+    },
+    {
+      "path": "jpeg/diagram-2.jpg",
+      "group": "upload",
+      "subject": "diagram",
+      "title": "File:Circuit diagram 3.jpg",
+      "width": 255,
+      "height": 192,
+      "bytes": 8115,
+      "source": "https://commons.wikimedia.org/wiki/File:Circuit_diagram_3.jpg",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/e/ed/Circuit_diagram_3.jpg",
+      "source_sha1": "04b6e587d6ad9f220875d1566eb35eabbbe9fdd0",
+      "credit": {
+        "Credit": "No machine-readable source provided. Own work assumed (based on copyright claims).",
+        "Artist": "No machine-readable author provided. SERO85 assumed (based on copyright claims).",
+        "LicenseShortName": "Public domain"
+      },
+      "sha256": "adfcca6718dbae1cd05554ae077679fd0c15dc5c5010e7b18f6eac915048b87f",
+      "sof": "0xc0",
+      "precision": 8,
+      "sampling": [
+        "0x22",
+        "0x11",
+        "0x11"
+      ]
+    },
+    {
+      "path": "jpeg/screen-photo-1.jpg",
+      "group": "upload",
+      "subject": "screen-photo",
+      "title": "File:MacroCRT.JPG",
+      "width": 3504,
+      "height": 2336,
+      "bytes": 8853836,
+      "source": "https://commons.wikimedia.org/wiki/File:MacroCRT.JPG",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/6/62/MacroCRT.JPG",
+      "source_sha1": "d76eb553106a98031da544f132ee15347f949908",
+      "credit": {
+        "Credit": "Own work",
+        "Artist": "Greg Hume",
+        "LicenseShortName": "CC BY-SA 3.0",
+        "LicenseUrl": "https://creativecommons.org/licenses/by-sa/3.0"
+      },
+      "sha256": "1135f08ed28552690820b5c03df02aa92de2a306041ca8950179f4f8c932b718",
+      "sof": "0xc0",
+      "precision": 8,
+      "sampling": [
+        "0x11",
+        "0x11",
+        "0x11"
+      ]
+    },
+    {
+      "path": "jpeg/desktop-1.jpg",
+      "group": "upload",
+      "subject": "desktop",
+      "title": "File:RELAP Desktop View.jpg",
+      "width": 1150,
+      "height": 863,
+      "bytes": 147744,
+      "source": "https://commons.wikimedia.org/wiki/File:RELAP_Desktop_View.jpg",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/d/d3/RELAP_Desktop_View.jpg",
+      "source_sha1": "4cf4aec90d1ef6dbcc98a21a2a66d757b26e514d",
+      "credit": {
+        "Credit": "Idaho National Laboratory IRUG Website",
+        "Artist": "Department of Energy (DOE)",
+        "LicenseShortName": "Public domain"
+      },
+      "sha256": "dfc4b5e6f1fb29be3f16522b056b9d8c838dbbf711d028bef5e2d6b3ab88021c",
+      "sof": "0xc0",
+      "precision": 8,
+      "sampling": [
+        "0x22",
+        "0x11",
+        "0x11"
+      ]
+    },
+    {
+      "path": "jpeg/chalk-writing.jpg",
+      "group": "upload",
+      "subject": "chalkboard",
+      "title": "Formulas on an old blackboard",
+      "url": "https://images.unsplash.com/photo-1453733190371-0a9bedd82893",
+      "source": "https://unsplash.com/photos/5mZ_M06Fc9g",
+      "credit": {
+        "Artist": "Roman Mager",
+        "LicenseShortName": "CC0",
+        "LicenseSource": "https://commons.wikimedia.org/wiki/File:Formulas_on_an_old_blackboard_(Unsplash).jpg"
+      },
+      "bytes": 1596848,
+      "sha256": "5d323678cb71bd4ad1235e972b4bf68390928ef26c70f60d5b913e7309cdfd9c",
+      "sof": "0xc2",
+      "precision": 8,
+      "width": 3264,
+      "height": 2448,
+      "sampling": [
+        "0x22",
+        "0x11",
+        "0x11"
+      ]
+    },
+    {
+      "path": "jpeg/upstream-testorig.jpg",
+      "group": "upstream",
+      "subject": "testorig",
+      "url": "https://raw.githubusercontent.com/libjpeg-turbo/libjpeg-turbo/c85e6b905bf237038faa936dab160ebfc5da0344/testimages/testorig.jpg",
+      "source": "https://github.com/libjpeg-turbo/libjpeg-turbo/tree/3.2.0/testimages",
+      "bytes": 5770,
+      "sha256": "acc6ec555d41d15b368320edaa3b20958ee6fa97cb6e4a18d1213d5ae8bec73b",
+      "sof": "0xc0",
+      "precision": 8,
+      "width": 227,
+      "height": 149,
+      "sampling": [
+        "0x22",
+        "0x11",
+        "0x11"
+      ]
+    },
+    {
+      "path": "jpeg/upstream-testimgari.jpg",
+      "group": "upstream",
+      "subject": "testimgari",
+      "url": "https://raw.githubusercontent.com/libjpeg-turbo/libjpeg-turbo/c85e6b905bf237038faa936dab160ebfc5da0344/testimages/testimgari.jpg",
+      "source": "https://github.com/libjpeg-turbo/libjpeg-turbo/tree/3.2.0/testimages",
+      "bytes": 5126,
+      "sha256": "4672c7f08864cd0a8c73a4fa4b66ca32b635d38464551c1ecf06564ae8c89b38",
+      "sof": "0xc9",
+      "precision": 8,
+      "width": 227,
+      "height": 149,
+      "sampling": [
+        "0x22",
+        "0x11",
+        "0x11"
+      ]
+    },
+    {
+      "path": "jpeg/upstream-testimgint.jpg",
+      "group": "upstream",
+      "subject": "testimgint",
+      "url": "https://raw.githubusercontent.com/libjpeg-turbo/libjpeg-turbo/c85e6b905bf237038faa936dab160ebfc5da0344/testimages/testimgint.jpg",
+      "source": "https://github.com/libjpeg-turbo/libjpeg-turbo/tree/3.2.0/testimages",
+      "bytes": 5756,
+      "sha256": "491679b8057739b3c8e5bacd1e918efb1691d271cbbd69820ff8d480dcb90963",
+      "sof": "0xc0",
+      "precision": 8,
+      "width": 227,
+      "height": 149,
+      "sampling": [
+        "0x22",
+        "0x11",
+        "0x11"
+      ]
+    },
+    {
+      "path": "jpeg/upstream-monkey12.jpg",
+      "group": "upstream",
+      "subject": "monkey12",
+      "url": "https://raw.githubusercontent.com/libjpeg-turbo/libjpeg-turbo/c85e6b905bf237038faa936dab160ebfc5da0344/testimages/monkey12.jpg",
+      "source": "https://github.com/libjpeg-turbo/libjpeg-turbo/tree/3.2.0/testimages",
+      "bytes": 32831,
+      "sha256": "a3cb218412cecfa877a4adee520aa3d58ac0d6d0f36a7a2541e598324ce481e3",
+      "sof": "0xc1",
+      "precision": 12,
+      "width": 149,
+      "height": 227,
+      "sampling": [
+        "0x22",
+        "0x11",
+        "0x11"
+      ]
+    },
+    {
+      "path": "jpeg/thumb-224x224-standard.jpg",
+      "group": "boundary",
+      "subject": "standard",
+      "source": "toks-images-v1/jpeg/HMD_Nokia_8.3_5G_hdr.jpg",
+      "recipe": "Pillow ImageOps.fit LANCZOS RGB, Q85 4:2:0 standard",
+      "bytes": 15221,
+      "sha256": "4447badbeddac456c97b6f7baddd16582e983e6a1cb5b446df8e03fed051bd08",
+      "sof": "0xc0",
+      "precision": 8,
+      "width": 224,
+      "height": 224,
+      "sampling": [
+        "0x22",
+        "0x11",
+        "0x11"
+      ]
+    },
+    {
+      "path": "jpeg/thumb-224x224-optimized.jpg",
+      "group": "boundary",
+      "subject": "optimized",
+      "source": "toks-images-v1/jpeg/HMD_Nokia_8.3_5G_hdr.jpg",
+      "recipe": "Pillow ImageOps.fit LANCZOS RGB, Q85 4:2:0 optimized",
+      "bytes": 14668,
+      "sha256": "c4b40597fe64b8dea39f5c30bb1e5d34eedc8099d15973ffbc24402fa26bc6a0",
+      "sof": "0xc0",
+      "precision": 8,
+      "width": 224,
+      "height": 224,
+      "sampling": [
+        "0x22",
+        "0x11",
+        "0x11"
+      ]
+    },
+    {
+      "path": "jpeg/thumb-224x224-progressive.jpg",
+      "group": "boundary",
+      "subject": "progressive",
+      "source": "toks-images-v1/jpeg/HMD_Nokia_8.3_5G_hdr.jpg",
+      "recipe": "Pillow ImageOps.fit LANCZOS RGB, Q85 4:2:0 progressive",
+      "bytes": 14415,
+      "sha256": "e9af4a34ce8217cbda6bee9089607e76ce9f7543b8520a9fa8ad023079a6d106",
+      "sof": "0xc2",
+      "precision": 8,
+      "width": 224,
+      "height": 224,
+      "sampling": [
+        "0x22",
+        "0x11",
+        "0x11"
+      ]
+    },
+    {
+      "path": "jpeg/thumb-255x257-standard.jpg",
+      "group": "boundary",
+      "subject": "standard",
+      "source": "toks-images-v1/jpeg/HMD_Nokia_8.3_5G_hdr.jpg",
+      "recipe": "Pillow ImageOps.fit LANCZOS RGB, Q85 4:2:0 standard",
+      "bytes": 20066,
+      "sha256": "d53cfa49f175398c7d4535c9fe949ec9449d215eb05bf54b6a755b2acc9546af",
+      "sof": "0xc0",
+      "precision": 8,
+      "width": 255,
+      "height": 257,
+      "sampling": [
+        "0x22",
+        "0x11",
+        "0x11"
+      ]
+    },
+    {
+      "path": "jpeg/thumb-255x257-optimized.jpg",
+      "group": "boundary",
+      "subject": "optimized",
+      "source": "toks-images-v1/jpeg/HMD_Nokia_8.3_5G_hdr.jpg",
+      "recipe": "Pillow ImageOps.fit LANCZOS RGB, Q85 4:2:0 optimized",
+      "bytes": 19387,
+      "sha256": "7fff2468acee94ae4738eb3d586187d08a7ce2d8c8ce5c7e4f2c88fd8788797f",
+      "sof": "0xc0",
+      "precision": 8,
+      "width": 255,
+      "height": 257,
+      "sampling": [
+        "0x22",
+        "0x11",
+        "0x11"
+      ]
+    },
+    {
+      "path": "jpeg/thumb-255x257-progressive.jpg",
+      "group": "boundary",
+      "subject": "progressive",
+      "source": "toks-images-v1/jpeg/HMD_Nokia_8.3_5G_hdr.jpg",
+      "recipe": "Pillow ImageOps.fit LANCZOS RGB, Q85 4:2:0 progressive",
+      "bytes": 18976,
+      "sha256": "dd3e752d8ecbb3bb76c3e38c24d0a5e9d5617a384dc5f622ff90eb414369a715",
+      "sof": "0xc2",
+      "precision": 8,
+      "width": 255,
+      "height": 257,
+      "sampling": [
+        "0x22",
+        "0x11",
+        "0x11"
+      ]
+    },
+    {
+      "path": "jpeg/thumb-256x255-standard.jpg",
+      "group": "boundary",
+      "subject": "standard",
+      "source": "toks-images-v1/jpeg/HMD_Nokia_8.3_5G_hdr.jpg",
+      "recipe": "Pillow ImageOps.fit LANCZOS RGB, Q85 4:2:0 standard",
+      "bytes": 19711,
+      "sha256": "bf7a4b8e90b1de319d0b33c74ebbe79b69a265fa61a779113a298cf7d927f0ca",
+      "sof": "0xc0",
+      "precision": 8,
+      "width": 256,
+      "height": 255,
+      "sampling": [
+        "0x22",
+        "0x11",
+        "0x11"
+      ]
+    },
+    {
+      "path": "jpeg/thumb-256x255-optimized.jpg",
+      "group": "boundary",
+      "subject": "optimized",
+      "source": "toks-images-v1/jpeg/HMD_Nokia_8.3_5G_hdr.jpg",
+      "recipe": "Pillow ImageOps.fit LANCZOS RGB, Q85 4:2:0 optimized",
+      "bytes": 19062,
+      "sha256": "f3ce39a89ede03f9bd881cfd2a795716d863306402a646a55e7addbd111e6bf6",
+      "sof": "0xc0",
+      "precision": 8,
+      "width": 256,
+      "height": 255,
+      "sampling": [
+        "0x22",
+        "0x11",
+        "0x11"
+      ]
+    },
+    {
+      "path": "jpeg/thumb-256x255-progressive.jpg",
+      "group": "boundary",
+      "subject": "progressive",
+      "source": "toks-images-v1/jpeg/HMD_Nokia_8.3_5G_hdr.jpg",
+      "recipe": "Pillow ImageOps.fit LANCZOS RGB, Q85 4:2:0 progressive",
+      "bytes": 18635,
+      "sha256": "caff300762b58c00291f194342631be2c2b54481da5a795531463acc87e7fcd7",
+      "sof": "0xc2",
+      "precision": 8,
+      "width": 256,
+      "height": 255,
+      "sampling": [
+        "0x22",
+        "0x11",
+        "0x11"
+      ]
+    },
+    {
+      "path": "jpeg/thumb-256x256-standard.jpg",
+      "group": "boundary",
+      "subject": "standard",
+      "source": "toks-images-v1/jpeg/HMD_Nokia_8.3_5G_hdr.jpg",
+      "recipe": "Pillow ImageOps.fit LANCZOS RGB, Q85 4:2:0 standard",
+      "bytes": 19721,
+      "sha256": "0999e6e4b88b098b19813b377e63297e877af8a4490c386024348911c2531e49",
+      "sof": "0xc0",
+      "precision": 8,
+      "width": 256,
+      "height": 256,
+      "sampling": [
+        "0x22",
+        "0x11",
+        "0x11"
+      ]
+    },
+    {
+      "path": "jpeg/thumb-256x256-optimized.jpg",
+      "group": "boundary",
+      "subject": "optimized",
+      "source": "toks-images-v1/jpeg/HMD_Nokia_8.3_5G_hdr.jpg",
+      "recipe": "Pillow ImageOps.fit LANCZOS RGB, Q85 4:2:0 optimized",
+      "bytes": 19058,
+      "sha256": "44bdc5c83206dbcfdd35a948698ac0931d878748dc7be305b06225f1580b95ba",
+      "sof": "0xc0",
+      "precision": 8,
+      "width": 256,
+      "height": 256,
+      "sampling": [
+        "0x22",
+        "0x11",
+        "0x11"
+      ]
+    },
+    {
+      "path": "jpeg/thumb-256x256-progressive.jpg",
+      "group": "boundary",
+      "subject": "progressive",
+      "source": "toks-images-v1/jpeg/HMD_Nokia_8.3_5G_hdr.jpg",
+      "recipe": "Pillow ImageOps.fit LANCZOS RGB, Q85 4:2:0 progressive",
+      "bytes": 18673,
+      "sha256": "45063b793c982bae3613b531ef1d56efd2a0fa1ef76658ede0804acc14220f4b",
+      "sof": "0xc2",
+      "precision": 8,
+      "width": 256,
+      "height": 256,
+      "sampling": [
+        "0x22",
+        "0x11",
+        "0x11"
+      ]
+    },
+    {
+      "path": "jpeg/thumb-256x257-standard.jpg",
+      "group": "boundary",
+      "subject": "standard",
+      "source": "toks-images-v1/jpeg/HMD_Nokia_8.3_5G_hdr.jpg",
+      "recipe": "Pillow ImageOps.fit LANCZOS RGB, Q85 4:2:0 standard",
+      "bytes": 20122,
+      "sha256": "b52f63b33a75d76529c327f27685da1792153f933673122f847769702cd2ebea",
+      "sof": "0xc0",
+      "precision": 8,
+      "width": 256,
+      "height": 257,
+      "sampling": [
+        "0x22",
+        "0x11",
+        "0x11"
+      ]
+    },
+    {
+      "path": "jpeg/thumb-256x257-optimized.jpg",
+      "group": "boundary",
+      "subject": "optimized",
+      "source": "toks-images-v1/jpeg/HMD_Nokia_8.3_5G_hdr.jpg",
+      "recipe": "Pillow ImageOps.fit LANCZOS RGB, Q85 4:2:0 optimized",
+      "bytes": 19425,
+      "sha256": "8d1b3a9ba5ffcdfd48d9d87ce5971926b93a091ea54f07db1c351ac499fed62b",
+      "sof": "0xc0",
+      "precision": 8,
+      "width": 256,
+      "height": 257,
+      "sampling": [
+        "0x22",
+        "0x11",
+        "0x11"
+      ]
+    },
+    {
+      "path": "jpeg/thumb-256x257-progressive.jpg",
+      "group": "boundary",
+      "subject": "progressive",
+      "source": "toks-images-v1/jpeg/HMD_Nokia_8.3_5G_hdr.jpg",
+      "recipe": "Pillow ImageOps.fit LANCZOS RGB, Q85 4:2:0 progressive",
+      "bytes": 19062,
+      "sha256": "50827fbec45d87d5eeb66cd4a80ebbbf73f660a3932a91cbca75f298587c5a72",
+      "sof": "0xc2",
+      "precision": 8,
+      "width": 256,
+      "height": 257,
+      "sampling": [
+        "0x22",
+        "0x11",
+        "0x11"
+      ]
+    },
+    {
+      "path": "jpeg/thumb-257x257-standard.jpg",
+      "group": "boundary",
+      "subject": "standard",
+      "source": "toks-images-v1/jpeg/HMD_Nokia_8.3_5G_hdr.jpg",
+      "recipe": "Pillow ImageOps.fit LANCZOS RGB, Q85 4:2:0 standard",
+      "bytes": 20535,
+      "sha256": "05c2e8399deaef64a7dcbef985204431984dc43180331d6f2a722cd23738bd0f",
+      "sof": "0xc0",
+      "precision": 8,
+      "width": 257,
+      "height": 257,
+      "sampling": [
+        "0x22",
+        "0x11",
+        "0x11"
+      ]
+    },
+    {
+      "path": "jpeg/thumb-257x257-optimized.jpg",
+      "group": "boundary",
+      "subject": "optimized",
+      "source": "toks-images-v1/jpeg/HMD_Nokia_8.3_5G_hdr.jpg",
+      "recipe": "Pillow ImageOps.fit LANCZOS RGB, Q85 4:2:0 optimized",
+      "bytes": 19830,
+      "sha256": "736b4aeefc143a5d1028269cbfb34e52f13d0617a3174f1b1e3c0c2e1249f528",
+      "sof": "0xc0",
+      "precision": 8,
+      "width": 257,
+      "height": 257,
+      "sampling": [
+        "0x22",
+        "0x11",
+        "0x11"
+      ]
+    },
+    {
+      "path": "jpeg/thumb-257x257-progressive.jpg",
+      "group": "boundary",
+      "subject": "progressive",
+      "source": "toks-images-v1/jpeg/HMD_Nokia_8.3_5G_hdr.jpg",
+      "recipe": "Pillow ImageOps.fit LANCZOS RGB, Q85 4:2:0 progressive",
+      "bytes": 19374,
+      "sha256": "0e65ab4ac9ff87cd2407c163a8e17960d9dcb55885fb81b8a2ced9991d7cd4a9",
+      "sof": "0xc2",
+      "precision": 8,
+      "width": 257,
+      "height": 257,
+      "sampling": [
+        "0x22",
+        "0x11",
+        "0x11"
+      ]
+    },
+    {
+      "path": "jpeg/thumb-320x320-standard.jpg",
+      "group": "boundary",
+      "subject": "standard",
+      "source": "toks-images-v1/jpeg/HMD_Nokia_8.3_5G_hdr.jpg",
+      "recipe": "Pillow ImageOps.fit LANCZOS RGB, Q85 4:2:0 standard",
+      "bytes": 30101,
+      "sha256": "5627ca060cc23a1d3dbb02f9d27a0b64feb794e19bb2bd3cfa59f56520343e2b",
+      "sof": "0xc0",
+      "precision": 8,
+      "width": 320,
+      "height": 320,
+      "sampling": [
+        "0x22",
+        "0x11",
+        "0x11"
+      ]
+    },
+    {
+      "path": "jpeg/thumb-320x320-optimized.jpg",
+      "group": "boundary",
+      "subject": "optimized",
+      "source": "toks-images-v1/jpeg/HMD_Nokia_8.3_5G_hdr.jpg",
+      "recipe": "Pillow ImageOps.fit LANCZOS RGB, Q85 4:2:0 optimized",
+      "bytes": 29270,
+      "sha256": "a7c86856313aed9b7eece45879636e3e3badd27caca6e594dc1fd946d5c74d9a",
+      "sof": "0xc0",
+      "precision": 8,
+      "width": 320,
+      "height": 320,
+      "sampling": [
+        "0x22",
+        "0x11",
+        "0x11"
+      ]
+    },
+    {
+      "path": "jpeg/thumb-320x320-progressive.jpg",
+      "group": "boundary",
+      "subject": "progressive",
+      "source": "toks-images-v1/jpeg/HMD_Nokia_8.3_5G_hdr.jpg",
+      "recipe": "Pillow ImageOps.fit LANCZOS RGB, Q85 4:2:0 progressive",
+      "bytes": 28515,
+      "sha256": "08191750f9a36ce6b8f3cde256ec01def59df319cd9abd4966f49dc70d783d63",
+      "sof": "0xc2",
+      "precision": 8,
+      "width": 320,
+      "height": 320,
+      "sampling": [
+        "0x22",
+        "0x11",
+        "0x11"
+      ]
+    },
+    {
+      "path": "jpeg/thumb-511x513-standard.jpg",
+      "group": "boundary",
+      "subject": "standard",
+      "source": "toks-images-v1/jpeg/HMD_Nokia_8.3_5G_hdr.jpg",
+      "recipe": "Pillow ImageOps.fit LANCZOS RGB, Q85 4:2:0 standard",
+      "bytes": 75228,
+      "sha256": "5f0f1c50bcc5b1dbf7648a1e42ddd2e702576ea236fe395ea33e6188575e3013",
+      "sof": "0xc0",
+      "precision": 8,
+      "width": 511,
+      "height": 513,
+      "sampling": [
+        "0x22",
+        "0x11",
+        "0x11"
+      ]
+    },
+    {
+      "path": "jpeg/thumb-511x513-optimized.jpg",
+      "group": "boundary",
+      "subject": "optimized",
+      "source": "toks-images-v1/jpeg/HMD_Nokia_8.3_5G_hdr.jpg",
+      "recipe": "Pillow ImageOps.fit LANCZOS RGB, Q85 4:2:0 optimized",
+      "bytes": 73843,
+      "sha256": "54a77cf1bd9698409cbdab0bf38cf36e899fc19d01915cce920873d02dd2409a",
+      "sof": "0xc0",
+      "precision": 8,
+      "width": 511,
+      "height": 513,
+      "sampling": [
+        "0x22",
+        "0x11",
+        "0x11"
+      ]
+    },
+    {
+      "path": "jpeg/thumb-511x513-progressive.jpg",
+      "group": "boundary",
+      "subject": "progressive",
+      "source": "toks-images-v1/jpeg/HMD_Nokia_8.3_5G_hdr.jpg",
+      "recipe": "Pillow ImageOps.fit LANCZOS RGB, Q85 4:2:0 progressive",
+      "bytes": 71561,
+      "sha256": "14db3e8fe1ce0e6df641ea761ce9b71ab269f70b12e9a23ff8be842950035838",
+      "sof": "0xc2",
+      "precision": 8,
+      "width": 511,
+      "height": 513,
+      "sampling": [
+        "0x22",
+        "0x11",
+        "0x11"
+      ]
+    },
+    {
+      "path": "jpeg/thumb-512x512-standard.jpg",
+      "group": "boundary",
+      "subject": "standard",
+      "source": "toks-images-v1/jpeg/HMD_Nokia_8.3_5G_hdr.jpg",
+      "recipe": "Pillow ImageOps.fit LANCZOS RGB, Q85 4:2:0 standard",
+      "bytes": 74371,
+      "sha256": "d637fe4166203fd08ba10eb88c7d341e2e4fe64682969cc801cc01933c420545",
+      "sof": "0xc0",
+      "precision": 8,
+      "width": 512,
+      "height": 512,
+      "sampling": [
+        "0x22",
+        "0x11",
+        "0x11"
+      ]
+    },
+    {
+      "path": "jpeg/thumb-512x512-optimized.jpg",
+      "group": "boundary",
+      "subject": "optimized",
+      "source": "toks-images-v1/jpeg/HMD_Nokia_8.3_5G_hdr.jpg",
+      "recipe": "Pillow ImageOps.fit LANCZOS RGB, Q85 4:2:0 optimized",
+      "bytes": 73065,
+      "sha256": "ebf44796820875c4b5eb20e93eb9c2e7c3bca4b906f7fdc90a1f709003d2b6ff",
+      "sof": "0xc0",
+      "precision": 8,
+      "width": 512,
+      "height": 512,
+      "sampling": [
+        "0x22",
+        "0x11",
+        "0x11"
+      ]
+    },
+    {
+      "path": "jpeg/thumb-512x512-progressive.jpg",
+      "group": "boundary",
+      "subject": "progressive",
+      "source": "toks-images-v1/jpeg/HMD_Nokia_8.3_5G_hdr.jpg",
+      "recipe": "Pillow ImageOps.fit LANCZOS RGB, Q85 4:2:0 progressive",
+      "bytes": 70770,
+      "sha256": "f75be7ba00a838f846e327213127fc9d43cd0832b048bc8bf9ea77e5e8438077",
+      "sof": "0xc2",
+      "precision": 8,
+      "width": 512,
+      "height": 512,
+      "sampling": [
+        "0x22",
+        "0x11",
+        "0x11"
+      ]
+    },
+    {
+      "path": "jpeg/thumb-513x512-standard.jpg",
+      "group": "boundary",
+      "subject": "standard",
+      "source": "toks-images-v1/jpeg/HMD_Nokia_8.3_5G_hdr.jpg",
+      "recipe": "Pillow ImageOps.fit LANCZOS RGB, Q85 4:2:0 standard",
+      "bytes": 75151,
+      "sha256": "46d04e4c703fab76ef2380f2de3146e5751e2ec80eaf3707f7645e520f6b3714",
+      "sof": "0xc0",
+      "precision": 8,
+      "width": 513,
+      "height": 512,
+      "sampling": [
+        "0x22",
+        "0x11",
+        "0x11"
+      ]
+    },
+    {
+      "path": "jpeg/thumb-513x512-optimized.jpg",
+      "group": "boundary",
+      "subject": "optimized",
+      "source": "toks-images-v1/jpeg/HMD_Nokia_8.3_5G_hdr.jpg",
+      "recipe": "Pillow ImageOps.fit LANCZOS RGB, Q85 4:2:0 optimized",
+      "bytes": 73745,
+      "sha256": "339218f278129efa27b5f7bb300b1630048448542fda076c38a0ba5e65e4a031",
+      "sof": "0xc0",
+      "precision": 8,
+      "width": 513,
+      "height": 512,
+      "sampling": [
+        "0x22",
+        "0x11",
+        "0x11"
+      ]
+    },
+    {
+      "path": "jpeg/thumb-513x512-progressive.jpg",
+      "group": "boundary",
+      "subject": "progressive",
+      "source": "toks-images-v1/jpeg/HMD_Nokia_8.3_5G_hdr.jpg",
+      "recipe": "Pillow ImageOps.fit LANCZOS RGB, Q85 4:2:0 progressive",
+      "bytes": 71510,
+      "sha256": "3885d05cd1056c652f28175171ab764469ce1731254f84a0dbe016e204dd803e",
+      "sof": "0xc2",
+      "precision": 8,
+      "width": 513,
+      "height": 512,
+      "sampling": [
+        "0x22",
+        "0x11",
+        "0x11"
+      ]
+    }
+  ],
+  "models": [
+    {
+      "path": "configs/clip.json",
+      "bytes": 316,
+      "sha256": "d253881f65322dc546df59cf925a408e5538b8ecb5a1b496cdd36af9992686d4"
+    },
+    {
+      "path": "configs/gemma3.json",
+      "bytes": 570,
+      "sha256": "f688d6bb20c5017601c4011de7ca656da8485b540b05013efdaf986c0fcc918d"
+    },
+    {
+      "path": "configs/gemma4.json",
+      "bytes": 1689,
+      "sha256": "32bdf45d2ad4cc29a0822ddd157a182de76644f0419a6228d151495256e9813c"
+    },
+    {
+      "path": "configs/glm45v.json",
+      "bytes": 364,
+      "sha256": "d71bebc1307f2d1e38e87563b50faa78c72fd2e4093b5c69c756f12c444fec6a"
+    },
+    {
+      "path": "configs/glm53.json",
+      "bytes": 332,
+      "sha256": "a4dd8c8ccb60793973a53af4a1fff6ca890bf7ea4020f9942459c5ed77a0b265"
+    },
+    {
+      "path": "configs/kimik3.json",
+      "bytes": 1170,
+      "sha256": "5750989cb376fb4c5c970e92d3b3ad5acdadbf696b5427a8e14da4e96dd8d93c"
+    },
+    {
+      "path": "configs/kimik31.json",
+      "bytes": 1011,
+      "sha256": "4be333605990c53a816e586dee9d5dd545afb7a59947c17f8f7ef26b4782668e"
+    },
+    {
+      "path": "configs/nemotron.json",
+      "bytes": 250,
+      "sha256": "b5e6c4c3914b68c12f0b3808fed9d632d5426674d675d210f8d2ae0ac6e636e4"
+    },
+    {
+      "path": "configs/qwen25vl.json",
+      "bytes": 350,
+      "sha256": "f2058c716eef96ccaed1cc1e2d0c08306b62586d535b28d9d08e691b2fab7ca0"
+    },
+    {
+      "path": "configs/qwen2vl.json",
+      "bytes": 394,
+      "sha256": "f62069fa3baa4cdf1fc6a793af3e3a03a940d9e1f531b1bd5bf9052e5824ee3d"
+    },
+    {
+      "path": "configs/qwen3vl.json",
+      "bytes": 390,
+      "sha256": "27225450ac9c6529872ee1924fcb0962ff5634834f817040f444118116f4e516"
+    },
+    {
+      "path": "configs/siglip.json",
+      "bytes": 368,
+      "sha256": "f59da2f87c3cd079bd4f8f3037e81b277c60c498e279a8020331f67a5a3157e8"
+    },
+    {
+      "path": "configs/vit.json",
+      "bytes": 198,
+      "sha256": "877b22dd0bd05976bfc648997d3dcd36974b7b1711c26cf599202b1f96ac6c65"
+    }
+  ]
+}

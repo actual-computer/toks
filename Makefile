@@ -194,7 +194,11 @@ $(IMG_PNGF_BIN): tests/img/test_png_fast.c tests/img/png_exact.c src/img/dec_png
 	@mkdir -p $(dir $@)
 	$(CC) $(TFLAGS) $(CTEST) $(HARDEN) $(IMG_CPPFLAGS) -o $@ tests/img/test_png_fast.c tests/img/png_exact.c $(IMG_LIB) $(IMG_LIBS) $(PAR_LIBS)
 
-test-img: $(IMG_TEST_BIN) $(IMG_PNGF_BIN)
+.PHONY: test-jpeg-fixtures
+test-jpeg-fixtures: $(IMG_SHLIB)
+	python3 -E tests/img/jpeg_fixtures.py --lib $(IMG_SHLIB)
+
+test-img: test-jpeg-fixtures $(IMG_TEST_BIN) $(IMG_PNGF_BIN)
 	@echo "== $(IMG_TEST_BIN)"
 	@$(IMG_TEST_BIN)
 	@echo "== $(IMG_PNGF_BIN)"
@@ -222,7 +226,7 @@ TEST_SAYS  = @f=; for t in $(TEST_BINS); do echo "== $$t"; cat $$t.$(TEST_TIER).
 	    [ "$$(cat $$t.$(TEST_TIER).rc 2>/dev/null)" = 0 ] || f="$$f $${t\#\#*/}"; done; \
 	[ -z "$$f" ] || { echo "make $@ ($(TEST_TIER)): FAIL:$$f"; exit 1; }
 .PHONY: $(TEST_RUNS)
-test: asmcheck size $(TEST_RUNS)
+test: asmcheck size $(TEST_RUNS) $(if $(IMG_SRC_C),test-jpeg-fixtures)
 	$(TEST_SAYS)
 
 $(TEST_RUNS): %.run: %
