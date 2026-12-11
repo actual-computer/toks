@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Verify or unpack a pinned image set using Python's standard library.
 
-Each set is a manifest in tools/corpora (images-v1.json, grid-v1.json, png-extra-v1.json) listing every file's path,
+Each set is a manifest in tools/corpora (images-v2.json, grid-v1.json, png-extra-v1.json) listing every file's path,
 length and SHA-256. The files themselves live outside Git; see docs/bench/decode.md.
 
     python3 tools/corpora/image_corpus.py verify <dir> [--manifest grid-v1]
-    python3 tools/corpora/image_corpus.py unpack <archive.zip> <dir> [--manifest images-v1]
+    python3 tools/corpora/image_corpus.py unpack <archive.zip> <dir> [--manifest images-v2]
 """
 import argparse
 import hashlib
@@ -14,11 +14,11 @@ from pathlib import Path
 import tempfile
 import zipfile
 
-MANIFEST = Path(__file__).with_name("images-v1.json")
+MANIFEST = Path(__file__).with_name("images-v2.json")
 
 
 def manifest_path(name):
-    """A set's manifest: a bare name (images-v1) is looked up in tools/corpora."""
+    """A set's manifest: a bare name (images-v2) is looked up in tools/corpora."""
     path = Path(name)
     return path if path.suffix == ".json" else MANIFEST.with_name(name + ".json")
 
@@ -79,7 +79,7 @@ def main():
     extract.add_argument("archive", type=Path)
     extract.add_argument("directory", type=Path)
     for sub in (check, extract):
-        sub.add_argument("--manifest", default="images-v1", help="set name in tools/corpora, or a .json path")
+        sub.add_argument("--manifest", default="images-v2", help="set name in tools/corpora, or a .json path")
     args = ap.parse_args()
     manifest = manifest_path(args.manifest)
     if args.command == "unpack":

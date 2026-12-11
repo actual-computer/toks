@@ -33,7 +33,7 @@ def materialize(root, archive, prior, manifest_path=MANIFEST):
         elif any(e.get("group") == "boundary" for e in entries):
             from PIL import Image, ImageOps
             source = prior / PHOTO
-            prior_manifest = json.loads(MANIFEST.with_name("images-v1.json").read_bytes())
+            prior_manifest = json.loads(MANIFEST.with_name("images-v2.json").read_bytes())
             original = next(e for e in prior_manifest["images"] if e["path"] == PHOTO)
             with source.open("rb") as stream:
                 verify_stream(stream, original)

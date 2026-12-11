@@ -16,7 +16,7 @@ TOKS_BENCH_TEXT=${TOKS_BENCH_TEXT:-none}   # common.sh is sourced for its host a
 . tools/bench/common.sh
 PY=${PY:-python3}
 FORMAT=${FORMAT:-all}
-SETS=${SETS:-images-v1,jpeg-everyday-v1,jpeg-public-valid-v1,png-extra-v1,grid-v1}
+SETS=${SETS:-images-v2,jpeg-everyday-v1,jpeg-public-valid-v1,png-extra-v1,grid-v1}
 OUT=${OUT:-build/decode-ab}
 PIN=""
 [ -n "${PINCPU:-}" ] && [ "$(uname)" = Linux ] && PIN="taskset -c $PINCPU"

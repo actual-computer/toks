@@ -1,5 +1,5 @@
 {
-  "version": "toks-images-v1",
+  "version": "toks-images-v2",
   "images": [
     {
       "path": "jpeg/Canon_40D.jpg",
@@ -1922,7 +1922,7 @@
       "sha256": "4829b57901207a53484c44f7899d94587ddc8b5a5ce550c4bb5649f209fbbe56"
     },
     {
-      "path": "jpeg/prog-chart-4k.jpg",
+      "path": "jpeg/prog-chart-2160p.jpg",
       "group": "extended-progressive-restart",
       "width": 3840,
       "height": 2160,
@@ -1962,7 +1962,7 @@
       "sha256": "60b53e46e8183ad2ed8ec6bcf3383dc92798a8a6a87f1e96394540c1209c4992"
     },
     {
-      "path": "jpeg/prog-photo-4k.jpg",
+      "path": "jpeg/prog-photo-2160p.jpg",
       "group": "extended-progressive-restart",
       "width": 3840,
       "height": 2160,
@@ -2002,7 +2002,7 @@
       "sha256": "3b06e5f85a367224141143d75c314b4a0c6c2d5384ee89867f57435333b0b206"
     },
     {
-      "path": "jpeg/prog-screen-4k.jpg",
+      "path": "jpeg/prog-screen-2160p.jpg",
       "group": "extended-progressive-restart",
       "width": 3840,
       "height": 2160,
@@ -3796,5 +3796,10 @@
       "bytes": 3773,
       "sha256": "0b8b3ace979daa00b182a3972e82523ec4701635add93a959422b9013c125439"
     }
-  ]
+  ],
+  "previous": {
+    "version": "toks-images-v1",
+    "archive_sha256": "089d51c804685670f6e9e3b980ffa8ed6385ca029b3fc7399b277b7b1dd9328a",
+    "change": "the three progressive 3840x2160 JPEGs renamed prog-*-2160p.jpg; images and bytes unchanged"
+  }
 }

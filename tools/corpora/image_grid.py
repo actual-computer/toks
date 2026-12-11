@@ -3,7 +3,7 @@
 
     python3 tools/corpora/image_grid.py <out dir> [--manifest tools/corpora/grid-v1.json]
 
-Real images (tools/corpora/images-v1.json, png-extra-v1.json) show how fast we are on what people send. This grid
+Real images (tools/corpora/images-v2.json, png-extra-v1.json) show how fast we are on what people send. This grid
 covers the rest systematically, so a code path no real image happens to reach is still decoded and timed:
 
     png-conformance   every PNG color type and bit depth (15), plain and Adam7 interlaced, each row filter alone

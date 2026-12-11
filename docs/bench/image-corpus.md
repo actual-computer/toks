@@ -1,6 +1,6 @@
-# Image benchmark corpus v1
+# Image benchmark corpus v2
 
-The manifest freezes 278 JPEGs, 81 PNGs and 13 model preprocessing configurations. Every entry has a full SHA-256. The canonical archive is `toks-images-v1.zip`, SHA-256 `089d51c804685670f6e9e3b980ffa8ed6385ca029b3fc7399b277b7b1dd9328a`. The archive is distributed separately from the Git checkout.
+The manifest freezes 278 JPEGs, 81 PNGs and 13 model preprocessing configurations. Every entry has a full SHA-256. The canonical archive is `toks-images-v2.zip`, SHA-256 `b6d7f7a8d39ff294376d4e985e76c72744358d0d46957c287d4f6a86639ae430`. v2 is v1 with three file names changed: the progressive 3840x2160 JPEGs are now `prog-chart-2160p.jpg`, `prog-photo-2160p.jpg` and `prog-screen-2160p.jpg`. The 359 images and their bytes are unchanged. `images-v2.json` records the change. The v1 archive (SHA-256 `089d51c8…`) stays with the fixtures for older receipts. The archive is distributed separately from the Git checkout.
 
 | Group | Inputs | Selection |
 | --- | ---: | --- |
@@ -16,12 +16,12 @@ The archive includes the PNGSuite attribution, the original PNG receipt, and pro
 Use two builds of the toks image library and a Python environment with Pillow and NumPy. The corpus utility itself needs only Python 3.8 or newer.
 
 ```sh
-python3 tools/corpora/image_corpus.py unpack toks-images-v1.zip build/image-corpus-v1
-python3 tools/corpora/image_corpus.py verify build/image-corpus-v1
+python3 tools/corpora/image_corpus.py unpack toks-images-v2.zip build/image-corpus-v2 --manifest images-v2
+python3 tools/corpora/image_corpus.py verify build/image-corpus-v2 --manifest images-v2
 python3 tools/bench/decode_ab.py \
   --base /path/to/reference/libtoks_img.so \
   --candidate /path/to/candidate/libtoks_img.so \
-  --fixtures <dir holding images-v1/> --sets images-v1 --format jpeg --tokenize --out jpeg-results.jsonl
+  --fixtures <dir holding images-v2/> --sets images-v2 --format jpeg --tokenize --out jpeg-results.jsonl
 ```
 
 The decoder suite ([decode.md](decode.md)) runs this corpus with the other sets, decoding only. `--tokenize` adds the
@@ -31,7 +31,7 @@ The runner checks the manifest before timing. It times raw decode once per image
 
 The JSONL includes a row for every selected case, including size errors, decode failures and mismatches. Group records show median, worst, exception count and count above +2%. The final record gives expected and observed case counts. An incomplete receipt is a partial run. A complete run has 7,506 JPEG cases or 2,187 PNG cases. Retain the original receipt when remeasuring apparent slowdowns with more rounds or a second core.
 
-Tie performance claims to the corpus version, reference, output, hardware and measured exceptions. Change the corpus with a new version and keep v1 available for historical comparisons.
+Tie performance claims to the corpus version, reference, output, hardware and measured exceptions. Change the corpus with a new version and keep older versions available for historical comparisons.
 
 ## JPEG workload comparisons
 
@@ -40,7 +40,7 @@ Run the same two libraries on identical JPEG bytes under three conditions. Use l
 ```sh
 python3 tools/bench/jpeg_workloads.py \
   --base /path/to/reference/libtoks_img.so --candidate /path/to/candidate/libtoks_img.so \
-  --corpus build/image-corpus-v1 --out jpeg-decode-workloads.jsonl
+  --corpus build/image-corpus-v2 --out jpeg-decode-workloads.jsonl
 ```
 
 | Workload | What happens before the timed call |

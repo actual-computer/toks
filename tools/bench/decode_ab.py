@@ -24,7 +24,7 @@ file counts as slower when its median change is over the gate and the candidate 
 blocks (two identical builds land near 50%, so noise on tiny files does not fail a run). The slow files are printed
 worst first. There is no averaging in the verdict: one slow file fails the run.
 
---tokenize adds full FP32 and BF16 tokenization per model config of images-v1 (slow: it is the old corpus mode).
+--tokenize adds full FP32 and BF16 tokenization per model config of images-v2 (slow: it is the old corpus mode).
 """
 import argparse
 from contextlib import ExitStack
@@ -48,7 +48,7 @@ from parity import ToksImgGeo, ToksImgRaw, bind_lib
 
 FORMATS = ("png", "jpeg", "gif", "webp")
 STREAMED = ("png", "jpeg")
-SETS = ("images-v1", "jpeg-everyday-v1", "jpeg-public-valid-v1", "png-extra-v1", "grid-v1")
+SETS = ("images-v2", "jpeg-everyday-v1", "jpeg-public-valid-v1", "png-extra-v1", "grid-v1")
 CONSISTENT = 0.8                                # a slow file must be slower in this share of its blocks
 NOCODEC = -4                                    # TOKS_IMG_E_NOCODEC: libwebp not loadable
 STREAM_CONFIG = REPO / "tests/img/fixtures/qwen25vl.json"
@@ -259,7 +259,7 @@ def main():
         models = {}
         if args.tokenize:
             corpus = json.loads(MANIFEST.read_bytes())
-            models = {Path(m["path"]).stem: pair(args.fixtures / "images-v1" / m["path"]) for m in corpus["models"]}
+            models = {Path(m["path"]).stem: pair(args.fixtures / "images-v2" / m["path"]) for m in corpus["models"]}
         with args.out.open("x", buffering=1) as output:
             print(json.dumps(header), file=output)
             for name, root, image in cases_in:

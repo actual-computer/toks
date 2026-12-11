@@ -25,7 +25,7 @@ tools verify every set before they start.
 
 | Set | Files | What it is |
 | --- | ---: | --- |
-| `images-v1` | 278 JPEG, 81 PNG | Photos, screenshots and charts at many sizes and qualities, every JPEG coding mode, and the 60 libpng PngSuite images ([image-corpus.md](image-corpus.md)) |
+| `images-v2` | 278 JPEG, 81 PNG | Photos, screenshots and charts at many sizes and qualities, every JPEG coding mode, and the 60 libpng PngSuite images ([image-corpus.md](image-corpus.md)) |
 | `jpeg-everyday-v1` | 43 JPEG | Public uploads, camera originals and sizes around the decoder's cutoffs ([jpeg-everyday.md](jpeg-everyday.md)) |
 | `jpeg-public-valid-v1` | 41 JPEG | Every valid JPEG of a public codec conformance corpus |
 | `png-extra-v1` | 26 PNG | The PNG kinds of [png-formats.md](png-formats.md) from real pictures, small crops, and two damaged files |
@@ -92,7 +92,7 @@ processes. A real slowdown stays: a build with a deliberate GIF-only slowdown fa
 
 **Report:** the run prints each group's total, median and worst file, then every slower file, worst first. There is
 no averaging in the verdict: one slow file fails the run. Use `--format`, `--sets`, `--groups` or `--only` to
-narrow a run. `--tokenize` adds FP32 and BF16 tokenization for the 13 model configs of `images-v1`, which takes much
+narrow a run. `--tokenize` adds FP32 and BF16 tokenization for the 13 model configs of `images-v2`, which takes much
 longer.
 
 On Linux, pin with `PINCPU` to an idle physical core and check that the load stays low. Each receipt records the host,
