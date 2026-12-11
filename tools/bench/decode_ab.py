@@ -14,8 +14,9 @@ Decoding only: no resize, no model. Every file of the pinned sets (tools/corpora
 Each case runs mirrored blocks (A B B A or B A A B, at random) on the same bytes in one process; a call that is too
 short to time well is looped so one sample takes at least --min-sample-us. A case over +--recheck percent is timed
 again with --confirm-rounds blocks and the second result stands. Files still over the gate are then timed again in
---recheck-processes fresh processes, and only a file slower in every one of them counts (two copies of the same
-library differ by a few percent within one process, from where their code lands; that changes between processes). Outputs of the two builds are compared outside the
+--recheck-processes fresh processes, the first with the candidate loaded first, and only a file slower in every one
+of them counts. Where a library lands in memory moves its speed by a few percent: identical libraries measured up
+to 6% apart on Zen 5 when always loaded in the same order. Outputs of the two builds are compared outside the
 timer (Pillow exactness is tools/bench/decode_check.py's job). A file both builds refuse with the same code is a
 pass (the damaged-file cases); anything else that differs is an exception.
 
@@ -216,6 +217,7 @@ def main():
     ap.add_argument("--gate", type=float, default=2.0, help="fail if any file is slower than this percent (default 2)")
     ap.add_argument("--recheck-processes", type=int, default=2,
                     help="re-time slow files in this many fresh processes; slow in all of them fails (default 2)")
+    ap.add_argument("--candidate-first", action="store_true", help="load the candidate library before the base")
     ap.add_argument("--min-sample-us", type=float, default=200.0, help="loop tiny calls up to this (default 200)")
     ap.add_argument("--stream-config", type=Path, default=STREAM_CONFIG,
                     help="config for the stream route; a large target keeps JPEG at full scale (default Qwen2.5-VL)")
@@ -242,8 +244,13 @@ def main():
             if (not groups or e["group"] in groups) and (only is None or e["path"] in only):
                 cases_in.append((name, root, e))
     paths = [args.base.resolve(), args.candidate.resolve()]
-    libs = [bind_lib(str(p)) for p in paths]
-    header = dict(record="run", tool="decode_ab", sets=set_ids, formats=formats, routes=routes, tokenize=args.tokenize,
+    # Load order matters: on Linux the second library lands at a fixed offset from the first, and on some machines
+    # (Zen 5, JPEG) the same bytes run a few percent slower there. The fresh-process rechecks load in both orders.
+    order = (1, 0) if args.candidate_first else (0, 1)
+    loaded = {i: bind_lib(str(paths[i])) for i in order}
+    libs = [loaded[0], loaded[1]]
+    header = dict(record="run", tool="decode_ab", candidate_first=args.candidate_first, sets=set_ids, formats=formats,
+                  routes=routes, tokenize=args.tokenize,
                   rounds=args.rounds, confirm_rounds=args.confirm_rounds, recheck=args.recheck, gate=args.gate,
                   min_sample_us=args.min_sample_us, host=platform.platform(), tier=os.environ.get("TOKS_IMG_TIER", "auto"),
                   affinity=sorted(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else None,
@@ -310,7 +317,8 @@ def recheck(slow, args, output):
                    "--only", str(only), "--out", str(out), "--recheck-processes", "0", "--gate", str(args.gate),
                    "--rounds", str(args.rounds), "--confirm-rounds", str(args.confirm_rounds),
                    "--recheck", str(args.recheck), "--min-sample-us", str(args.min_sample_us),
-                   "--stream-config", str(args.stream_config)] + (["--tokenize"] if args.tokenize else [])
+                   "--stream-config", str(args.stream_config)] + (["--tokenize"] if args.tokenize else []) \
+                + (["--candidate-first"] if i % 2 == 0 else [])
             subprocess.run(cmd, stdout=subprocess.DEVNULL, check=False)
             rows = [json.loads(l) for l in out.read_text().splitlines()]
             again = {(r["image"], r["kind"]) for r in rows if r["record"] == "case" and r["status"] == "ok"

@@ -83,12 +83,20 @@ Every file is timed on both builds in one process, on two routes:
 - Each file gets nine mirrored blocks (A B B A or B A A B). Calls shorter than 200 µs are looped, so a 1x1 image is
   timed as well as a 2160p one.
 - A file more than 1% slower is timed again with 24 blocks.
-- A file still more than 2% slower, and slower in at least 80% of its blocks, is timed again in two fresh processes.
+- A file still more than 2% slower, and slower in at least 80% of its blocks, is timed again in two fresh
+  processes. The first of those loads the candidate library before the base.
 
-**Pass or fail:** a file fails only if it stays slower in all three runs. Two copies of the same library differ by a
-few percent within one process, from where their code lands in memory, and that changes from process to process. On
-an M-series Mac, a run of one library against a copy of itself flagged 27 files in the first pass, and none in fresh
-processes. A real slowdown stays: a build with a deliberate GIF-only slowdown failed every GIF and nothing else.
+**Pass or fail:** a file fails only if it stays slower in all three runs. Where a library lands in memory moves
+its speed by a few percent with no code change at all. On Zen 5, two byte-identical libraries measured up to 6% apart
+on JPEG when always loaded in the same order. Loading in both orders, and using fresh processes, removes that. A real
+slowdown stays.
+
+**How the gate was tested:**
+- **One library against a copy of itself:** passes.
+- **A build with a deliberate GIF-only delay** (M-series Mac): the gate failed 33 of 45 GIFs, at +5% to +60%. Only
+  the 1x1 GIFs were missed. It also flagged 35 files the change didn't touch, at 3–7%. Changing one source file
+  moves the code linked after it, so those were the build's own placement. A flagged file the change cannot reach is
+  most likely this.
 
 **Report:** the run prints each group's total, median and worst file, then every slower file, worst first. There is
 no averaging in the verdict: one slow file fails the run. Use `--format`, `--sets`, `--groups` or `--only` to
