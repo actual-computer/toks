@@ -1593,9 +1593,10 @@ static inline __attribute__((always_inline)) int dense_coefficients(jscan *s, un
     for (unsigned k = 0; k < 64; k += 8) {
         int16x8_t values = vld1q_s16(zig + k);
 #if defined(__linux__)
-        if (!s->unit_quant[c])
+        if (!s->unit_quant[c]) {
             values = vmulq_s16(values, vreinterpretq_s16_u16(vld1q_u16(s->natural_quant[c] + k)));
-        vst1q_s16(zig + k, values);
+            vst1q_s16(zig + k, values);
+        }
 #endif
         uint16x8_t magnitude = vreinterpretq_u16_s16(vabsq_s16(values));
         maxval = vmaxq_u16(maxval, magnitude);
