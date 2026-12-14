@@ -87,9 +87,10 @@ Every file is timed on both builds in one process, on two routes:
   processes. The first of those loads the candidate library before the base.
 
 **Pass or fail:** a file fails only if it stays slower in all three runs. Where a library lands in memory moves
-its speed by a few percent with no code change at all. On Zen 5, two byte-identical libraries measured up to 6% apart
-on JPEG when always loaded in the same order. Loading in both orders, and using fresh processes, removes that. A real
-slowdown stays.
+its speed by a few percent with no code change at all. On Zen 5, two byte-identical library files measured 2–6%
+apart on about 40 JPEGs in every process, because Linux keeps a file's pages at the same physical addresses from run
+to run. So each process times fresh copies of both libraries, and the rechecks load them in both orders. Across those
+three runs, that kind of difference does not repeat. A real slowdown does.
 
 **How the gate was tested:**
 - **One library against a copy of itself:** passes.

@@ -247,7 +247,15 @@ def main():
     # Order matters: the second library and the second decoder context land at fixed offsets from the first, and on
     # Zen 5 identical JPEG decodes ran a few percent slower there. The fresh-process rechecks load in both orders.
     order = (1, 0) if args.candidate_first else (0, 1)
-    loaded = {i: bind_lib(str(paths[i])) for i in order}
+    # Each process times fresh copies: Linux keeps a file's pages at the same physical addresses from run to run, and
+    # on Zen 5 that alone made one of two byte-identical libraries 2-5% slower on some JPEGs in every process.
+    import shutil
+    import tempfile
+    fresh = Path(tempfile.mkdtemp(prefix="decode_ab_"))
+    copies = [fresh / f"{tag}{p.suffix}" for tag, p in zip(("base", "candidate"), paths)]
+    for i in order:
+        shutil.copyfile(paths[i], copies[i])
+    loaded = {i: bind_lib(str(copies[i])) for i in order}
     libs = [loaded[0], loaded[1]]
     header = dict(record="run", tool="decode_ab", candidate_first=args.candidate_first, sets=set_ids, formats=formats,
                   routes=routes, tokenize=args.tokenize,
