@@ -48,7 +48,12 @@
 #include "../platform/cpu_detect.h"
 uint64_t timg_cpu_features(void)
 {
+#if defined(TIMG_ARCH_ARM64) && defined(__ARM_FEATURE_DOTPROD)
+    /* This build already requires the instruction set. Avoid a second CPU query on macOS. */
+    return toks_detect_cpu(TOKS_FEAT_NEON_TIER) | TOKS_ARM64_DOTPROD;
+#else
     return toks_detect_cpu(TOKS_FEAT_AVX512_TIER | TOKS_FEAT_NEON_TIER | TOKS_ARM64_DOTPROD);
+#endif
 }
 #elif defined(TIMG_ARCH_ARM64) && defined(__ARM_NEON)
 uint64_t timg_cpu_features(void) { return TOKS_ARM64_NEON; }
