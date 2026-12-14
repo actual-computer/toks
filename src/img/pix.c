@@ -438,9 +438,9 @@ static void timg_h8_4ch_neon(const uint8_t *src, uint8_t *dst, uint32_t nrows, c
 }
 
 /* Native int16 horizontal 4-row SIMD kernel (vmlal_s16, zero vmovl_u16, zero 32-bit multiply). */
-static void timg_h8_i16_4ch_neon(const uint8_t *src, uint8_t *dst, uint32_t nrows, const timg_co *co, size_t out_pitch)
+static void timg_h8_i16_4ch_neon(const uint8_t *src, uint8_t *dst, uint32_t nrows, const timg_co *co)
 {
-    const size_t in_pitch = (size_t)co->insize * 4u;
+    const size_t in_pitch = (size_t)co->insize * 4u, out_pitch = (size_t)co->outsize * 4u;
     const size_t ksize2 = (size_t)(uint32_t)co->ksize2;
     const int32_t *bounds = co->bounds;
     const int16_t *kk = co->kk_i16;
@@ -813,9 +813,9 @@ static TIMG_TARGET_AVX2 inline __m256i timg_avx2_pair_madd(__m128i q, __m128i sh
 
 /* Native int16 horizontal 4-row SIMD kernel (_mm256_madd_epi16: 16 MACs/instruction, paired taps). */
 static TIMG_TARGET_AVX2 void timg_h8_i16_4ch_avx2(const uint8_t *src, uint8_t *dst,
-                                                  uint32_t nrows, const timg_co *co, size_t out_pitch)
+                                                  uint32_t nrows, const timg_co *co)
 {
-    const size_t in_pitch = (size_t)co->insize * 4u;
+    const size_t in_pitch = (size_t)co->insize * 4u, out_pitch = (size_t)co->outsize * 4u;
     const size_t ksize2 = (size_t)(uint32_t)co->ksize2;
     const int32_t *bounds = co->bounds;
     const int16_t *kk = co->kk_i16;
@@ -1017,9 +1017,9 @@ static void timg_h8(const toks_img_ctx *ctx, const uint8_t *src, uint8_t *dst,
     if (bpp == 4u) {
         if (co->kk_i16 != NULL) {
 #if defined(TIMG_ARCH_ARM64)
-            if (timg_use_neon(ctx)) { timg_h8_i16_4ch_neon(src, dst, nrows, co, (size_t)co->outsize * 4u); return; }
+            if (timg_use_neon(ctx)) { timg_h8_i16_4ch_neon(src, dst, nrows, co); return; }
 #elif defined(TIMG_ARCH_X86_64)
-            if (timg_use_avx2(ctx)) { timg_h8_i16_4ch_avx2(src, dst, nrows, co, (size_t)co->outsize * 4u); return; }
+            if (timg_use_avx2(ctx)) { timg_h8_i16_4ch_avx2(src, dst, nrows, co); return; }
 #else
             (void)ctx;
 #endif
@@ -1292,10 +1292,9 @@ unsupported:
 }
 
 #if defined(TIMG_ARCH_X86_64)
-__attribute__((target("avx512f,avx512bw,avx512vnni"))) static void jpeg_long_dot(const jpeg_long_weights *weights,
-                                                                                 const uint8_t *src, unsigned pitch,
-                                                                                 unsigned rows, int shift, uint8_t *dst,
-                                                                                 size_t stride, unsigned width)
+static inline __attribute__((always_inline, target("avx512f,avx512bw,avx512vnni")))
+void jpeg_x86_dot(const jpeg_long_weights *weights, const uint8_t *src, unsigned pitch, unsigned rows,
+                  int shift, uint8_t *dst, size_t stride, unsigned width, unsigned chunks)
 {
     const __m512i transpose =
         _mm512_broadcast_i32x4(_mm_setr_epi8(0, 4, 8, 12, 1, 5, 9, 13, 2, 6, 10, 14, 3, 7, 11, 15));
@@ -1303,14 +1302,14 @@ __attribute__((target("avx512f,avx512bw,avx512vnni"))) static void jpeg_long_dot
     for (unsigned x = 0; x < width; x += 4) {
         const jpeg_long_weights *g = weights + x / 4;
         __m512i idx = _mm512_loadu_si512(g->index), hi[3], lo[3];
-        for (unsigned t = 0; t < 3; t++) {
+        for (unsigned t = 0; t < chunks; t++) {
             hi[t] = _mm512_permutexvar_epi32(lanes, _mm512_castsi128_si512(_mm_loadu_si128((const void *)g->high[t])));
             lo[t] = _mm512_permutexvar_epi32(lanes, _mm512_castsi128_si512(_mm_loadu_si128((const void *)g->low[t])));
         }
         for (unsigned y = 0; y < rows; y++) {
             const uint8_t *p = src + ((size_t)y * pitch + g->start) * 4u;
             __m512i a = _mm512_setzero_si512(), b = _mm512_set1_epi32(1 << (shift - 1));
-            for (unsigned t = 0; t < 3; t++) {
+            for (unsigned t = 0; t < chunks; t++) {
                 __m512i v =
                     _mm512_shuffle_epi8(_mm512_permutexvar_epi32(idx, _mm512_loadu_si512(p + 16 * t)), transpose);
                 a = _mm512_dpbusd_epi32(a, v, hi[t]);
@@ -1321,6 +1320,16 @@ __attribute__((target("avx512f,avx512bw,avx512vnni"))) static void jpeg_long_dot
                              _mm512_cvtusepi32_epi8(_mm512_max_epi32(v, _mm512_setzero_si512())));
         }
     }
+}
+
+__attribute__((target("avx512f,avx512bw,avx512vnni")))
+static void jpeg_long_dot(const jpeg_long_weights *weights, const uint8_t *src, unsigned pitch, unsigned rows,
+                          int shift, uint8_t *dst, size_t stride, unsigned width, unsigned chunks)
+{
+    if (chunks == 2u)
+        jpeg_x86_dot(weights, src, pitch, rows, shift, dst, stride, width, 2u);
+    else
+        jpeg_x86_dot(weights, src, pitch, rows, shift, dst, stride, width, 3u);
 }
 #else
 #if defined(__clang__)
@@ -1363,14 +1372,20 @@ static jpeg_long_weights *jpeg_long_filter(const toks_img_ctx *ctx, const timg_c
 {
     /* Larger reductions require more than twelve taps. The smaller input at
      * the right edge gets the ordinary bounded SIMD tail. */
-    if (co->insize < 256 || co->outsize < 4 || 2ull * co->outsize > co->insize || co->insize > 3ull * co->outsize ||
+    if (co->insize < 256 || co->outsize < 4 || co->insize > 3ull * co->outsize ||
         ctx->tier == TOKS_IMG_TIER_SCALAR)
         return NULL;
 #if defined(TIMG_ARCH_ARM64)
-    if (!(ctx->cpu_features & TOKS_ARM64_DOTPROD))
+#if defined(__APPLE__)
+    /* On Apple silicon the existing NEON filter is cheaper for thumbnail widths. */
+    if (co->outsize < 256u)
+        return NULL;
+#endif
+    if (2ull * co->outsize > co->insize || !(ctx->cpu_features & TOKS_ARM64_DOTPROD))
         return NULL;
 #else
-    if (ctx->jpeg_ops != &timg_jpeg_native_ops || !__builtin_cpu_supports("avx512vnni"))
+    if ((uint64_t)co->insize * 100u <= (uint64_t)co->outsize * 102u ||
+        ctx->jpeg_ops != &timg_jpeg_native_ops || !__builtin_cpu_supports("avx512vnni"))
         return NULL;
 #endif
     jpeg_long_weights *weights = jpeg_pack_long_weights(co);
@@ -1384,18 +1399,27 @@ static void jpeg_long_rows(const jpeg_long_weights *weights, unsigned width, con
                            unsigned rows, const timg_co *co)
 {
     size_t stride = (size_t)co->outsize * 4u;
+#if defined(TIMG_ARCH_X86_64)
+    /* ksize bounds the number of nonzero taps for every output. */
+    jpeg_long_dot(weights, src, co->insize, rows, co->shift_p, dst, stride, width, co->ksize <= 8 ? 2u : 3u);
+#else
     jpeg_long_dot(weights, src, co->insize, rows, co->shift_p, dst, stride, width);
+#endif
     if (width == co->outsize)
         return;
     timg_co tail = *co;
     tail.bounds += 2u * width;
     tail.kk_i16 += (size_t)width * (size_t)tail.ksize2;
     tail.outsize -= width;
+    for (unsigned row = 0; row < rows; row++) {
+        const uint8_t *in = src + (size_t)row * co->insize * 4u;
+        uint8_t *out = dst + (size_t)row * stride + 4u * width;
 #if defined(TIMG_ARCH_ARM64)
-    timg_h8_i16_4ch_neon(src, dst + 4u * width, rows, &tail, stride);
+        timg_h8_i16_4ch_neon(in, out, 1, &tail);
 #else
-    timg_h8_i16_4ch_avx2(src, dst + 4u * width, rows, &tail, stride);
+        timg_h8_i16_4ch_avx2(in, out, 1, &tail);
 #endif
+    }
 }
 
 #undef JPEG_FILTER_TARGET
@@ -3851,8 +3875,8 @@ static int64_t timg_stream_encode_ex(const toks_img_ctx *ctx, const timg_stream_
     if (need_h && (rc = timg_co_build(w, nw, quant, filter_kind, &co_h)) != 0) { goto cleanup; }
     if (need_v && (rc = timg_co_build(h, nh, quant, filter_kind, &co_v)) != 0) { goto cleanup; }
 #if defined(TIMG_JPEG_NATIVE)
-    if (need_h && need_v && filter_kind == 0 && src->next_strided && src->is_rgbx) {
-        filter_groups = jpeg_make_filter_groups(ctx, &co_h);
+    if (need_h && need_v && filter_kind == 0 && src->next_strided) {
+        if (src->is_rgbx) filter_groups = jpeg_make_filter_groups(ctx, &co_h);
         if (quant == 2) long_weights = jpeg_long_filter(ctx, &co_h, &long_width);
     }
 #endif

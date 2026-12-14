@@ -2,6 +2,7 @@
 import argparse
 import ctypes as C
 import hashlib
+import json
 from pathlib import Path
 
 from img_abi import ToksImgGeo, ToksImgRaw, bind_lib, load_ctx_pair
@@ -56,12 +57,31 @@ def check_coded_fixtures(lib, auto, scalar):
     return len(cases)
 
 
+def check_resize_ramp(lib, config):
+    blob = config.with_name("resize-ramp.jpg").read_bytes()
+    spec = json.loads(config.read_text())
+    # A moderate reduction and a strong one exercise both tap counts and the bounded right edge.
+    for budget, shape in ((80000, (672, 112)), (20000, (336, 56))):
+        spec["max_pixels"] = budget
+        auto, scalar, _ = load_ctx_pair(lib, json.dumps(spec), is_mem=True)
+        try:
+            for kind in ("rgb", "bf16", "f32"):
+                expected = check(lib, scalar, blob, kind, 3, 0)
+                geo = ToksImgGeo.from_buffer_copy(expected[0])
+                assert (geo.resized_w, geo.resized_h) == shape
+                assert check(lib, auto, blob, kind, 3, 255) == expected, (budget, kind)
+        finally:
+            lib.toks_img_unload(auto)
+            lib.toks_img_unload(scalar)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--lib", type=Path, required=True)
     args = parser.parse_args()
     lib = bind_lib(str(args.lib.resolve()))
     config = Path(__file__).with_name("fixtures") / "qwen25vl.json"
+    check_resize_ramp(lib, config)
     auto, scalar, _ = load_ctx_pair(lib, str(config))
     try:
         count = check_coded_fixtures(lib, auto, scalar)
