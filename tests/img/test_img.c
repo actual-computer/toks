@@ -522,6 +522,7 @@ static void test_png_gif_and_modes(const toks_img_ctx *ctx_auto, const toks_img_
         uint32_t shapes[][4] = {
             {31, 23, 19, 17},   /* downscale */
             {15, 13, 41, 37},   /* upscale */
+            {1, 13, 41, 17},    /* repeat a single source column */
             {19, 19, 19, 19},   /* same size */
             {3, 350, 2, 120},   /* very tall: h > 100 * w (vertical-first!) */
         };

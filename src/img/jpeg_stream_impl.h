@@ -1605,7 +1605,12 @@ static inline __attribute__((always_inline)) int dense_coefficients(jscan *s, un
     unsigned total = vaddvq_u32(totals);
     if (vmaxvq_u16(maxval) > 2047 || total > 5600)
         return 0;
+#if defined(__linux__)
+    /* Zigzag positions 10 and 14 first reach row 4 and column 4. */
+    return idct(zig, dst, pitch, i > 10 ? 4u : 0u, i > 14 ? 16u : 0u, total);
+#else
     return idct(zig, dst, pitch, 4, 16, total);
+#endif
 #elif defined(TIMG_JPEG_AVX2_ONLY)
     __m256i sum = _mm256_setzero_si256(), maximum = _mm256_setzero_si256();
     for (unsigned k = 0; k < 64; k += 16) {
@@ -1823,6 +1828,12 @@ done:
  * chroma interpolation. Component planes are overwritten on each band. */
 static int decode_single_row_band(jscan *s)
 {
+#if defined(TIMG_ARCH_ARM64) && defined(__linux__)
+    /* On small standard scans, coarse chroma leaves fewer nonzero AC terms.
+     * The packet reader dequantizes those terms as it decodes them. */
+    const int packet_chroma = s->dense_data && !s->custom_dense && !s->wide_quant &&
+                              (uint64_t)s->w * s->h <= 131072;
+#endif
     for (unsigned m = 0; m < s->cols; m++) {
         if (s->restart_interval && !restart_mcu(s))
             return 0;
@@ -1852,6 +1863,14 @@ static int decode_single_row_band(jscan *s)
         for (unsigned c = 0; c < s->components; c++) {
             unsigned blocks = c ? 1u : s->scale;
             uint8_t *dst = plane(s, 0, c) + m * blocks * 8u;
+#if defined(TIMG_ARCH_ARM64) && defined(__linux__)
+            if (packet_chroma && c && s->component[c].quant[0] > 1) {
+                int16_t unused;
+                if (!custom_clean_block(s, c, dst, s->pitch[c], &unused, NULL))
+                    return 0;
+                continue;
+            }
+#endif
             for (unsigned x = 0; x < blocks; x++) {
                 int16_t unused;
                 if (s->dense_data) {

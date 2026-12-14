@@ -441,6 +441,19 @@ static void timg_h8_4ch_neon(const uint8_t *src, uint8_t *dst, uint32_t nrows, c
 static void timg_h8_i16_4ch_neon(const uint8_t *src, uint8_t *dst, uint32_t nrows, const timg_co *co)
 {
     const size_t in_pitch = (size_t)co->insize * 4u, out_pitch = (size_t)co->outsize * 4u;
+#if defined(__linux__)
+    /* A one-pixel row has one normalized tap at every output position. */
+    if (co->insize == 1u) {
+        for (uint32_t row = 0; row < nrows; ++row) {
+            uint32_t pixel;
+            memcpy(&pixel, src + (size_t)row * 4u, sizeof(pixel));
+            uint8_t *out = dst + (size_t)row * out_pitch;
+            for (uint32_t x = 0; x < co->outsize; ++x)
+                memcpy(out + (size_t)x * 4u, &pixel, sizeof(pixel));
+        }
+        return;
+    }
+#endif
     const size_t ksize2 = (size_t)(uint32_t)co->ksize2;
     const int32_t *bounds = co->bounds;
     const int16_t *kk = co->kk_i16;
