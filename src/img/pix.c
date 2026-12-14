@@ -915,37 +915,14 @@ static TIMG_TARGET_AVX2 void timg_h8_i16_4ch_avx2(const uint8_t *src, uint8_t *d
     } while (0)
 
 /* Native int16 vertical row SIMD kernel (_mm256_madd_epi16: paired rows, 16 MACs/instruction). */
-static TIMG_TARGET_AVX2 size_t timg_v8_i16_row_avx2(const uint8_t * const *rows, int32_t count,
+static inline TIMG_TARGET_AVX2 __attribute__((always_inline)) size_t timg_v8_avx2_taps(const uint8_t * const *rows, int32_t count,
                                                     const int16_t *k, int p,
-                                                    uint8_t *drow, size_t row_bytes, int jpeg_rows)
+                                                    uint8_t *drow, size_t row_bytes)
 {
     const __m256i vinit = _mm256_set1_epi32(1 << (p - 1));
     const __m128i vshift = _mm_cvtsi32_si128(p), vzero128 = _mm_setzero_si128();
     const __m256i perm32 = _mm256_setr_epi32(0, 4, 1, 5, 2, 6, 3, 7);
     size_t x = 0u;
-    if (jpeg_rows && count == 4) {
-        uint32_t k01, k23;
-        memcpy(&k01, k, 4);
-        memcpy(&k23, k + 2, 4);
-        const __m256i w01 = _mm256_set1_epi32((int32_t)k01), w23 = _mm256_set1_epi32((int32_t)k23);
-        const uint8_t *r0 = rows[0], *r1 = rows[1], *r2 = rows[2], *r3 = rows[3];
-        for (; x + 32u <= row_bytes; x += 32u) {
-            __m256i a0 = vinit, a1 = vinit, a2 = vinit, a3 = vinit;
-            TIMG_AVX2_V16_MADD16(a0, a1, _mm_loadu_si128((const __m128i *)(r0 + x)),
-                                 _mm_loadu_si128((const __m128i *)(r1 + x)), w01);
-            TIMG_AVX2_V16_MADD16(a0, a1, _mm_loadu_si128((const __m128i *)(r2 + x)),
-                                 _mm_loadu_si128((const __m128i *)(r3 + x)), w23);
-            TIMG_AVX2_V16_MADD16(a2, a3, _mm_loadu_si128((const __m128i *)(r0 + x + 16)),
-                                 _mm_loadu_si128((const __m128i *)(r1 + x + 16)), w01);
-            TIMG_AVX2_V16_MADD16(a2, a3, _mm_loadu_si128((const __m128i *)(r2 + x + 16)),
-                                 _mm_loadu_si128((const __m128i *)(r3 + x + 16)), w23);
-            __m256i l = _mm256_packs_epi32(_mm256_sra_epi32(a0, vshift), _mm256_sra_epi32(a1, vshift));
-            __m256i h = _mm256_packs_epi32(_mm256_sra_epi32(a2, vshift), _mm256_sra_epi32(a3, vshift));
-            _mm256_storeu_si256((__m256i *)(drow + x),
-                                _mm256_permutevar8x32_epi32(_mm256_packus_epi16(l, h), perm32));
-        }
-        return x;
-    }
     for (; x + 32u <= row_bytes; x += 32u) {
         __m256i a0 = vinit, a1 = vinit, a2 = vinit, a3 = vinit;
         int32_t t = 0;
@@ -987,6 +964,23 @@ static TIMG_TARGET_AVX2 size_t timg_v8_i16_row_avx2(const uint8_t * const *rows,
         _mm_storeu_si128((__m128i *)(void *)(drow + x), _mm_packus_epi16(_mm256_castsi256_si128(p16), _mm256_extracti128_si256(p16, 1)));
     }
     return x;
+}
+
+static TIMG_TARGET_AVX2 size_t timg_v8_i16_row_avx2(const uint8_t * const *rows, int32_t count,
+                                                    const int16_t *k, int p,
+                                                    uint8_t *drow, size_t row_bytes, int jpeg_rows)
+{
+    if (jpeg_rows) {
+        if (count == 1 && k[0] == (1 << p)) {
+            memcpy(drow, rows[0], row_bytes);
+            return row_bytes;
+        }
+        /* Fixed tap counts keep coefficients in registers across the row.
+         * Both specializations retain the 16-byte tail for narrow outputs. */
+        if (count == 2) return timg_v8_avx2_taps(rows, 2, k, p, drow, row_bytes);
+        if (count == 4) return timg_v8_avx2_taps(rows, 4, k, p, drow, row_bytes);
+    }
+    return timg_v8_avx2_taps(rows, count, k, p, drow, row_bytes);
 }
 
 #undef TIMG_AVX2_V16_MADD16
@@ -1053,7 +1047,8 @@ static int jpeg_reuse_horizontal(const toks_img_ctx *ctx, const uint8_t *src, ui
                                  const timg_co *co)
 {
     size_t pitch = (size_t)co->insize * 4, op = (size_t)co->outsize * 4;
-    if (rows != 4 || co->outsize < 256 || co->insize < 256)
+    if (rows != 4 || co->outsize < 256 || co->insize < 256 ||
+        co->insize > 3ull * co->outsize || ctx->resample == TOKS_IMG_RESAMPLE_TORCH_U8_BILINEAR_AA)
         return 0;
     int same = 0;
     for (unsigned j = 0; j < 8; j++) {

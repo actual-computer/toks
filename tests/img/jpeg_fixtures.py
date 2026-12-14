@@ -60,16 +60,22 @@ def check_coded_fixtures(lib, auto, scalar):
 def check_resize_ramp(lib, config):
     blob = config.with_name("resize-ramp.jpg").read_bytes()
     spec = json.loads(config.read_text())
-    # A moderate reduction and a strong one exercise both tap counts and the bounded right edge.
-    for budget, shape in ((80000, (672, 112)), (20000, (336, 56))):
-        spec["max_pixels"] = budget
+    # The reductions exercise both dot-product widths. The enlargements leave
+    # a 16-byte vector tail for both bicubic and bilinear interpolation.
+    for min_pixels, max_pixels, resample, shape in (
+        (3136, 80000, 3, (672, 112)),
+        (3136, 20000, 3, (336, 56)),
+        (130000, 1000000, 3, (868, 168)),
+        (130000, 1000000, 2, (868, 168)),
+    ):
+        spec.update(min_pixels=min_pixels, max_pixels=max_pixels, resample=resample)
         auto, scalar, _ = load_ctx_pair(lib, json.dumps(spec), is_mem=True)
         try:
             for kind in ("rgb", "bf16", "f32"):
                 expected = check(lib, scalar, blob, kind, 3, 0)
                 geo = ToksImgGeo.from_buffer_copy(expected[0])
                 assert (geo.resized_w, geo.resized_h) == shape
-                assert check(lib, auto, blob, kind, 3, 255) == expected, (budget, kind)
+                assert check(lib, auto, blob, kind, 3, 255) == expected, (shape, resample, kind)
         finally:
             lib.toks_img_unload(auto)
             lib.toks_img_unload(scalar)
