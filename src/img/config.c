@@ -49,8 +49,10 @@
 uint64_t timg_cpu_features(void)
 {
 #if defined(TIMG_ARCH_ARM64) && defined(__ARM_FEATURE_DOTPROD)
-    /* This build already requires the instruction set. Avoid a second CPU query on macOS. */
-    return toks_detect_cpu(TOKS_FEAT_NEON_TIER) | TOKS_ARM64_DOTPROD;
+    /* The compile target guarantees dot products. Check I8MM independently. */
+    return toks_detect_cpu(TOKS_FEAT_NEON_TIER | TOKS_ARM64_I8MM) | TOKS_ARM64_DOTPROD;
+#elif defined(TIMG_ARCH_ARM64)
+    return toks_detect_cpu(TOKS_FEAT_NEON_TIER | TOKS_ARM64_DOTPROD | TOKS_ARM64_I8MM);
 #else
     return toks_detect_cpu(TOKS_FEAT_AVX512_TIER | TOKS_FEAT_NEON_TIER | TOKS_ARM64_DOTPROD);
 #endif

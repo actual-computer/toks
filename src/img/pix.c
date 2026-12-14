@@ -1240,6 +1240,109 @@ static JPEG_FILTER_TARGET void jpeg_filter_rows(const toks_img_ctx *ctx, const u
     }
 }
 
+#if defined(TIMG_ARCH_ARM64) && (defined(__linux__) || defined(__APPLE__))
+#define TIMG_JPEG_I8MM 1
+/* Each column of the 8x2 weight matrix is one output pixel's filter, offset
+ * into the same eight source pixels. A second matrix extends the window to 16.
+ * The high and low signed bytes reconstruct the exact int16 coefficients. */
+typedef struct {
+    uint32_t start;
+    int8_t high[2][16], low[2][16];
+} jpeg_matrix_pair;
+
+static jpeg_matrix_pair *jpeg_matrix_filter(const toks_img_ctx *ctx, const timg_co *co, unsigned *width)
+{
+    if (!(ctx->cpu_features & TOKS_ARM64_I8MM) || ctx->tier == TOKS_IMG_TIER_SCALAR ||
+        !co->kk_i16 || co->outsize < 256 || co->outsize % 4u ||
+        (uint64_t)co->insize * 100u <= (uint64_t)co->outsize * 102u ||
+        co->insize > 3ull * co->outsize)
+        return NULL;
+
+    unsigned window = 2ull * co->insize <= 3ull * co->outsize ? 8u : 16u;
+    jpeg_matrix_pair *pairs = calloc(co->outsize / 2u, sizeof(*pairs));
+    if (!pairs) return NULL;
+    unsigned x = 0;
+    for (; x < co->outsize; x += 2) {
+        jpeg_matrix_pair *pair = pairs + x / 2u;
+        pair->start = (uint32_t)co->bounds[2u * x];
+        /* The final pairs use the existing bounded horizontal filter. */
+        if (pair->start + window > co->insize) break;
+        for (unsigned j = 0; j < 2; j++) {
+            unsigned i = x + j, offset = (unsigned)co->bounds[2u * i] - pair->start;
+            unsigned count = (unsigned)co->bounds[2u * i + 1u];
+            if (offset + count > window) goto unsupported;
+            const int16_t *weights = co->kk_i16 + (size_t)i * (size_t)co->ksize2;
+            for (unsigned t = 0; t < count; t++) {
+                int w = weights[t], low = ((w + 128) & 255) - 128, high = (w - low) / 256;
+                if (high > 127) goto unsupported;
+                unsigned pos = offset + t, lane = 8u * j + pos % 8u;
+                pair->high[pos / 8u][lane] = (int8_t)high;
+                pair->low[pos / 8u][lane] = (int8_t)low;
+            }
+        }
+    }
+    if (x) {
+        *width = x;
+        return pairs;
+    }
+unsupported:
+    free(pairs);
+    return NULL;
+}
+
+#if defined(__clang__)
+#define JPEG_I8MM_TARGET __attribute__((target("i8mm")))
+#else
+#define JPEG_I8MM_TARGET __attribute__((target("arch=armv8.6-a+i8mm")))
+#endif
+
+static inline JPEG_I8MM_TARGET __attribute__((always_inline))
+void jpeg_matrix_kernel(const jpeg_matrix_pair *pairs, const uint8_t *src, uint8_t *dst, unsigned rows,
+                        const timg_co *co, unsigned width, unsigned chunks)
+{
+    /* Gather eight consecutive red samples and eight green samples. Each matrix
+     * multiply produces R0, R1, G0, G1. Repeat for blue and the fourth byte. */
+    const uint8x16_t rg_index = {0,4,8,12,16,20,24,28,1,5,9,13,17,21,25,29};
+    const uint8x16_t bx_index = vaddq_u8(rg_index, vdupq_n_u8(2));
+    const uint8x8_t interleave = {0,2,4,6,1,3,5,7};
+    const int32x4_t rounding = vdupq_n_s32(1 << (co->shift_p - 1)), shift = vdupq_n_s32(-co->shift_p);
+    for (unsigned x = 0; x < width; x += 2) {
+        const jpeg_matrix_pair *pair = pairs + x / 2u;
+        int8x16_t hi[2], lo[2];
+        for (unsigned t = 0; t < chunks; t++) {
+            hi[t] = vld1q_s8(pair->high[t]);
+            lo[t] = vld1q_s8(pair->low[t]);
+        }
+        for (unsigned y = 0; y < rows; y++) {
+            const uint8_t *p = src + ((size_t)y * co->insize + pair->start) * 4u;
+            int32x4_t rg_hi = vdupq_n_s32(0), bx_hi = rg_hi, rg_lo = rounding, bx_lo = rounding;
+            for (unsigned t = 0; t < chunks; t++, p += 32) {
+                uint8x16x2_t pixels = {{vld1q_u8(p), vld1q_u8(p + 16)}};
+                uint8x16_t rg = vqtbl2q_u8(pixels, rg_index), bx = vqtbl2q_u8(pixels, bx_index);
+                rg_hi = vusmmlaq_s32(rg_hi, rg, hi[t]);
+                bx_hi = vusmmlaq_s32(bx_hi, bx, hi[t]);
+                rg_lo = vusmmlaq_s32(rg_lo, rg, lo[t]);
+                bx_lo = vusmmlaq_s32(bx_lo, bx, lo[t]);
+            }
+            int32x4_t rg = vshlq_s32(vaddq_s32(vshlq_n_s32(rg_hi, 8), rg_lo), shift);
+            int32x4_t bx = vshlq_s32(vaddq_s32(vshlq_n_s32(bx_hi, 8), bx_lo), shift);
+            uint8x8_t packed = vqmovn_u16(vcombine_u16(vqmovun_s32(rg), vqmovun_s32(bx)));
+            vst1_u8(dst + ((size_t)y * co->outsize + x) * 4u, vtbl1_u8(packed, interleave));
+        }
+    }
+}
+
+static JPEG_I8MM_TARGET void jpeg_matrix_rows(const jpeg_matrix_pair *pairs, const uint8_t *src, uint8_t *dst,
+                                              unsigned rows, const timg_co *co, unsigned width)
+{
+    if (2ull * co->insize <= 3ull * co->outsize)
+        jpeg_matrix_kernel(pairs, src, dst, rows, co, width, 1u);
+    else
+        jpeg_matrix_kernel(pairs, src, dst, rows, co, width, 2u);
+}
+#undef JPEG_I8MM_TARGET
+#endif
+
 /* Four outputs, each with at most twelve taps. Pack the signed weights once.
  * high * 256 + low reconstructs the original int16 coefficient exactly. */
 typedef struct {
@@ -1389,15 +1492,24 @@ static jpeg_long_weights *jpeg_long_filter(const toks_img_ctx *ctx, const timg_c
     return weights;
 }
 
-static void jpeg_long_rows(const jpeg_long_weights *weights, unsigned width, const uint8_t *src, uint8_t *dst,
+static void jpeg_long_rows(
+#if defined(TIMG_JPEG_I8MM)
+                           const jpeg_matrix_pair *matrix_pairs,
+#endif
+                           const jpeg_long_weights *weights, unsigned width, const uint8_t *src, uint8_t *dst,
                            unsigned rows, const timg_co *co)
 {
     size_t stride = (size_t)co->outsize * 4u;
+#if defined(TIMG_JPEG_I8MM)
+    if (matrix_pairs)
+        jpeg_matrix_rows(matrix_pairs, src, dst, rows, co, width);
+    else
+#endif
 #if defined(TIMG_ARCH_X86_64)
     /* ksize bounds the number of nonzero taps for every output. */
     jpeg_long_dot(weights, src, co->insize, rows, co->shift_p, dst, stride, width, co->ksize <= 8 ? 2u : 3u);
 #else
-    jpeg_long_dot(weights, src, co->insize, rows, co->shift_p, dst, stride, width);
+        jpeg_long_dot(weights, src, co->insize, rows, co->shift_p, dst, stride, width);
 #endif
     if (width == co->outsize)
         return;
@@ -3328,6 +3440,14 @@ static void timg_norm_row_hwc_bf16(const toks_img_ctx *ctx, const uint8_t *s, ui
 #define TIMG_DIRECT_ARM_ROWS 0
 #endif
 
+/* Apple benefits from normalizing straight into the first temporal plane.
+ * GB10 streams the complete patch from the small hot buffer. */
+#if defined(TIMG_ARCH_ARM64) && defined(__APPLE__)
+#define TIMG_DIRECT_TEMPORAL 1
+#else
+#define TIMG_DIRECT_TEMPORAL 0
+#endif
+
 static inline int timg_try_stream_patch14_pair(void *dst, const void *src, int use_nt)
 {
 #if defined(TIMG_ARCH_X86_64)
@@ -3389,6 +3509,18 @@ static void NAME(const toks_img_ctx *ctx, const toks_img_geo *geo,              
                     const uint8_t *band = strip + (size_t)(a * m + mh) * (size_t)p * stride_sz;         \
                     for (uint32_t mw = 0u; mw < m; mw++, patch_out += tpp * 3u) {                       \
                         const uint8_t *s = band + (size_t)(b * m + mw) * pb;                            \
+                        if (TIMG_DIRECT_TEMPORAL && sizeof(T) == sizeof(float) && use_nt &&             \
+                            tp == 2u && (p == 14u || p == 16u)) {                                       \
+                            T *dr = patch_out, *dg = dr + tpp, *db = dg + tpp;                          \
+                            for (uint32_t dy = 0; dy < p; dy++, dr += p, dg += p, db += p, s += stride_sz) {\
+                                NORM_PLANAR(ctx, s, src_bpp, p, dr, dg, db, simd_norm);                 \
+                            }                                                                           \
+                            for (uint32_t c = 0; c < 3; c++) {                                          \
+                                T *base = patch_out + c * tpp;                                          \
+                                memcpy(base + pp, base, pp * sizeof(T));                                \
+                            }                                                                           \
+                            continue;                                                                   \
+                        }                                                                               \
                         if (tpp * 3u <= 3072u) {                                                        \
                             T *dr = pbuf, *dg = pbuf + tpp, *db = pbuf + tpp * 2u;                      \
                             for (uint32_t dy = 0u; dy < p; dy++, dr += p, dg += p, db += p, s += stride_sz) { \
@@ -3503,6 +3635,7 @@ TIMG_PATCHIFY_STRIP_IMPL(timg_patchify_strip_f32, float, timg_use_simd_norm(ctx)
 TIMG_PATCHIFY_STRIP_IMPL(timg_patchify_strip_bf16, uint16_t, 0u, timg_norm_row_planar_bf16, timg_norm_row_hwc_bf16,
                          timg_store_u16_line, timg_zero_u16_line)
 #undef TIMG_DIRECT_ARM_ROWS
+#undef TIMG_DIRECT_TEMPORAL
 #undef TIMG_PATCHIFY_STRIP_IMPL
 
 TOKS_IMG_API int64_t toks_img_patchify_f32(const toks_img_ctx *ctx, const toks_img_geo *geo,
@@ -3860,6 +3993,9 @@ static int64_t timg_stream_encode_ex(const toks_img_ctx *ctx, const timg_stream_
 #if defined(TIMG_JPEG_NATIVE)
     jpeg_long_weights *long_weights = NULL;
     unsigned long_width = 0;
+#if defined(TIMG_JPEG_I8MM)
+    jpeg_matrix_pair *matrix_pairs = NULL;
+#endif
 #endif
     jpeg_filter_group *filter_groups = NULL;
     uint8_t *pull_buf = NULL, *prep_rows = NULL, *ring = NULL, *work_buf = NULL, *strip = NULL;
@@ -3871,7 +4007,13 @@ static int64_t timg_stream_encode_ex(const toks_img_ctx *ctx, const timg_stream_
 #if defined(TIMG_JPEG_NATIVE)
     if (need_h && need_v && filter_kind == 0 && src->next_strided) {
         if (src->is_rgbx) filter_groups = jpeg_make_filter_groups(ctx, &co_h);
-        if (quant == 2) long_weights = jpeg_long_filter(ctx, &co_h, &long_width);
+        if (quant == 2) {
+#if defined(TIMG_JPEG_I8MM)
+            matrix_pairs = jpeg_matrix_filter(ctx, &co_h, &long_width);
+            if (!matrix_pairs)
+#endif
+                long_weights = jpeg_long_filter(ctx, &co_h, &long_width);
+        }
     }
 #endif
     if (direct_pix == NULL) {
@@ -3942,7 +4084,12 @@ static int64_t timg_stream_encode_ex(const toks_img_ctx *ctx, const timg_stream_
             if (ym + cnt > ybox_last) { ybox_last = ym + cnt; }
         }
         const size_t ksize_v = (size_t)(uint32_t)co_v.ksize, ksize2_v = (size_t)(uint32_t)co_v.ksize2;
-        const size_t ring_cap = ksize_v + 8u;
+        size_t ring_cap = ksize_v + 8u;
+#if defined(TIMG_ARCH_ARM64)
+        /* Keep four-row horizontal batches intact when the ring wraps. */
+        if (need_h && src->next_strided && co_h.kk_i16 && w > nw && nw >= 256)
+            ring_cap = (ring_cap + 3u) & ~(size_t)3u;
+#endif
         uint64_t ring_bytes = 0ull;
         if (!timg_mul_u64((uint64_t)ring_cap, (uint64_t)out_row_bytes, &ring_bytes)) { rc = TOKS_IMG_E_LIMIT; goto cleanup; }
         if ((rc = timg_alloc_buf(ring_bytes, &ring)) != 0) { goto cleanup; }
@@ -3983,7 +4130,11 @@ static int64_t timg_stream_encode_ex(const toks_img_ctx *ctx, const timg_stream_
 #if defined(TIMG_JPEG_REUSE_ROWS)
                         if (!jpeg_reuse_horizontal(ctx, h_src, destination, batch, &co_h))
 #endif
-                            jpeg_long_rows(long_weights, long_width, h_src, destination, batch, &co_h);
+                            jpeg_long_rows(
+#if defined(TIMG_JPEG_I8MM)
+                                matrix_pairs,
+#endif
+                                long_weights, long_width, h_src, destination, batch, &co_h);
                     } else
 #endif
                     if (src->next_strided && src->is_rgbx) {
@@ -4032,6 +4183,9 @@ static int64_t timg_stream_encode_ex(const toks_img_ctx *ctx, const timg_stream_
 cleanup:
 #if defined(TIMG_JPEG_NATIVE)
     free(long_weights);
+#if defined(TIMG_JPEG_I8MM)
+    free(matrix_pairs);
+#endif
 #endif
     free(filter_groups);
     free((void *)row_ptrs); free(strip); free(work_buf); free(ring); free(prep_rows); free(pull_buf);

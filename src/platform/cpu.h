@@ -23,6 +23,7 @@
 #define TOKS_ARM64_DOTPROD    (1ull << 18)
 #define TOKS_ARM64_LSE        (1ull << 19)
 #define TOKS_ARM64_SVE        (1ull << 20)
+#define TOKS_ARM64_I8MM       (1ull << 21)
 
 #if defined(__x86_64__) || defined(_M_X64)
 #  define TOKS_ARCH_X86_64 1

@@ -60,13 +60,16 @@ def check_coded_fixtures(lib, auto, scalar):
 def check_resize_ramp(lib, config):
     blob = config.with_name("resize-ramp.jpg").read_bytes()
     spec = json.loads(config.read_text())
-    # The reductions exercise both dot-product widths. The enlargements leave
-    # a 16-byte vector tail for both bicubic and bilinear interpolation.
+    # Straddle the eight-pixel matrix window and exercise the bounded right edge.
+    # The final enlargement produces a tensor large enough for temporal patch stores.
     for min_pixels, max_pixels, resample, shape in (
         (3136, 80000, 3, (672, 112)),
         (3136, 20000, 3, (336, 56)),
+        (3136, 49500, 3, (532, 84)),
+        (3136, 46000, 3, (504, 84)),
         (130000, 1000000, 3, (868, 168)),
         (130000, 1000000, 2, (868, 168)),
+        (240000, 1000000, 3, (1204, 224)),
     ):
         spec.update(min_pixels=min_pixels, max_pixels=max_pixels, resample=resample)
         auto, scalar, _ = load_ctx_pair(lib, json.dumps(spec), is_mem=True)
