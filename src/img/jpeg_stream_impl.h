@@ -1431,11 +1431,10 @@ static inline __attribute__((always_inline)) int custom_clean_block(jscan *s, un
     return finish_sequential(v, dst, pitch, flags, sum);
 }
 
-/* Choose the coefficient order that the vector IDCT consumes. AVX2 and
- * Linux NEON store directly in natural order to avoid a separate permutation. */
+/* AVX2 and NEON write coefficients in the order consumed by the IDCT. */
 static inline unsigned dense_offset(unsigned i)
 {
-#if defined(TIMG_JPEG_AVX2_ONLY) || (defined(TIMG_ARCH_ARM64) && defined(__linux__))
+#if defined(TIMG_JPEG_AVX2_ONLY) || defined(TIMG_ARCH_ARM64)
     return location[i] & 63u;
 #else
     return i;
@@ -1581,16 +1580,23 @@ static inline __attribute__((always_inline)) int dense_coefficients(jscan *s, un
         return 0;
     if (i == 1)
         return dense_dc_block(s, c, dc, dst, pitch, flat);
-#if defined(TIMG_ARCH_ARM64) && defined(__linux__)
+#if defined(TIMG_ARCH_ARM64)
     /* Dense scans have quantizers <= 16 and AC magnitudes <= 1023,
      * so the products fit in signed halfwords, including the DC term. */
+#if !defined(__linux__)
+    /* prepare_dense_stream admits only unit quantizers on this path. */
+    if (!s->unit_quant[c])
+        return 0;
+#endif
     uint16x8_t maxval = vdupq_n_u16(0);
     uint32x4_t totals = vdupq_n_u32(0);
     for (unsigned k = 0; k < 64; k += 8) {
         int16x8_t values = vld1q_s16(zig + k);
+#if defined(__linux__)
         if (!s->unit_quant[c])
             values = vmulq_s16(values, vreinterpretq_s16_u16(vld1q_u16(s->natural_quant[c] + k)));
         vst1q_s16(zig + k, values);
+#endif
         uint16x8_t magnitude = vreinterpretq_u16_s16(vabsq_s16(values));
         maxval = vmaxq_u16(maxval, magnitude);
         totals = vpadalq_u16(totals, magnitude);
@@ -1599,11 +1605,6 @@ static inline __attribute__((always_inline)) int dense_coefficients(jscan *s, un
     if (vmaxvq_u16(maxval) > 2047 || total > 5600)
         return 0;
     return idct(zig, dst, pitch, 4, 16, total);
-#elif defined(TIMG_ARCH_ARM64)
-    static const uint16_t ones[64] = {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
-                                      1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
-                                      1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1};
-    return timg_jpeg_reconstruct_simd(zig, ones, dst, pitch);
 #elif defined(TIMG_JPEG_AVX2_ONLY)
     __m256i sum = _mm256_setzero_si256(), maximum = _mm256_setzero_si256();
     for (unsigned k = 0; k < 64; k += 16) {

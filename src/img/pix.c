@@ -3461,11 +3461,44 @@ static inline int timg_try_stream_patch14_pair(void *dst, const void *src, int u
     return 0;
 }
 
+#if defined(TIMG_ARCH_ARM64) && defined(__linux__)
+/* On GB10, large outputs benefit from normalizing short rows through the
+ * three 256-entry tables, then streaming the tile. Small outputs use cached writes. */
+static int timg_try_patch14_f32(const toks_img_ctx *ctx, const toks_img_geo *geo,
+                                const uint8_t *strip, size_t stride, uint32_t src_bpp,
+                                uint32_t y_start, uint32_t rows, float *out, int use_nt)
+{
+    enum { side = 14, plane = side * side, elements = 3 * plane };
+    if (geo->patch_size != side || geo->layout != TOKS_IMG_LAYOUT_PATCH_CHW)
+        return 0;
+    const uint32_t mode = use_nt ? 0u : timg_use_simd_norm(ctx);
+    _Alignas(64) float tile[elements];
+    float *dst = out + (size_t)(y_start / side) * geo->grid_w * elements;
+    for (uint32_t y = 0; y < rows; y += side) {
+        const uint8_t *band = strip + (size_t)y * stride;
+        for (uint32_t x = 0; x < geo->grid_w; x++, dst += elements) {
+            const uint8_t *src = band + (size_t)x * side * src_bpp;
+            float *base = use_nt ? tile : dst;
+            for (uint32_t dy = 0; dy < side; dy++) {
+                float *r = base + dy * side;
+                timg_norm_row_planar_f32(ctx, src + dy * stride, src_bpp, side, r, r + plane, r + 2 * plane, mode);
+            }
+            if (use_nt) timg_store_f32_line(dst, tile, elements, use_nt);
+        }
+    }
+    return 1;
+}
+#else
+#define timg_try_patch14_f32(...) 0
+#endif
+
 #define TIMG_PATCHIFY_STRIP_IMPL(NAME, T, SIMD_NORM, NORM_PLANAR, NORM_HWC, STORE_LINE, ZERO_LINE)      \
 static void NAME(const toks_img_ctx *ctx, const toks_img_geo *geo,                                      \
                  const uint8_t *strip, uint64_t strip_stride, uint32_t src_bpp,                         \
                  uint32_t y_start, uint32_t strip_h, T *out, int use_nt)                                \
 {                                                                                                       \
+    if (sizeof(T) == sizeof(float) && timg_try_patch14_f32(ctx, geo, strip, (size_t)strip_stride,       \
+            src_bpp, y_start, strip_h, (float *)(void *)out, use_nt)) return;                           \
     const uint32_t simd_norm = SIMD_NORM;                                                               \
     const size_t stride_sz = (size_t)strip_stride;                                                      \
     _Alignas(64) T pbuf[3072];                                                                          \
@@ -3641,6 +3674,7 @@ TIMG_PATCHIFY_STRIP_IMPL(timg_patchify_strip_f32, float, timg_use_simd_norm(ctx)
                          timg_store_f32_line, timg_zero_f32_line)
 TIMG_PATCHIFY_STRIP_IMPL(timg_patchify_strip_bf16, uint16_t, 0u, timg_norm_row_planar_bf16, timg_norm_row_hwc_bf16,
                          timg_store_u16_line, timg_zero_u16_line)
+#undef timg_try_patch14_f32
 #undef TIMG_DIRECT_ARM_ROWS
 #undef TIMG_DIRECT_APPLE_PATCH
 #undef TIMG_PATCHIFY_STRIP_IMPL
