@@ -1040,7 +1040,10 @@ static void timg_h8(const toks_img_ctx *ctx, const uint8_t *src, uint8_t *dst,
     }
 }
 
-#if defined(TIMG_ARCH_ARM64)
+/* On Apple silicon the equality probes cost more than the SIMD resize on
+ * mixed scanlines. GB10 benefits from skipping identical screen regions. */
+#if defined(TIMG_ARCH_ARM64) && !defined(__APPLE__)
+#define TIMG_JPEG_REUSE_ROWS 1
 /* Across adjacent scanlines, reuse the horizontal result only when every
  * source byte covered by this tile's filter agrees. */
 static int jpeg_reuse_horizontal(const toks_img_ctx *ctx, const uint8_t *src, uint8_t *dst, uint32_t rows,
@@ -1425,7 +1428,7 @@ typedef struct jpeg_filter_group jpeg_filter_group;
 static inline void jpeg_horizontal_rows(const toks_img_ctx *ctx, const uint8_t *src, uint8_t *dst,
                                         uint32_t batch, const timg_co *co, const jpeg_filter_group *groups)
 {
-#if defined(TIMG_ARCH_ARM64)
+#if defined(TIMG_JPEG_REUSE_ROWS)
     if (jpeg_reuse_horizontal(ctx, src, dst, batch, co)) return;
 #endif
 #if defined(TIMG_JPEG_NATIVE)
@@ -3981,7 +3984,7 @@ static int64_t timg_stream_encode_ex(const toks_img_ctx *ctx, const timg_stream_
                     uint8_t *destination = ring + slot0 * out_row_bytes;
 #if defined(TIMG_JPEG_NATIVE)
                     if (long_width) {
-#if defined(TIMG_ARCH_ARM64)
+#if defined(TIMG_JPEG_REUSE_ROWS)
                         if (!jpeg_reuse_horizontal(ctx, h_src, destination, batch, &co_h))
 #endif
                             jpeg_long_rows(long_weights, long_width, h_src, destination, batch, &co_h);
