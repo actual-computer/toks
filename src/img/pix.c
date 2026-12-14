@@ -971,10 +971,6 @@ static TIMG_TARGET_AVX2 size_t timg_v8_i16_row_avx2(const uint8_t * const *rows,
                                                     uint8_t *drow, size_t row_bytes, int jpeg_rows)
 {
     if (jpeg_rows) {
-        if (count == 1 && k[0] == (1 << p)) {
-            memcpy(drow, rows[0], row_bytes);
-            return row_bytes;
-        }
         /* Fixed tap counts keep coefficients in registers across the row.
          * Both specializations retain the 16-byte tail for narrow outputs. */
         if (count == 2) return timg_v8_avx2_taps(rows, 2, k, p, drow, row_bytes);
