@@ -3440,12 +3440,12 @@ static void timg_norm_row_hwc_bf16(const toks_img_ctx *ctx, const uint8_t *s, ui
 #define TIMG_DIRECT_ARM_ROWS 0
 #endif
 
-/* Apple benefits from normalizing straight into the first temporal plane.
+/* Apple benefits from normalizing large FP32 patches directly into the output.
  * GB10 streams the complete patch from the small hot buffer. */
 #if defined(TIMG_ARCH_ARM64) && defined(__APPLE__)
-#define TIMG_DIRECT_TEMPORAL 1
+#define TIMG_DIRECT_APPLE_PATCH 1
 #else
-#define TIMG_DIRECT_TEMPORAL 0
+#define TIMG_DIRECT_APPLE_PATCH 0
 #endif
 
 static inline int timg_try_stream_patch14_pair(void *dst, const void *src, int use_nt)
@@ -3477,6 +3477,13 @@ static void NAME(const toks_img_ctx *ctx, const toks_img_geo *geo,              
             const uint8_t *band = strip + (size_t)py * (size_t)p * stride_sz;                           \
             for (uint32_t px = 0u; px < gw; px++, patch_out += pp * 3u) {                               \
                 const uint8_t *s = band + (size_t)px * p_bytes;                                         \
+                if (TIMG_DIRECT_APPLE_PATCH && sizeof(T) == sizeof(float) && use_nt && p == 14u) {         \
+                    T *dr = patch_out, *dg = dr + pp, *db = dg + pp;                                    \
+                    for (uint32_t dy = 0; dy < p; dy++, dr += p, dg += p, db += p, s += stride_sz) {    \
+                        NORM_PLANAR(ctx, s, src_bpp, p, dr, dg, db, simd_norm);                         \
+                    }                                                                                   \
+                    continue;                                                                           \
+                }                                                                                       \
                 if (p <= 32u) {                                                                         \
                     T *dr = pbuf, *dg = pbuf + pp, *db = pbuf + pp * 2u;                                \
                     for (uint32_t dy = 0u; dy < p; dy++, dr += p, dg += p, db += p, s += stride_sz) {   \
@@ -3509,7 +3516,7 @@ static void NAME(const toks_img_ctx *ctx, const toks_img_geo *geo,              
                     const uint8_t *band = strip + (size_t)(a * m + mh) * (size_t)p * stride_sz;         \
                     for (uint32_t mw = 0u; mw < m; mw++, patch_out += tpp * 3u) {                       \
                         const uint8_t *s = band + (size_t)(b * m + mw) * pb;                            \
-                        if (TIMG_DIRECT_TEMPORAL && sizeof(T) == sizeof(float) && use_nt &&             \
+                        if (TIMG_DIRECT_APPLE_PATCH && sizeof(T) == sizeof(float) && use_nt &&             \
                             tp == 2u && (p == 14u || p == 16u)) {                                       \
                             T *dr = patch_out, *dg = dr + tpp, *db = dg + tpp;                          \
                             for (uint32_t dy = 0; dy < p; dy++, dr += p, dg += p, db += p, s += stride_sz) {\
@@ -3635,7 +3642,7 @@ TIMG_PATCHIFY_STRIP_IMPL(timg_patchify_strip_f32, float, timg_use_simd_norm(ctx)
 TIMG_PATCHIFY_STRIP_IMPL(timg_patchify_strip_bf16, uint16_t, 0u, timg_norm_row_planar_bf16, timg_norm_row_hwc_bf16,
                          timg_store_u16_line, timg_zero_u16_line)
 #undef TIMG_DIRECT_ARM_ROWS
-#undef TIMG_DIRECT_TEMPORAL
+#undef TIMG_DIRECT_APPLE_PATCH
 #undef TIMG_PATCHIFY_STRIP_IMPL
 
 TOKS_IMG_API int64_t toks_img_patchify_f32(const toks_img_ctx *ctx, const toks_img_geo *geo,

@@ -761,33 +761,34 @@ static void test_threads(const toks_img_ctx *ctx)
 /* ---- Multi-family offline tests: Qwen2.5-VL, Qwen3-VL, GLM-4.5V, GLM-5.3, Nemotron, SigLIP, CLIP, Gemma 4 */
 
 /* Exercise both the aligned streaming write and the unaligned output fallback on
- * a temporal tensor large enough to cross the non-temporal store threshold. */
-static void test_temporal_patch_output(const toks_img_ctx *automatic, const toks_img_ctx *scalar)
+ * a patch tensor large enough to cross the non-temporal store threshold. */
+static void test_large_patch_output(const toks_img_ctx *automatic, const toks_img_ctx *scalar, uint32_t side)
 {
     toks_img_geo g;
-    int64_t rc = toks_img_geometry(automatic, 448, 448, &g);
-    CHECK(rc == 0, "temporal patch geometry");
+    int64_t rc = toks_img_geometry(automatic, side, side, &g);
+    CHECK(rc == 0, "large patch geometry");
     if (rc != 0) return;
     size_t bytes = (size_t)g.tensor_elems * sizeof(float);
+    CHECK(bytes >= (4u << 20), "exercise large output store path");
     uint8_t *rgb = malloc((size_t)g.rgb_bytes);
     float *reference = malloc(bytes);
     uint8_t *allocation = malloc(bytes + 128u);
-    CHECK(rgb && reference && allocation, "temporal patch buffers");
+    CHECK(rgb && reference && allocation, "large patch buffers");
     if (rgb && reference && allocation) {
         uint64_t seed = 12345;
         for (size_t i = 0; i < (size_t)g.rgb_bytes; i++)
             rgb[i] = (uint8_t)xorshift64(&seed);
         uint64_t stride = 3u * (uint64_t)g.padded_w;
         rc = toks_img_patchify_f32(scalar, &g, rgb, stride, reference, g.tensor_elems);
-        CHECK(rc == (int64_t)g.tensor_elems, "temporal patch scalar output");
+        CHECK(rc == (int64_t)g.tensor_elems, "large patch scalar output");
         uintptr_t aligned = ((uintptr_t)allocation + 64u) & ~(uintptr_t)63u;
         for (unsigned offset = 0; offset < 32; offset += sizeof(float)) {
             uint8_t *dst = (uint8_t *)(aligned + offset);
             memset(allocation, 0xa5, bytes + 128u);
             rc = toks_img_patchify_f32(automatic, &g, rgb, stride, (float *)(void *)dst, g.tensor_elems);
             CHECK(rc == (int64_t)g.tensor_elems && memcmp(dst, reference, bytes) == 0,
-                  "temporal patch output offset=%u", offset);
-            CHECK(dst[-1] == 0xa5 && dst[bytes] == 0xa5, "temporal patch bounds offset=%u", offset);
+                  "large patch output offset=%u", offset);
+            CHECK(dst[-1] == 0xa5 && dst[bytes] == 0xa5, "large patch bounds offset=%u", offset);
         }
     }
     free(allocation);
@@ -912,7 +913,7 @@ static void test_multi_families(void)
         if (!ca || !cs) { toks_img_unload(ca); toks_img_unload(cs); continue; }
 
         if (strcmp(fams[i].name, "qwen25vl") == 0)
-            test_temporal_patch_output(ca, cs);
+            test_large_patch_output(ca, cs, 448);
 
         toks_img_info info;
         info.size = sizeof(info);
@@ -992,6 +993,7 @@ int main(void)
     test_jpeg_pixels(ctx_scalar);
     test_geometry(ctx_auto);
     test_abi_and_lut(ctx_auto);
+    test_large_patch_output(ctx_auto, ctx_scalar, 616);
     test_png_gif_and_modes(ctx_auto, ctx_scalar);
     test_multi_families();
 #if !defined(_WIN32)
