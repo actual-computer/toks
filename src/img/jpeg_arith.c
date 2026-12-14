@@ -58,9 +58,9 @@ static inline unsigned next_byte(timg_jpeg_arith *a)
     return 0;
 }
 
-/* On x86, keeping the byte refill out of the hot decision path lets the
- * compiler inline the arithmetic decision into the coefficient loops. */
-#if defined(__x86_64__)
+/* Keeping byte refill out of line lets the compiler inline the frequent
+ * arithmetic decisions into the coefficient loops on these targets. */
+#if defined(__x86_64__) || (defined(__linux__) && defined(__aarch64__))
 static __attribute__((noinline)) void refill(timg_jpeg_arith *a)
 #else
 static inline void refill(timg_jpeg_arith *a)

@@ -1,4 +1,4 @@
-"""Rebuild the five synthetic JPEG fixtures. Requires Pillow, NumPy and jpegtran on PATH."""
+"""Rebuild the synthetic JPEG fixtures. Requires Pillow, NumPy and jpegtran on PATH."""
 import io
 from pathlib import Path
 import struct
@@ -61,6 +61,9 @@ def abbreviated(jpeg):
 
 def main():
     dest = Path(__file__).parent
+    y, x = np.indices((133, 769))
+    ramp = np.stack((x // 3 + y, x // 5 + (y // 8) * 19, (x // 17) * 11 + y // 2), axis=-1).astype(np.uint8)
+    Image.fromarray(ramp).save(dest / "resize-ramp.jpg", "JPEG", quality=78, subsampling=2, optimize=True)
     for name, channels, precision in (("gray", 1, 5), ("rgb", 3, 8)):
         (dest / f"lossless-{name}.jpg").write_bytes(lossless(channels, precision))
     y, x = np.indices((17, 41))

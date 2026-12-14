@@ -110,6 +110,7 @@ static inline uint64_t toks_detect_cpu(uint64_t mask)
     uint64_t f = TOKS_ARM64_NEON;                /* every apple arm64 cpu */
     if (toks_has_sysctl("hw.optional.armv8_crc32"))      f |= TOKS_ARM64_CRC32;
     if ((mask & TOKS_ARM64_DOTPROD) && toks_has_sysctl("hw.optional.arm.FEAT_DotProd")) f |= TOKS_ARM64_DOTPROD;
+    if ((mask & TOKS_ARM64_I8MM) && toks_has_sysctl("hw.optional.arm.FEAT_I8MM")) f |= TOKS_ARM64_I8MM;
     if ((mask & TOKS_ARM64_LSE) && toks_has_sysctl("hw.optional.arm.FEAT_LSE"))     f |= TOKS_ARM64_LSE;
     return f & mask;
 }
@@ -142,6 +143,8 @@ static inline uint64_t toks_detect_cpu(uint64_t mask)
     if (h & HWCAP_ASIMDDP) f |= TOKS_ARM64_DOTPROD;
     if (h & HWCAP_ATOMICS) f |= TOKS_ARM64_LSE;
     if (h & HWCAP_SVE)     f |= TOKS_ARM64_SVE;
+    /* Linux arm64 HWCAP2_I8MM is bit 13, including on older build headers. */
+    if ((mask & TOKS_ARM64_I8MM) && (getauxval(AT_HWCAP2) & (1ul << 13))) f |= TOKS_ARM64_I8MM;
     return f & mask;
 }
 
