@@ -1293,7 +1293,7 @@ unsupported:
 #if defined(__clang__)
 #define JPEG_I8MM_TARGET __attribute__((target("i8mm")))
 #else
-#define JPEG_I8MM_TARGET __attribute__((target("arch=armv8.6-a+i8mm")))
+#define JPEG_I8MM_TARGET __attribute__((target("+i8mm")))
 #endif
 
 static inline JPEG_I8MM_TARGET __attribute__((always_inline))
