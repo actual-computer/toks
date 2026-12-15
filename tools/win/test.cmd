@@ -9,6 +9,7 @@ set B=build\windows-x86_64\tests
 set FAIL=0
 echo TOKS_TOKENIZER_CACHE=%TOKS_TOKENIZER_CACHE%
 for %%t in (tests\c\*.c) do call :run %%~nt
+call :run test_chat
 call :run test_e2e_dll
 for %%k in (c avx2 avx512) do (
   if exist %B%\test_k3_%%k.exe call :run test_k3_%%k

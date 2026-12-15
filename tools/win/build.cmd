@@ -7,6 +7,7 @@ rem every src\asm\x86_64\k*.S defines TOKS_HAVE_<NAME>=1 (the name upper-cased) 
 rem so the dispatch runs what is assembled, and the tests get TOKS_ASM_SOURCES (test_tier checks the wiring).
 rem Also builds test_e2e against toks.dll, and per K3 asm tier present in src\asm\x86_64: test_k3 and
 rem tests/k3/check.c with -DK3_SCAN=<tier>, both directly and through the abi canary harness (tests/k3/abi_k3.c).
+rem And libtoks_chat (src\chat, the Makefile's CHAT_LIB: toks_chat.lib) with its test, tests\chat\test_chat.c.
 setlocal enabledelayedexpansion
 if "%TOKS_LLVM_BIN%"=="" set TOKS_LLVM_BIN=%USERPROFILE%\.cache\toks-llvm\21.1.8\bin
 set CC="%TOKS_LLVM_BIN%\clang.exe"
@@ -53,6 +54,17 @@ for %%t in (tests\c\*.c) do (
   %CC% %CTEST% %CPP% %HAVE% "-DTOKS_ASM_SOURCES=\"%ASMS%\"" -Itests\common -o %B%\tests\%%~nt.exe %%t tests\common\guard.c tests\common\abicheck_x86_64.S %B%\libtoks.lib
   if errorlevel 1 (echo FAIL build %%t & set FAIL=1)
 )
+set CHATOBJS=
+for %%f in (src\chat\*.c) do (
+  %CC% %CSTRICT% -fvisibility=hidden -Iinclude -Isrc\chat -D_CRT_SECURE_NO_WARNINGS -c %%f -o %B%\obj\chat_%%~nf.o
+  if errorlevel 1 (echo FAIL compile %%f & set FAIL=1)
+  set CHATOBJS=!CHATOBJS! %B%\obj\chat_%%~nf.o
+)
+if exist %B%\toks_chat.lib del %B%\toks_chat.lib
+"%TOKS_LLVM_BIN%\llvm-lib.exe" /nologo /out:%B%\toks_chat.lib %CHATOBJS%
+if errorlevel 1 (echo FAIL toks_chat.lib & set FAIL=1)
+%CC% %CTEST% -Iinclude -D_CRT_SECURE_NO_WARNINGS -o %B%\tests\test_chat.exe tests\chat\test_chat.c %B%\toks_chat.lib %B%\libtoks.lib
+if errorlevel 1 (echo FAIL build test_chat & set FAIL=1)
 %CC% %CTEST% %CPP% -o %B%\tests\test_e2e_dll.exe tests\c\test_e2e.c %B%\toks.lib
 if errorlevel 1 (echo FAIL build test_e2e_dll & set FAIL=1)
 copy /y %B%\toks.dll %B%\tests\toks.dll >nul
