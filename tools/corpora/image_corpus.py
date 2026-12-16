@@ -14,6 +14,7 @@ from pathlib import Path
 import tempfile
 import zipfile
 
+SETS = ("images-v2", "jpeg-everyday-v1", "jpeg-public-valid-v1", "png-extra-v1", "grid-v1")
 MANIFEST = Path(__file__).with_name("images-v2.json")
 
 

@@ -45,7 +45,21 @@ The generator is deterministic, but encoders change their output between version
 and records the versions that made them. Share the files rather than regenerating them, and make a new grid version
 to add cases.
 
-Until the fixtures bucket exists, the files and archives are kept outside the repository.
+### Fetch the fixtures
+
+Use Python 3 and the AWS CLI with read access to the private bucket. Set `TOKS_FIXTURES_S3_URL` to the S3 URI
+of the bucket or prefix containing `<set>.zip`, and `TOKS_FIXTURES` to a directory outside the checkout. The CLI
+uses your usual AWS environment (for example, `AWS_PROFILE` for an SSO profile). Keep the URI and credentials
+out of Git and the receipts. The archives include private images and must not be published.
+
+```sh
+python3 tools/corpora/fixtures.py fetch                 # all five sets
+python3 tools/corpora/fixtures.py fetch png-extra-v1    # or just one, for SETS=png-extra-v1
+```
+
+Each download is unpacked into a temporary directory. Only after the names, lengths and SHA-256 hashes match
+the checked-in manifest does the set appear at `$TOKS_FIXTURES/<set>/`. Repeating the command verifies existing
+sets locally without replacing them. If verification fails, move the affected set aside and fetch it again.
 
 ## Correctness: `decode_check.py`
 

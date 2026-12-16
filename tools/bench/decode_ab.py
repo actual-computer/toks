@@ -44,12 +44,11 @@ import time
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "tests/img"))
 sys.path.insert(0, str(REPO / "tools/corpora"))
-from image_corpus import MANIFEST, manifest_path, verify
+from image_corpus import MANIFEST, SETS, manifest_path, verify
 from parity import ToksImgGeo, ToksImgRaw, bind_lib
 
 FORMATS = ("png", "jpeg", "gif", "webp")
 STREAMED = ("png", "jpeg")
-SETS = ("images-v2", "jpeg-everyday-v1", "jpeg-public-valid-v1", "png-extra-v1", "grid-v1")
 CONSISTENT = 0.8                                # a slow file must be slower in this share of its blocks
 NOCODEC = -4                                    # TOKS_IMG_E_NOCODEC: libwebp not loadable
 STREAM_CONFIG = REPO / "tests/img/fixtures/qwen25vl.json"
