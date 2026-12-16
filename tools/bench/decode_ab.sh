@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/usr/bin/env bash
 # tools/bench/decode_ab.sh: the image decoder suite, run before merging any change to a decoder. It builds a base (a
 # git ref, default origin/master) and this tree, checks this tree's decoders against Pillow on every tier
 # (decode_check.py), then times every file against the base (decode_ab.py). It fails if any file decodes wrong or
@@ -8,7 +8,7 @@
 #
 # env: TOKS_FIXTURES (one folder per set), FORMAT (all, or e.g. png,gif), SETS (default all five), PINCPU (taskset
 #      on Linux), PY (python3 with numpy, Pillow and opencv-python-headless), OUT (default build/decode-ab)
-set -e
+set -eo pipefail  # tee must not hide a failure from either decoder tool
 BASE=${1:-origin/master}
 [ $# -gt 0 ] && shift
 [ -n "${TOKS_FIXTURES:-}" ] && [ -d "$TOKS_FIXTURES" ] || { sed -n '7p' "$0" >&2; exit 2; }
