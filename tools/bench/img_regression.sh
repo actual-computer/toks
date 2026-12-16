@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# tools/bench/decode_ab.sh: the image decoder suite, run before merging any change to a decoder. It builds a base (a
-# git ref, default origin/master) and this tree, checks this tree's decoders against Pillow on every tier
-# (decode_check.py), then times every file against the base (decode_ab.py). It fails if any file decodes wrong or
-# any single file got slower. See docs/bench/decode.md.
+# Image regression suite. Build a base ref (default origin/master) and the working tree.
+# Check decoding against Pillow on both tiers (decode_check.py), then compare performance
+# file by file (img_regression.py). Exit nonzero on any mismatch or sustained slowdown.
+# See docs/bench/decode.md for setup, options and the per-file gate.
 #
-#   TOKS_FIXTURES=<dir> PINCPU=8 tools/bench/decode_ab.sh [base ref] [decode_ab.py options, e.g. --gate 3]
+#   TOKS_FIXTURES=<dir> FORMAT=jpeg,png tools/bench/img_regression.sh [base ref] [timing options, e.g. --tokenize]
 #
 # env: TOKS_FIXTURES (one folder per set), FORMAT (all, or e.g. png,gif), SETS (default all five), PINCPU (taskset
-#      on Linux), PY (python3 with numpy, Pillow and opencv-python-headless), OUT (default build/decode-ab)
+#      on Linux), PY (python3 with numpy, Pillow and opencv-python-headless), OUT (default build/img-regression)
 set -eo pipefail  # tee must not hide a failure from either decoder tool
 BASE=${1:-origin/master}
 [ $# -gt 0 ] && shift
@@ -17,13 +17,16 @@ TOKS_BENCH_TEXT=${TOKS_BENCH_TEXT:-none}   # common.sh is sourced for its host a
 PY=${PY:-python3}
 FORMAT=${FORMAT:-all}
 SETS=${SETS:-images-v2,jpeg-everyday-v1,jpeg-public-valid-v1,png-extra-v1,grid-v1}
-OUT=${OUT:-build/decode-ab}
+OUT=${OUT:-build/img-regression}
 PIN=""
 [ -n "${PINCPU:-}" ] && [ "$(uname)" = Linux ] && PIN="taskset -c $PINCPU"
 mkvar() { (cd "$1" && printf 'print-%%:\n\t@echo $($*)\n' | make -s -f Makefile -f - "print-$2"); }
 ext=so
 [ "$(uname)" = Darwin ] && ext=dylib
 stamp=$(date +%Y%m%d-%H%M%S)
+log="$OUT/img-regression-$stamp.log"
+check="$OUT/check-$stamp.jsonl"
+timing="$OUT/timing-$stamp.jsonl"
 rm -rf "$OUT/base"
 mkdir -p "$OUT/base"
 git archive "$BASE" | tar -x -C "$OUT/base"
@@ -37,16 +40,16 @@ cp "$(mkvar . BUILD_DIR)/libtoks_img.$ext" "$OUT/B.$ext"
     echo "BUILD A $BASE $(git rev-parse --short "$BASE") B $(git rev-parse --short HEAD)$(git diff --quiet HEAD -- src include || echo -dirty)"
     echo "PYTHON $($PY -c 'import platform, numpy, PIL, cv2; print(platform.python_version(), "numpy", numpy.__version__, "pillow", PIL.__version__, "opencv", cv2.__version__)')"
     echo "UPTIME $(uptime)"
-} > "$OUT/decode-$stamp.log"
-cat "$OUT/decode-$stamp.log"
+} > "$log"
+cat "$log"
 status=0
 # shellcheck disable=SC2086
 $PIN $PY tools/bench/decode_check.py --lib "$OUT/B.$ext" --fixtures "$TOKS_FIXTURES" --sets "$SETS" \
-    --format "$FORMAT" --independent --out "$OUT/check-$stamp.jsonl" | tee -a "$OUT/decode-$stamp.log" || status=1
-echo "RUN timing load $(load1)" | tee -a "$OUT/decode-$stamp.log"
+    --format "$FORMAT" --independent --out "$check" | tee -a "$log" || status=1
+echo "RUN timing load $(load1)" | tee -a "$log"
 # shellcheck disable=SC2086
-$PIN $PY tools/bench/decode_ab.py --base "$OUT/A.$ext" --candidate "$OUT/B.$ext" --fixtures "$TOKS_FIXTURES" \
-    --sets "$SETS" --format "$FORMAT" --out "$OUT/ab-$stamp.jsonl" "$@" | tee -a "$OUT/decode-$stamp.log" || status=1
-echo "UPTIME $(uptime)" >> "$OUT/decode-$stamp.log"
-echo "receipts: $OUT/decode-$stamp.log $OUT/check-$stamp.jsonl $OUT/ab-$stamp.jsonl"
+$PIN $PY tools/bench/img_regression.py --base "$OUT/A.$ext" --candidate "$OUT/B.$ext" --fixtures "$TOKS_FIXTURES" \
+    --sets "$SETS" --format "$FORMAT" --out "$timing" "$@" | tee -a "$log" || status=1
+echo "UPTIME $(uptime)" >> "$log"
+echo "receipts: $log $check $timing"
 exit $status

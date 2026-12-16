@@ -1,22 +1,28 @@
-# Image decoder suite
+# Image regression suite
 
 toks decodes PNG, JPEG and GIF with its own code, and WebP with its own container parser around the system's
 libwebp. This suite checks that every decoder is exact and that no change makes any single file slower. Run it
-before merging any change under `src/img/` that touches decoding:
+before merging any change under `src/img/` that touches decoding.
 
 After [fetching the fixtures](#fetch-the-fixtures), run from the repository root with `TOKS_FIXTURES` exported:
 
 ```sh
-tools/bench/decode_ab.sh                              # all four formats against origin/master
-FORMAT=png tools/bench/decode_ab.sh                   # one format
-FORMAT=jpeg,png PINCPU=8 tools/bench/decode_ab.sh     # two formats, pinned on Linux
-FORMAT=jpeg tools/bench/decode_ab.sh HEAD             # working tree against the current commit
+tools/bench/img_regression.sh                             # all four formats against origin/master
+FORMAT=png tools/bench/img_regression.sh                  # one format
+FORMAT=jpeg,png PINCPU=8 tools/bench/img_regression.sh    # two formats, pinned on Linux
+FORMAT=jpeg tools/bench/img_regression.sh HEAD            # working tree against the current commit
 ```
 
-It builds the base and this tree, runs the correctness check, then the timing comparison, and exits nonzero if
-either fails. The receipts go to `build/decode-ab/`. It needs Python with NumPy, Pillow and opencv-python-headless,
-given as `PY`. For example, `PY="uv run --no-project --with pillow==13.0.0 --with numpy --with opencv-python-headless
-python3"`.
+The script builds the base and your working tree, including uncommitted changes. The default base is the local
+`origin/master` ref; run `git fetch origin master` first to refresh it. The script exits nonzero if either the
+correctness check or the timing comparison fails. Logs and per-file JSONL receipts go to `build/img-regression/`
+unless you set `OUT`.
+
+Set `PY` if `python3` doesn't already have NumPy, Pillow and opencv-python-headless:
+
+```sh
+export PY="uv run --no-project --with pillow==13.0.0 --with numpy --with opencv-python-headless python3"
+```
 
 ## Decode vs. end-to-end tokenization
 
@@ -26,7 +32,7 @@ from the decoder. The full call can therefore do different work from decoding a 
 See [the end-to-end speed table](img.md#fused-streaming-vs-separate-stages) for measured examples.
 
 ```sh
-SETS=images-v2 FORMAT=jpeg,png tools/bench/decode_ab.sh origin/master --tokenize
+SETS=images-v2 FORMAT=jpeg,png tools/bench/img_regression.sh origin/master --tokenize
 ```
 
 `--tokenize` adds FP32 and BF16 timing for each of the 13 preprocessing configurations in `images-v2`. It checks
@@ -102,7 +108,7 @@ Conventions that follow Pillow:
 - EXIF orientation is not applied.
 - A tRNS color key on an RGB PNG is read but not reported, because it cannot change RGB output.
 
-## Speed: `decode_ab.py`
+## Speed: `img_regression.py`
 
 Every file is timed on both builds in one process, on two routes:
 

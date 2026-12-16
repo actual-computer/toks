@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Compare the image decoders of two toks image libraries file by file, and fail on any file that got slower.
+"""Check for image performance regressions between two toks builds, one file at a time.
 
-    python3 tools/bench/decode_ab.py --base master/libtoks_img.so --candidate branch/libtoks_img.so \\
-        --fixtures "$TOKS_FIXTURES" [--format png,gif] [--sets grid-v1] --out decode.jsonl
+    python3 tools/bench/img_regression.py --base master/libtoks_img.so --candidate branch/libtoks_img.so \\
+        --fixtures "$TOKS_FIXTURES" [--format png,gif] [--sets grid-v1] --out timing.jsonl
 
-Decoding only: no resize, no model. Every file of the pinned sets (tools/corpora/<set>.json, files under
+By default, time decoding only. Every file of the pinned sets (tools/corpora/<set>.json, files under
 <fixtures>/<set>/) is timed on two routes when the format has both:
 
     decode   toks_img_decode: bytes to the full decoded frame (freed outside the timer)
-    stream   the row-by-row decode tokenization uses for PNG and JPEG, run as the size query
-             toks_img_encode_rgb(ctx, buf, len, NULL, 0, NULL): every row decoded and dropped, nothing resized
+    stream   toks_img_encode_rgb(ctx, buf, len, NULL, 0, NULL): PNG and JPEG size query. Decodes rows
+             where supported, otherwise the full frame. No resize or tensor write.
 
 Each case runs mirrored blocks (A B B A or B A A B, at random) on the same bytes in one process; a call that is too
 short to time well is looped so one sample takes at least --min-sample-us. A case over +--recheck percent is timed
@@ -25,7 +25,7 @@ file counts as slower when its median change is over the gate and the candidate 
 blocks (two identical builds land near 50%, so noise on tiny files does not fail a run). The slow files are printed
 worst first. There is no averaging in the verdict: one slow file fails the run.
 
---tokenize adds full FP32 and BF16 tokenization per model config of images-v2 (slow: it is the old corpus mode).
+--tokenize adds full FP32 and BF16 tokenization for each preprocessing configuration in images-v2.
 """
 import argparse
 from contextlib import ExitStack
@@ -250,13 +250,13 @@ def main():
     # on Zen 5 that alone made one of two byte-identical libraries 2-5% slower on some JPEGs in every process.
     import shutil
     import tempfile
-    fresh = Path(tempfile.mkdtemp(prefix="decode_ab_"))
+    fresh = Path(tempfile.mkdtemp(prefix="img_regression_"))
     copies = [fresh / f"{tag}{p.suffix}" for tag, p in zip(("base", "candidate"), paths)]
     for i in order:
         shutil.copyfile(paths[i], copies[i])
     loaded = {i: bind_lib(str(copies[i])) for i in order}
     libs = [loaded[0], loaded[1]]
-    header = dict(record="run", tool="decode_ab", candidate_first=args.candidate_first, sets=set_ids, formats=formats,
+    header = dict(record="run", tool="img_regression", candidate_first=args.candidate_first, sets=set_ids, formats=formats,
                   routes=routes, tokenize=args.tokenize,
                   rounds=args.rounds, confirm_rounds=args.confirm_rounds, recheck=args.recheck, gate=args.gate,
                   min_sample_us=args.min_sample_us, host=platform.platform(), tier=os.environ.get("TOKS_IMG_TIER", "auto"),

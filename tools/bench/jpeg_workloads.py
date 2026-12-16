@@ -13,7 +13,7 @@ import time
 
 import numpy as np
 
-from decode_ab import MANIFEST, bind_lib, prepare, sha
+from img_regression import MANIFEST, bind_lib, prepare, sha
 from image_corpus import verify_stream
 
 

@@ -10,8 +10,8 @@ tier and scalar):
     pixels    toks_img_decode must give Pillow's mode, size and bytes for the first frame. Palette images must give
               Pillow's indexes and, expanded through the palette and its transparency, Pillow's RGBA. If Pillow
               refuses the file, toks must refuse it too.
-    stream    PNG and JPEG: the row-by-row decode tokenization uses (toks_img_encode_rgb) must give the same RGB as
-              resizing the full decoded frame (toks_img_resize_rgb) to the same size.
+    stream    PNG and JPEG: toks_img_encode_rgb must match resizing the decoded frame with toks_img_resize_rgb,
+              whether the encoder streams rows or falls back to a full frame.
     tiers     scalar and SIMD must agree byte for byte.
 
 Pillow is the reference because toks promises Hugging Face's output and Hugging Face opens images with Pillow.
@@ -37,7 +37,7 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "tests/img"))
 sys.path.insert(0, str(REPO / "tools/corpora"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from decode_ab import FORMATS, SETS, STREAM_CONFIG, STREAMED, sniff, webp_from_pillow
+from img_regression import FORMATS, SETS, STREAM_CONFIG, STREAMED, sniff, webp_from_pillow
 from image_corpus import manifest_path, verify
 from img_abi import ToksImgGeo, ToksImgRaw, bind_lib, load_ctx_pair
 
