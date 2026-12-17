@@ -1,0 +1,264 @@
+{
+  "host_key": "gb10",
+  "pin_cpu": 8,
+  "os": "Linux 6.17.0-1021-nvidia aarch64",
+  "commit": "deafad2c3fcabfb152255b52db208ea18c69f211",
+  "compiler": "clang version 21.1.8 (https://github.com/llvm/llvm-project 2078da43e25a4623cab2d0d60decddf709aaea28)",
+  "lib_sha256": "541995261aff717619f6a42eb88ec79a57e2ac502ff35eb86526d65730a7dfdc",
+  "versions": {
+    "python": "3.12.3",
+    "numpy": "2.5.5",
+    "pillow": "13.0.0"
+  },
+  "configs": "images-v2/configs",
+  "formats": {
+    "JPEG": {
+      "command": "taskset -c 8 python3 tools/bench/png_stages.py --lib build/linux-arm64/libtoks_img.so --configs-dir $CONFIGS --tag deafad2 --format JPEG",
+      "runs": [
+        {
+          "started_utc": "2026-12-17T17:08:51.829204+00:00",
+          "uptime_before": "12:08:51 up 35 days, 21:15,  2 users,  load average: 1.00, 1.00, 1.00",
+          "uptime_after": "12:08:56 up 35 days, 21:15,  2 users,  load average: 1.00, 1.00, 1.00"
+        },
+        {
+          "started_utc": "2026-12-17T17:10:46.093424+00:00",
+          "uptime_before": "12:10:46 up 35 days, 21:17,  2 users,  load average: 1.05, 1.03, 1.01",
+          "uptime_after": "12:10:50 up 35 days, 21:17,  2 users,  load average: 1.12, 1.05, 1.01"
+        },
+        {
+          "started_utc": "2026-12-17T17:11:00.193741+00:00",
+          "uptime_before": "12:11:00 up 35 days, 21:17,  2 users,  load average: 1.26, 1.08, 1.02",
+          "uptime_after": "12:11:04 up 35 days, 21:17,  2 users,  load average: 1.32, 1.10, 1.03"
+        }
+      ],
+      "rows": [
+        {
+          "tag": "deafad2",
+          "id": "qwen25vl-2160p",
+          "model": "Qwen2.5-VL",
+          "input": "3840x2160 JPEG",
+          "blob_bytes": 535706,
+          "tier": 2,
+          "config_sha256": "f2058c716eef96cc",
+          "blob_sha256": "5fbcc6d8ac729e32",
+          "out_sha256": "df13697e856785fc",
+          "reps": 11,
+          "decode_ms": [6.978, 6.973, 6.975],
+          "resize_ms": [15.352, 15.334, 15.361],
+          "patch_ms": [8.947, 9.016, 8.966],
+          "fused_ms": [26.792, 26.786, 26.834],
+          "load": ["1.00->1.00", "1.12->1.12", "1.26->1.32"]
+        },
+        {
+          "tag": "deafad2",
+          "id": "qwen3vl-2160p",
+          "model": "Qwen3-VL",
+          "input": "3840x2160 JPEG",
+          "blob_bytes": 535706,
+          "tier": 2,
+          "config_sha256": "27225450ac9c6529",
+          "blob_sha256": "5fbcc6d8ac729e32",
+          "out_sha256": "72caa994113dd607",
+          "reps": 11,
+          "decode_ms": [6.979, 6.979, 6.983],
+          "resize_ms": [7.66, 7.579, 7.696],
+          "patch_ms": [8.022, 7.749, 7.759],
+          "fused_ms": [20.498, 20.463, 20.513],
+          "load": ["1.00->1.00", "1.12->1.12", "1.32->1.32"]
+        },
+        {
+          "tag": "deafad2",
+          "id": "kimik31-2160p",
+          "model": "Kimi K3.1",
+          "input": "3840x2160 JPEG",
+          "blob_bytes": 535706,
+          "tier": 2,
+          "config_sha256": "4be333605990c53a",
+          "blob_sha256": "5fbcc6d8ac729e32",
+          "out_sha256": "3db8e5768c005bcb",
+          "reps": 11,
+          "decode_ms": [6.978, 6.961, 6.992],
+          "resize_ms": [1.367, 1.369, 1.385],
+          "patch_ms": [10.607, 10.549, 10.605],
+          "fused_ms": [17.358, 17.36, 17.556],
+          "load": ["1.00->1.00", "1.12->1.12", "1.32->1.32"]
+        },
+        {
+          "tag": "deafad2",
+          "id": "gemma4-2160p",
+          "model": "Gemma 4",
+          "input": "3840x2160 JPEG",
+          "blob_bytes": 535706,
+          "tier": 2,
+          "config_sha256": "32bdf45d2ad4cc29",
+          "blob_sha256": "5fbcc6d8ac729e32",
+          "out_sha256": "b08624b2c2773b2e",
+          "reps": 11,
+          "decode_ms": [6.989, 6.993, 6.986],
+          "resize_ms": [7.323, 7.325, 7.335],
+          "patch_ms": [0.215, 0.214, 0.214],
+          "fused_ms": [13.776, 13.769, 13.761],
+          "load": ["1.00->1.00", "1.12->1.12", "1.32->1.32"]
+        },
+        {
+          "tag": "deafad2",
+          "id": "glm45v-1080",
+          "model": "GLM-4.5V",
+          "input": "1920x1080 JPEG",
+          "blob_bytes": 136361,
+          "tier": 2,
+          "config_sha256": "d71bebc1307f2d1e",
+          "blob_sha256": "f0717bf6ad0dc418",
+          "out_sha256": "a9cf33344f4b407c",
+          "reps": 21,
+          "decode_ms": [1.72, 1.72, 1.723],
+          "resize_ms": [3.701, 3.704, 3.706],
+          "patch_ms": [2.329, 2.357, 2.375],
+          "fused_ms": [6.9, 6.904, 6.91],
+          "load": ["1.00->1.00", "1.12->1.12", "1.32->1.32"]
+        },
+        {
+          "tag": "deafad2",
+          "id": "siglip-1080",
+          "model": "SigLIP-384",
+          "input": "1920x1080 JPEG",
+          "blob_bytes": 136361,
+          "tier": 2,
+          "config_sha256": "f59da2f87c3cd079",
+          "blob_sha256": "f0717bf6ad0dc418",
+          "out_sha256": "85f5d30c93a32d53",
+          "reps": 21,
+          "decode_ms": [1.719, 1.717, 1.716],
+          "resize_ms": [1.615, 1.616, 1.619],
+          "patch_ms": [0.056, 0.056, 0.056],
+          "fused_ms": [3.349, 3.351, 3.349],
+          "load": ["1.00->1.00", "1.12->1.12", "1.32->1.32"]
+        }
+      ]
+    },
+    "PNG": {
+      "command": "taskset -c 8 python3 tools/bench/png_stages.py --lib build/linux-arm64/libtoks_img.so --configs-dir $CONFIGS --tag deafad2 --format PNG",
+      "runs": [
+        {
+          "started_utc": "2026-12-17T17:08:56.095169+00:00",
+          "uptime_before": "12:08:56 up 35 days, 21:15,  2 users,  load average: 1.00, 1.00, 1.00",
+          "uptime_after": "12:09:05 up 35 days, 21:15,  2 users,  load average: 1.16, 1.04, 1.01"
+        },
+        {
+          "started_utc": "2026-12-17T17:10:50.354257+00:00",
+          "uptime_before": "12:10:50 up 35 days, 21:17,  2 users,  load average: 1.12, 1.05, 1.01",
+          "uptime_after": "12:10:59 up 35 days, 21:17,  2 users,  load average: 1.26, 1.08, 1.02"
+        },
+        {
+          "started_utc": "2026-12-17T17:11:04.480499+00:00",
+          "uptime_before": "12:11:04 up 35 days, 21:17,  2 users,  load average: 1.32, 1.10, 1.03",
+          "uptime_after": "12:11:13 up 35 days, 21:17,  2 users,  load average: 1.50, 1.14, 1.04"
+        }
+      ],
+      "rows": [
+        {
+          "tag": "deafad2",
+          "id": "qwen25vl-2160p",
+          "model": "Qwen2.5-VL",
+          "input": "3840x2160 PNG",
+          "blob_bytes": 5598389,
+          "tier": 2,
+          "config_sha256": "f2058c716eef96cc",
+          "blob_sha256": "ccde551dfee14431",
+          "out_sha256": "befc079d34866ad1",
+          "reps": 11,
+          "decode_ms": [20.482, 20.472, 20.474],
+          "resize_ms": [15.383, 15.379, 15.349],
+          "patch_ms": [8.983, 8.887, 9.002],
+          "fused_ms": [42.282, 42.259, 42.187],
+          "load": ["1.08->1.08", "1.20->1.20", "1.37->1.37"]
+        },
+        {
+          "tag": "deafad2",
+          "id": "qwen3vl-2160p",
+          "model": "Qwen3-VL",
+          "input": "3840x2160 PNG",
+          "blob_bytes": 5598389,
+          "tier": 2,
+          "config_sha256": "27225450ac9c6529",
+          "blob_sha256": "ccde551dfee14431",
+          "out_sha256": "914a8c3dd39ce91d",
+          "reps": 11,
+          "decode_ms": [20.398, 20.387, 20.406],
+          "resize_ms": [7.639, 7.602, 7.623],
+          "patch_ms": [7.352, 7.331, 7.349],
+          "fused_ms": [33.819, 33.773, 33.773],
+          "load": ["1.08->1.16", "1.20->1.26", "1.37->1.37"]
+        },
+        {
+          "tag": "deafad2",
+          "id": "kimik31-2160p",
+          "model": "Kimi K3.1",
+          "input": "3840x2160 PNG",
+          "blob_bytes": 5598389,
+          "tier": 2,
+          "config_sha256": "4be333605990c53a",
+          "blob_sha256": "ccde551dfee14431",
+          "out_sha256": "d2d9649d9874c200",
+          "reps": 11,
+          "decode_ms": [20.42, 20.436, 20.425],
+          "resize_ms": [1.374, 1.372, 1.373],
+          "patch_ms": [10.55, 10.576, 10.584],
+          "fused_ms": [30.129, 30.2, 30.205],
+          "load": ["1.16->1.16", "1.26->1.26", "1.37->1.50"]
+        },
+        {
+          "tag": "deafad2",
+          "id": "gemma4-2160p",
+          "model": "Gemma 4",
+          "input": "3840x2160 PNG",
+          "blob_bytes": 5598389,
+          "tier": 2,
+          "config_sha256": "32bdf45d2ad4cc29",
+          "blob_sha256": "ccde551dfee14431",
+          "out_sha256": "c93a295b3a64a540",
+          "reps": 11,
+          "decode_ms": [20.494, 20.489, 20.47],
+          "resize_ms": [7.371, 7.37, 7.35],
+          "patch_ms": [0.215, 0.214, 0.216],
+          "fused_ms": [26.962, 26.939, 26.892],
+          "load": ["1.16->1.16", "1.26->1.26", "1.50->1.50"]
+        },
+        {
+          "tag": "deafad2",
+          "id": "glm45v-1080",
+          "model": "GLM-4.5V",
+          "input": "1920x1080 PNG",
+          "blob_bytes": 1418847,
+          "tier": 2,
+          "config_sha256": "d71bebc1307f2d1e",
+          "blob_sha256": "c0cc137efc5b54a8",
+          "out_sha256": "ddc34cd6ffdd36d4",
+          "reps": 21,
+          "decode_ms": [5.069, 5.068, 5.072],
+          "resize_ms": [3.698, 3.702, 3.703],
+          "patch_ms": [2.342, 2.401, 2.362],
+          "fused_ms": [10.729, 10.701, 10.698],
+          "load": ["1.16->1.16", "1.26->1.26", "1.50->1.50"]
+        },
+        {
+          "tag": "deafad2",
+          "id": "siglip-1080",
+          "model": "SigLIP-384",
+          "input": "1920x1080 PNG",
+          "blob_bytes": 1418847,
+          "tier": 2,
+          "config_sha256": "f59da2f87c3cd079",
+          "blob_sha256": "c0cc137efc5b54a8",
+          "out_sha256": "8f24935f67544933",
+          "reps": 21,
+          "decode_ms": [5.072, 5.071, 5.078],
+          "resize_ms": [1.625, 1.625, 1.624],
+          "patch_ms": [0.056, 0.056, 0.056],
+          "fused_ms": [6.68, 6.673, 6.697],
+          "load": ["1.16->1.16", "1.26->1.26", "1.50->1.50"]
+        }
+      ]
+    }
+  }
+}

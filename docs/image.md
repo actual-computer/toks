@@ -87,36 +87,29 @@ scanlines as they are decoded. The resize ring uses native `int16` / 22-bit SIMD
 normalizes in registers and writes large tensors with 64-byte-aligned non-temporal stores
 (`_mm256_stream_ps` / `stnp`).
 
+Both charts show milliseconds per image on one pinned core. **Lower is faster.** The stacked bar adds
+three separately timed calls: `toks_img_decode` (including free), `toks_img_resize_rgb`, and
+`toks_img_patchify_f32`. The blue bar times one `toks_img_encode_f32` call from compressed bytes to the
+same FP32 tensor.
+
+### JPEG
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="img/img-breakdown-dark.svg">
-  <img alt="Separate decode + resize + normalize/patch stages vs fused streaming libtoks_img latency in milliseconds on GB10 (NEON) and Threadripper 9970X (AVX2)." src="img/img-breakdown-light.svg">
+  <img alt="JPEG: separate stages vs. fused streaming in milliseconds per image on GB10 (NEON) and Threadripper 9970X (AVX2)." src="img/img-breakdown-light.svg">
 </picture>
 
-*Separate stages (`toks_img_decode` + `toks_img_resize_rgb` + `toks_img_patchify_f32`) vs fused streaming
-(`toks_img_encode_f32`), one pinned core, commit `68c7c24` ([`docs/bench/img.md`](bench/img.md)). On Threadripper
-9970X (AVX2), that build used `libjpeg-turbo` for JPEG decode, which accounted for 50% of Qwen3-VL 2160p (17.9 ms), 67% of Kimi K3.1
-2160p (13.4 ms), 69% of Gemma 4 2160p (12.8 ms), and 68% of SigLIP-384 1080p (3.3 ms).*
+### PNG
 
-### PNG speed: decode and tokenization
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="img/img-breakdown-png-dark.svg">
+  <img alt="PNG: separate stages vs. fused streaming in milliseconds per image on GB10 (NEON) and Threadripper 9970X (AVX2)." src="img/img-breakdown-png-light.svg">
+</picture>
 
-Whole PNG tokenization, bytes to model tensor (`toks_img_encode_f32`), one pinned core, against the per-row decoder
-it replaces. The inputs are 21 PNGs: web, docs and macOS screenshots at 1080p to 2160p, charts, slides, an icon and
-photos. The figure is the change in total time; negative is faster. The numbers are from
-[`docs/bench/png.md`](bench/png.md), which `tools/bench/png_table.py` generates from the raw logs.
-
-| model | arm64 NEON (`gb10`, Cortex-X925) | x86-64 AVX2 (`tr9970x`, Zen 5) |
-|---|---:|---:|
-| SigLIP | -58% | -56% |
-| Gemma 4 | -56% | -54% |
-| CLIP | -54% | -53% |
-| Kimi K3.1 | -52% | -54% |
-| Qwen3-VL | -50% | -49% |
-| GLM-4.5V | -47% | -47% |
-| Qwen2.5-VL | -44% | -45% |
-
-Decode alone (`toks_img_decode`) is 2.8x as fast over all 21 files on arm64 and 2.5x on x86-64 (2.3x on a GB10
-Cortex-A725 core). On the median file it is 3.4x and 2.8x, from 1.7x on the largest image (a 4860 px chart) to 4.9x
-on a slide-deck chart.
+Both formats use the same synthetic RGB inputs, encoded as JPEG (quality 85) or PNG. Each timing is the
+median of three runs, each taking the median of 11 iterations at 2160p or 21 at 1080p after three warmups.
+[Benchmark](../tools/bench/png_stages.py) and raw timings at `deafad2`:
+[GB10](bench/raw/stages-gb10.json) · [Threadripper 9970X](bench/raw/stages-tr9970x.json).
 
 ## Tiers, building, and testing
 
