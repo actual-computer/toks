@@ -235,7 +235,8 @@ tok.info()                                                 # algorithm, tier, n_
 ```
 
 The API follows hf's `tokenizers.Tokenizer` and drops in for the calls inference engines and embedding servers
-make. The full surface is in [`python/README.md`](python/README.md).
+make. For image preprocessing, the same wheel provides `from toks.image import ImageProcessor`.
+See the [image example](python/README.md#images) and [full Python API](python/README.md).
 
 ## Using it from C
 

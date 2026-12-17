@@ -14,7 +14,7 @@ hand-written arm64 (NEON) / x86-64 (AVX2) assembly kernels linked in statically.
   unsupported configs at load rather than quietly differing.
 - **Fast.** 13-151x faster than hf `tokenizers` 0.23.2 and 4-23x faster than `tiktoken` on fresh text; releases the
   GIL for batches and texts >= 2 KiB.
-- **Zero runtime dependencies.** Self-contained native wheel, no allocations after load, thread-safe `Tokenizer`.
+- **No Python dependencies.** `Tokenizer` is thread-safe. The separate `toks.image` extension loads only when imported.
 
 ## Install
 
@@ -55,6 +55,29 @@ tok.encode(text, allowed_special="all")                    # tiktoken's Encoding
 tok.encode_ordinary(text), tok.decode_bytes(ids)           # tiktoken's
 tok.n_vocab, tok.eot_token, tok.special_tokens_set, tok.token_byte_values()
 ```
+
+## Images
+
+The same wheel includes `ImageProcessor`. Pass the model directory or its `preprocessor_config.json` or
+`processor_config.json`, then give the processor compressed image bytes:
+
+```python
+from pathlib import Path
+from toks.image import ImageProcessor
+
+processor = ImageProcessor.from_file("path/to/model")
+data = Path("photo.jpg").read_bytes()
+info = processor.inspect(data)       # optional: reads the header without decoding pixels
+print(info["size"], info["grid_thw"], info["n_tokens"])
+pixels = processor.encode(data)      # read-only float32 memoryview
+assert pixels.shape == info["shape"]
+```
+
+`size` is `(width, height)` and `grid_thw` is the temporal, height and width patch grid. The model determines
+the [tensor layout](https://github.com/actual-computer/toks/blob/master/docs/image.md). If you use NumPy,
+`np.asarray(pixels)` views the tensor without copying. Neither NumPy nor Pillow is required. JPEG, PNG and
+GIF are built in; WebP needs the system `libwebp`. You can share a processor across threads. `encode` releases
+the GIL during native processing.
 
 ## How fast
 
