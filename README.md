@@ -28,7 +28,8 @@ the asm kernels ([How fast](#how-fast) has those).
 > **toks 0.4.0** adds [`libtoks_img`](docs/image.md), an optional C library that decodes images and packs
 > them into patches using the model's processor configuration. The native bundles include both libraries.
 > Link only the one you need: the text tokenizer keeps ABI 0.4 and gains no image dependencies. The image
-> library has its own ABI, 0.1. The Python package remains text-only.
+> library has its own ABI, 0.1. The `libtoks` wheel includes [`toks.image.ImageProcessor`](python/README.md#images)
+> with no new Python dependencies. Importing `toks` alone doesn't load the image extension.
 >
 > The tokenizer speed numbers below were measured at `245cc5c`, the 0.3.0 release candidate. The
 > [0.3 release report](docs/release/0.3.md) lists the checks and outstanding items for that release. Commit ids
