@@ -2,10 +2,8 @@
 
     uv build --wheel python --out-dir build/wheels          # from the repository root
 
-The library is built by the repository's own Makefile (the same objects `make` builds: c core + this ISA's
-asm kernels, its flags, its tier dispatch) into build/python/<platform>/libtoks.a and linked into the
-extension statically, so the wheel is self-contained. Only PyInit__toks is exported: the toks_* symbols
-stay inside the module (Linux --exclude-libs, macOS -exported_symbol), whatever else the process loads.
+The Makefile builds a separate static archive for each extension. Only the PyInit_* symbols are
+exported, and importing toks alone does not load the image code.
 """
 import os
 import platform
@@ -56,8 +54,12 @@ class BuildExt(build_ext):
         if sys.platform == "darwin":
             env.setdefault("MACOSX_DEPLOYMENT_TARGET", sysconfig.get_config_var("MACOSX_DEPLOYMENT_TARGET") or "11.0")
         jobs = str(min(8, os.cpu_count() or 1))
-        subprocess.run(["make", "-C", ROOT, "-j", jobs, f"BUILD_DIR={bdir}", f"{bdir}/libtoks.a"], check=True, env=env)
-        lib = os.path.join(ROOT, bdir, "libtoks.a")
+        archive = "libtoks_img.a" if ext.name == "toks.image" else "libtoks.a"
+        make = ["make", "-C", ROOT, "-j", jobs, f"BUILD_DIR={bdir}"]
+        if ext.name == "toks.image" and sys.platform.startswith("linux"):
+            make.append("TFLAGS=-include python/manylinux.h")
+        subprocess.run([*make, f"{bdir}/{archive}"], check=True, env=env)
+        lib = os.path.join(ROOT, bdir, archive)
         ext.extra_objects = [lib]
         ext.depends = [lib]                 # setuptools relinks only when a source or a dependency is newer
         super().build_extension(ext)
@@ -67,23 +69,26 @@ os.environ.setdefault("CC", "clang")     # the library's compiler (LLVM) for the
 
 cflags = ["-std=c11", "-O3", "-g0", "-fvisibility=hidden", "-Wall", "-Wextra", "-Werror",
           "-Wno-missing-field-initializers"]
-ldflags = []
-if sys.platform == "darwin":
-    ldflags += ["-Wl,-exported_symbol,_PyInit__toks", "-Wl,-dead_strip"]
-elif sys.platform.startswith("linux"):
+if sys.platform.startswith("linux"):
     cflags += ["-fcf-protection=full"] if _isa() == "x86_64" else ["-mbranch-protection=bti"]
-    ldflags += ["-Wl,--exclude-libs,ALL", "-Wl,--gc-sections", "-Wl,-z,noexecstack", "-Wl,-z,relro,-z,now"]
+
+
+def extension(name):
+    ldflags = []
+    if sys.platform == "darwin":
+        ldflags = [f"-Wl,-exported_symbol,_PyInit_{name}", "-Wl,-dead_strip"]
+    elif sys.platform.startswith("linux"):
+        ldflags = ["-Wl,--exclude-libs,ALL", "-Wl,--gc-sections", "-Wl,-z,noexecstack", "-Wl,-z,relro,-z,now"]
+        if name == "image":
+            # Before glibc 2.34 the loader entry points live in libdl, not libc.
+            dl = "-Wl,--no-as-needed,-l:libdl.so.2,--as-needed" if platform.libc_ver()[0] == "glibc" else "-ldl"
+            ldflags += ["-lm", dl]
+    return Extension(f"toks.{name}", sources=[f"toks/{name}.c"], include_dirs=[os.path.join(ROOT, "include")],
+                     extra_compile_args=cflags, extra_link_args=ldflags)
+
 
 setup(
     version=_version(),
-    ext_modules=[
-        Extension(
-            "toks._toks",
-            sources=["toks/_toks.c"],
-            include_dirs=[os.path.join(ROOT, "include")],
-            extra_compile_args=cflags,
-            extra_link_args=ldflags,
-        )
-    ],
+    ext_modules=[extension("_toks"), extension("image")],
     cmdclass={"build_ext": BuildExt},
 )
