@@ -130,7 +130,8 @@ static int build_table(uint32_t *tbl, unsigned cap, unsigned root, int kind, con
         rcode[k] = rev_bits(next[l]++, l);
         if (l > root) { break; }
         unsigned ex;
-        uint32_t e = make_entry(sym_res(kind, s, &ex), l, ex);
+        uint32_t res = sym_res(kind, s, &ex);
+        uint32_t e = make_entry(res, l, ex);
         for (unsigned j = rcode[k]; j < rsize; j += 1u << l) { tbl[j] = e; }
     }
     for (unsigned m = k + 1; m < total; m++) { unsigned l = lens[sorted[m]]; rcode[m] = rev_bits(next[l]++, l); }
@@ -147,7 +148,8 @@ static int build_table(uint32_t *tbl, unsigned cap, unsigned root, int kind, con
         for (; k <= g; k++) {
             unsigned s = sorted[k], l = lens[s] - root;
             unsigned ex;
-            uint32_t e = make_entry(sym_res(kind, s, &ex), l, ex);
+            uint32_t res = sym_res(kind, s, &ex);
+            uint32_t e = make_entry(res, l, ex);
             for (unsigned j = rcode[k] >> root; j < ssize; j += 1u << l) { tbl[sub_next + j] = e; }
         }
         sub_next += ssize;
