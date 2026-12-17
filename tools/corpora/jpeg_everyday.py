@@ -12,7 +12,7 @@ from zipfile import ZipFile
 
 from image_corpus import verify_stream
 
-MANIFEST = Path(__file__).with_name("jpeg-everyday-v1.json")
+MANIFEST = Path(__file__).with_name("jpeg-everyday.json")
 PHOTO = "jpeg/HMD_Nokia_8.3_5G_hdr.jpg"
 
 
@@ -33,7 +33,7 @@ def materialize(root, archive, prior, manifest_path=MANIFEST):
         elif any(e.get("group") == "boundary" for e in entries):
             from PIL import Image, ImageOps
             source = prior / PHOTO
-            prior_manifest = json.loads(MANIFEST.with_name("images-v2.json").read_bytes())
+            prior_manifest = json.loads(MANIFEST.with_name("images.json").read_bytes())
             original = next(e for e in prior_manifest["images"] if e["path"] == PHOTO)
             with source.open("rb") as stream:
                 verify_stream(stream, original)
@@ -70,9 +70,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--suite", choices=("everyday", "public-valid"), default="everyday")
     group = parser.add_mutually_exclusive_group(required=True)
-    group.add_argument("--archive", type=Path, help="frozen everyday-v1.zip")
-    group.add_argument("--from-v1", type=Path, help="unpacked toks-images-v1 for generating thumbnails and configs")
+    group.add_argument("--archive", type=Path, help="frozen jpeg-everyday.zip")
+    group.add_argument("--from-images", type=Path, help="unpacked images set for generating thumbnails and configs")
     parser.add_argument("destination", type=Path)
     args = parser.parse_args()
-    manifest = MANIFEST if args.suite == "everyday" else MANIFEST.with_name("jpeg-public-valid-v1.json")
-    materialize(args.destination, args.archive, args.from_v1, manifest)
+    manifest = MANIFEST if args.suite == "everyday" else MANIFEST.with_name("jpeg-public-valid.json")
+    materialize(args.destination, args.archive, args.from_images, manifest)

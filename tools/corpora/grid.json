@@ -1,5 +1,4 @@
 {
- "version": "toks-grid-v1",
  "generator": "tools/corpora/image_grid.py",
  "seed": 20261211,
  "made_with": {

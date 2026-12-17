@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Make the generated image grid: one file for each case the PNG, GIF and WebP specs allow, from fixed seeds.
 
-    python3 tools/corpora/image_grid.py <out dir> [--manifest tools/corpora/grid-v1.json]
+    python3 tools/corpora/image_grid.py <out dir> [--manifest tools/corpora/grid.json]
 
-Real images (tools/corpora/images-v2.json, png-extra-v1.json) show how fast we are on what people send. This grid
+Real images (tools/corpora/images.json, png-extra.json) show how fast we are on what people send. This grid
 covers the rest systematically, so a code path no real image happens to reach is still decoded and timed:
 
     png-conformance   every PNG color type and bit depth (15), plain and Adam7 interlaced, each row filter alone
@@ -18,8 +18,8 @@ covers the rest systematically, so a code path no real image happens to reach is
     webp-1080p        the same at 1920x1080
 
 PNG files are written by the small encoder below (Pillow cannot pick row filters); GIF and WebP by Pillow. Encoders
-change bytes between versions, so the committed manifest pins every file by SHA-256 and records the versions used:
-regenerate only to make a new grid version, and share the files themselves through the fixtures archive.
+change bytes between versions, so the committed manifest pins every file by SHA-256 and records the encoder versions.
+Share the fixtures archive rather than regenerating images on each machine.
 """
 import argparse
 import hashlib
@@ -33,7 +33,6 @@ import zlib
 import numpy as np
 from PIL import Image, features
 
-VERSION = "toks-grid-v1"
 SEED = 20261211
 
 # PNG color type -> (name, samples per pixel, allowed bit depths)
@@ -269,7 +268,7 @@ def webp_cases(rng):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("out", type=Path)
-    ap.add_argument("--manifest", type=Path, help="also write the manifest (normally tools/corpora/grid-v1.json)")
+    ap.add_argument("--manifest", type=Path, help="also write the manifest (normally tools/corpora/grid.json)")
     args = ap.parse_args()
     if not features.check("webp"):
         sys.exit("image_grid: this Pillow has no WebP support")
@@ -289,7 +288,7 @@ def main():
     if args.manifest:
         made_with = dict(pillow=Image.__version__, zlib=zlib.ZLIB_RUNTIME_VERSION, numpy=np.__version__,
                          libwebp=features.version("webp"))
-        args.manifest.write_text(json.dumps(dict(version=VERSION, generator="tools/corpora/image_grid.py", seed=SEED,
+        args.manifest.write_text(json.dumps(dict(generator="tools/corpora/image_grid.py", seed=SEED,
                                                  made_with=made_with, images=images), indent=1) + "\n")
 
 

@@ -2,7 +2,7 @@
 """Check for image performance regressions between two toks builds, one file at a time.
 
     python3 tools/bench/img_regression.py --base master/libtoks_img.so --candidate branch/libtoks_img.so \\
-        --fixtures "$TOKS_FIXTURES" [--format png,gif] [--sets grid-v1] --out timing.jsonl
+        --fixtures "$TOKS_FIXTURES" [--format png,gif] [--sets grid] --out timing.jsonl
 
 By default, time decoding only. Every file of the pinned sets (tools/corpora/<set>.json, files under
 <fixtures>/<set>/) is timed on two routes when the format has both:
@@ -25,7 +25,7 @@ file counts as slower when its median change is over the gate and the candidate 
 blocks (two identical builds land near 50%, so noise on tiny files does not fail a run). The slow files are printed
 worst first. There is no averaging in the verdict: one slow file fails the run.
 
---tokenize adds full FP32 and BF16 tokenization for each preprocessing configuration in images-v2.
+--tokenize adds full FP32 and BF16 tokenization for each preprocessing configuration in the images set.
 """
 import argparse
 from contextlib import ExitStack
@@ -274,7 +274,7 @@ def main():
         models = {}
         if args.tokenize:
             corpus = json.loads(MANIFEST.read_bytes())
-            models = {Path(m["path"]).stem: pair(args.fixtures / "images-v2" / m["path"]) for m in corpus["models"]}
+            models = {Path(m["path"]).stem: pair(args.fixtures / MANIFEST.stem / m["path"]) for m in corpus["models"]}
         with args.out.open("x", buffering=1) as output:
             print(json.dumps(header), file=output)
             for name, root, image in cases_in:

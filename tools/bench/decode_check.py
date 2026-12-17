@@ -2,7 +2,7 @@
 """Check that one toks image library decodes every pinned image exactly as Pillow does, on every SIMD tier.
 
     python3 tools/bench/decode_check.py --lib build/<os>-<isa>/libtoks_img.so --fixtures "$TOKS_FIXTURES" \\
-        [--format png,gif] [--sets grid-v1] [--independent]
+        [--format png,gif] [--sets grid] [--independent]
 
 For each file of the sets (tools/corpora/<set>.json, files under <fixtures>/<set>/) and each tier (the machine's SIMD
 tier and scalar):

@@ -26,7 +26,7 @@ def fetch(root, url, name):
         if result.returncode:
             raise SystemExit(f"{name}: download failed")
         # The two JPEG archives also pin an embedded copy of the manifest.
-        if name in ("jpeg-everyday-v1", "jpeg-public-valid-v1"):
+        if name in ("jpeg-everyday", "jpeg-public-valid"):
             jpeg_everyday.materialize(dest, archive, None, manifest)
         else:
             image_corpus.unpack(archive, dest, manifest)

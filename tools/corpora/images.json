@@ -1,5 +1,4 @@
 {
-  "version": "toks-images-v2",
   "images": [
     {
       "path": "jpeg/Canon_40D.jpg",
@@ -3796,10 +3795,5 @@
       "bytes": 3773,
       "sha256": "0b8b3ace979daa00b182a3972e82523ec4701635add93a959422b9013c125439"
     }
-  ],
-  "previous": {
-    "version": "toks-images-v1",
-    "archive_sha256": "089d51c804685670f6e9e3b980ffa8ed6385ca029b3fc7399b277b7b1dd9328a",
-    "change": "the three progressive 3840x2160 JPEGs renamed prog-*-2160p.jpg; images and bytes unchanged"
-  }
+  ]
 }

@@ -142,7 +142,7 @@ def main():
         def emit(record, **fields):
             print(json.dumps(dict(record=record, **fields), separators=(",", ":")), file=output)
 
-        emit("run", corpus=manifest["version"], manifest_sha256=sha(manifest_bytes),
+        emit("run", corpus=args.manifest.stem, manifest_sha256=sha(manifest_bytes),
              libraries=[dict(name=p.name, sha256=sha(p.read_bytes())) for p in files],
              node=platform.node(), reference_codec=dict(name=codec.name, sha256=sha(codec.read_bytes())) if codec else None,
              platform=platform.platform(), affinity=sorted(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else None,
