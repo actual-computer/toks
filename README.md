@@ -25,19 +25,16 @@ Python package with an hf-style `Tokenizer` API.
 compiled to WebAssembly, right in the tab: the same ids as the native library, timed on the scalar tier instead of
 the asm kernels ([How fast](#how-fast) has those).
 
-> **toks 0.3.4 is released** (tag `v0.3.4`): Python wheels on PyPI as `libtoks` (import name `toks`; CPython
-> 3.10-3.14 for linux x86-64, linux arm64 and macOS arm64) and C bundles on GitHub Releases, under the
-> [Apache License, Version 2.0](LICENSE). 0.3.4 adds Kimi K3.1 support (certified under SPEC §3.6), fixes
-> `post_processor` serde edge cases in `config.c`, makes `toks_par` respect Linux cgroup CPU quotas and Windows
-> process affinity masks, adds the Frama-C Eva proof package for `json.c` (`tests/proof/`), and fixes MinGW, musl
-> Linux, older glibc and GCC 13 builds. ABI 0.4, as 0.3.2-0.3.3. Its exactness receipts are
-> the release commit's CI (both tiers on linux x86-64 and arm64, macOS, Windows) and the
-> nightly full-parity run on it, named in the release notes. The 0.3.0 release report,
-> [`docs/release/0.3.md`](docs/release/0.3.md), carries every gate of the 0.3 goal with its receipt and an UNMET
-> table for the ones still open, the fuzzing budget and the proof package among them. The speed numbers below were
-> measured at `245cc5c`, the 0.3.0 release candidate, and are re-measured at a later cut. Commit ids and PR numbers
-> quoted in this README and under `docs/` from before the first public commit belong to the private history this
-> tree was cut from; the receipts they name are in the tree.
+> **toks 0.4.0** adds [`libtoks_img`](docs/image.md), an optional C library that decodes images and packs
+> them into patches using the model's processor configuration. The native bundles include both libraries.
+> Link only the one you need: the text tokenizer keeps ABI 0.4 and gains no image dependencies. The image
+> library has its own ABI, 0.1. The `libtoks` wheel includes [`toks.image.ImageProcessor`](python/README.md#images)
+> with no new Python dependencies. Importing `toks` alone doesn't load the image extension.
+>
+> The tokenizer speed numbers below were measured at `245cc5c`, the 0.3.0 release candidate. The
+> [0.3 release report](docs/release/0.3.md) lists the checks and outstanding items for that release. Commit ids
+> and PR numbers quoted in this README and under `docs/` from before the first public commit belong to the
+> private history this tree was cut from; the receipts they name are in the tree.
 
 ## How fast
 
@@ -186,17 +183,16 @@ pip install libtoks
 # or: uv pip install libtoks
 ```
 
-Wheels and C bundles are also attached to each tagged release of
-[actual-computer/toks](https://github.com/actual-computer/toks/releases).
+See [GitHub Releases](https://github.com/actual-computer/toks/releases) for native bundles and wheels.
 
-**C library** (`include/toks.h`, `lib/libtoks.a`, `lib/libtoks.so` / `.dylib`, plus asm headers and a `MANIFEST`
-with every file's sha-256):
+**C libraries** (static and shared `libtoks` and `libtoks_img`, C and asm headers, and a `MANIFEST` with
+each file's sha-256). To link the text tokenizer on Linux x86-64:
 
 ```sh
-gh release download v0.3.4 --repo actual-computer/toks --pattern 'toks-0.3.4-linux-x86_64.tar.gz'
-#   also: toks-0.3.4-linux-arm64.tar.gz, toks-0.3.4-macos-arm64.tar.gz
-tar xzf toks-0.3.4-linux-x86_64.tar.gz
-cc -O2 app.c -Itoks-0.3.4-linux-x86_64/include toks-0.3.4-linux-x86_64/lib/libtoks.a -pthread
+gh release download v0.4.0 --repo actual-computer/toks --pattern 'toks-0.4.0-linux-x86_64.tar.gz'
+#   also: toks-0.4.0-linux-arm64.tar.gz, toks-0.4.0-macos-arm64.tar.gz
+tar xzf toks-0.4.0-linux-x86_64.tar.gz
+cc -O2 app.c -Itoks-0.4.0-linux-x86_64/include toks-0.4.0-linux-x86_64/lib/libtoks.a -pthread
 ```
 
 **From source** (needs clang 21, LLVM's or Apple's, and make; the Python side uses
