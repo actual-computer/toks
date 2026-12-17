@@ -44,9 +44,10 @@ claims a compatibility it no longer has (`toks_par_get_info` sat under ABI 0.2 u
    for GNU as / .S, `lib/libtoks.a`, `lib/libtoks.so|dylib`, `MANIFEST`: version, commit, compiler, the kernels
    built, sha256 of every file), then builds and tests the wheels for CPython 3.10..3.14 (`python/build.sh`).
    Linux wheels are retagged by `auditwheel repair` to the lowest policy the module allows: manylinux_2_17
-   (manylinux2014) on x86_64 and aarch64, glibc 2.17+ (src/platform/file.c avoids stat / fstat, the only
-   glibc >= 2.33 symbols the module used; the module does not link toks_par's pthread calls).
-   The bundle's `libtoks.so` does link them: built on glibc 2.39 it needs the newest symbol version its MANIFEST
+   (manylinux2014) on x86_64 and aarch64, glibc 2.17+. The text module avoids stat / fstat and does not link
+   toks_par's pthread calls. For the image extension, `python/manylinux.h` selects the older glibc interfaces
+   for config file metadata and optional WebP loading. Check the policy for the whole wheel, not just `_toks`.
+   The bundle's `libtoks.so` does link pthreads: built on glibc 2.39 it needs the newest symbol version its MANIFEST
    names (`glibc` line; GLIBC_2.34 for pthread_create / pthread_join since glibc merged libpthread). `libtoks.a`
    has no floor of its own: its symbols bind when the consumer links it.
    No windows bundle: tools/release.sh is posix sh and windows has no make; tools/win/build.cmd builds the same
