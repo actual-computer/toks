@@ -300,7 +300,11 @@ def main():
                     print(json.dumps(row), file=output)
             summary = summarize(results, args.gate)
             if summary["slow"] and args.recheck_processes > 0:
-                summary["slow"] = recheck(summary["slow"], args, output)
+                try:
+                    summary["slow"] = recheck(summary["slow"], results, args, output)
+                except (OSError, ValueError, KeyError, TypeError) as exc:
+                    print(f"FAIL: invalid recheck: {exc}")
+                    return 2  # Leave the parent receipt incomplete, never report a pass.
             for rec in summary["groups"]:
                 print(json.dumps(dict(record="group", **rec)), file=output)
             print(json.dumps(dict(record="complete", cases=len(results), exceptions=len(summary["exceptions"]),
@@ -309,33 +313,62 @@ def main():
     return int(bool(summary["exceptions"] or summary["slow"]))
 
 
-def recheck(slow, args, output):
+def case_key(row):
+    return row["set"], row["image"], row["kind"], row["model"]
+
+
+def is_slow(row, gate):
+    return row["status"] == "ok" and row["change_percent"] > gate and row["slower_rounds"] >= CONSISTENT
+
+
+def read_recheck(path, code, expected, gate):
+    # A completed child exits 1 for a slowdown too, so the exit code alone is not a verdict.
+    if code not in (0, 1):
+        raise ValueError(f"{path.name}: process exited with {code}")
+    rows = [json.loads(line) for line in path.read_text().splitlines()]
+    if not rows or rows[0]["record"] != "run" or rows[-1]["record"] != "complete":
+        raise ValueError(f"{path.name}: incomplete receipt")
+    end = rows[-1]
+    cases = [r for r in rows if r["record"] == "case"]
+    if end["exceptions"] or any(r["status"] not in ("ok", "refused") for r in cases):
+        raise ValueError(f"{path.name}: recheck reported exceptions")
+    if (end["cases"] != len(cases) or len(cases) != len(expected)
+            or {case_key(r): r["status"] for r in cases} != expected):
+        raise ValueError(f"{path.name}: missing, duplicate or changed cases")
+    slow = {case_key(r) for r in cases if is_slow(r, gate)}
+    if end["slower_than_gate"] != len(slow) or code != int(bool(slow)):
+        raise ValueError(f"{path.name}: inconsistent verdict (exit {code})")
+    return cases, slow
+
+
+def recheck(slow, results, args, output):
     """Time the slow files again in fresh processes: two copies of one library can differ by a few percent in one
     process (where their code lands in memory), but that changes from process to process; a real slowdown does not."""
     import subprocess
     import tempfile
-    keep = {(r["image"], r["kind"]) for r in slow}
+    keep = {case_key(r) for r in slow}
+    # --only selects paths, so each child also times the other sets, routes and models for those paths.
+    paths = {r["image"] for r in slow}
+    expected = {case_key(r): r["status"] for r in results if r["image"] in paths}
     with tempfile.TemporaryDirectory() as tmp:
         only = Path(tmp) / "only.txt"
-        only.write_text("\n".join(sorted({r["image"] for r in slow})) + "\n")
+        only.write_text("\n".join(sorted(paths)) + "\n")
         for i in range(args.recheck_processes):
             out = Path(tmp) / f"recheck{i}.jsonl"
             cmd = [sys.executable, __file__, "--base", str(args.base), "--candidate", str(args.candidate),
                    "--fixtures", str(args.fixtures), "--sets", args.sets, "--format", args.format, "--route", args.route,
-                   "--only", str(only), "--out", str(out), "--recheck-processes", "0", "--gate", str(args.gate),
+                   "--groups", args.groups, "--only", str(only), "--out", str(out),
+                   "--recheck-processes", "0", "--gate", str(args.gate),
                    "--rounds", str(args.rounds), "--confirm-rounds", str(args.confirm_rounds),
                    "--recheck", str(args.recheck), "--min-sample-us", str(args.min_sample_us),
                    "--stream-config", str(args.stream_config)] + (["--tokenize"] if args.tokenize else []) \
                 + (["--candidate-first"] if i % 2 == 0 else [])
-            subprocess.run(cmd, stdout=subprocess.DEVNULL, check=False)
-            rows = [json.loads(l) for l in out.read_text().splitlines()]
-            again = {(r["image"], r["kind"]) for r in rows if r["record"] == "case" and r["status"] == "ok"
-                     and r["change_percent"] > args.gate and r["slower_rounds"] >= CONSISTENT}
+            child = subprocess.run(cmd, stdout=subprocess.DEVNULL, check=False)
+            rows, again = read_recheck(out, child.returncode, expected, args.gate)
             for r in rows:
-                if r["record"] == "case":
-                    print(json.dumps(dict(r, record="recheck", process=i + 1)), file=output)
+                print(json.dumps(dict(r, record="recheck", process=i + 1)), file=output)
             keep &= again
-    return [r for r in slow if (r["image"], r["kind"]) in keep]
+    return [r for r in slow if case_key(r) in keep]
 
 
 def summarize(results, gate):
@@ -356,8 +389,7 @@ def summarize(results, gate):
                         median_percent=median(r["change_percent"] for r in timed) if timed else None,
                         worst_percent=worst["change_percent"] if worst else None,
                         worst_image=worst["image"] if worst else None))
-    slow = sorted((r for r in results if r["status"] == "ok" and r["change_percent"] > gate
-                   and r["slower_rounds"] >= CONSISTENT),
+    slow = sorted((r for r in results if is_slow(r, gate)),
                   key=lambda r: -r["change_percent"])
     exceptions = [r for r in results if r["status"] not in ("ok", "refused")]
     return dict(groups=out, slow=slow, exceptions=exceptions)
@@ -377,10 +409,10 @@ def report(summary, gate):
     for r in summary["exceptions"]:
         print(f"EXCEPTION {r['status']}: {r['image']} {r['kind']} {r.get('base_candidate', r.get('code'))}")
     for r in summary["slow"]:
-        print(f"SLOWER {r['change_percent']:+.1f}% ({r['slower_rounds']:.0%} of blocks) {r['image']} {r['kind']}"
+        print(f"SLOWER {r['change_percent']:+.1f}% ({r['slower_rounds']:.0%} of blocks) {r['set']}/{r['image']} {r['kind']}"
               f"{' ' + r['model'] if r['model'] else ''} (base {r['base_ns'] / 1e6:.3f} ms)")
     verdict = "FAIL" if summary["exceptions"] or summary["slow"] else "pass"
-    print(f"{verdict}: {len(summary['exceptions'])} exceptions, {len(summary['slow'])} files slower than {gate:g}%")
+    print(f"{verdict}: {len(summary['exceptions'])} exceptions, {len(summary['slow'])} cases slower than {gate:g}%")
 
 
 if __name__ == "__main__":

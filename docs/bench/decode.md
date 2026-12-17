@@ -124,11 +124,13 @@ Every file is timed on both builds in one process, on two routes:
 - A file still more than 2% slower, and slower in at least 80% of its blocks, is timed again in two fresh
   processes. The first of those loads the candidate library before the base.
 
-**Pass or fail:** a file fails only if it stays slower in all three runs. Where a library lands in memory moves
-its speed by a few percent with no code change at all. On Zen 5, two byte-identical library files measured 2–6%
-apart on about 40 JPEGs in every process, because Linux keeps a file's pages at the same physical addresses from run
-to run. So each process times fresh copies of both libraries, and the rechecks load them in both orders. Across those
-three runs, that kind of difference does not repeat. A real slowdown does.
+**Pass or fail:** the same set, image path, route and model must be slower in all three runs. A failed or
+incomplete recheck stops the run without a completion record; it cannot clear a slowdown.
+
+Placement in memory can affect speed even when the code is unchanged. On Zen 5, two byte-identical libraries
+measured 2–6% apart on about 40 JPEGs because Linux kept each file's pages at the same physical addresses
+between runs. Each process therefore times fresh copies of both libraries, and the rechecks load them in both
+orders. This reduces the chance of mistaking a placement effect for a regression.
 
 **How the gate was tested:**
 - **One library against a copy of itself:** passes.
