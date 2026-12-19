@@ -29,6 +29,8 @@ minimax-t01    minimaxt01       ece04384257543dd1c1312991b6042efdc5be09103729a62
 minimax-m1     minimaxm1        369f547b736fad84af7c5bd8523ab1414b7116b5d167d84a10cf37c45dc79348 compiles
 minimax-m2     minimaxm2        757622126525aeeb131756849d93298070ff3f0319c455ec8c5bb0f6b1cebbe8 compiles
 minimax-m3     minimaxm3        bb1f1626cf01448f1e3b6036d0a061ffc66c91d9046aada14ea23a5441b5ad6e compiles
+# sarvam-30b (tests/spm/pins.json): gemma's shape, the no-op Split's pattern spelled as a one-char Regex
+pre-sarvam-moe   sarvam                 b0d29b190f420d6b5a66e3307954605e8b8d9e871e842cbb994a8e80bd38ddcd compiles
 # 2026-10-04: deepseek, the dsv3 template (docs/templates/dsv3.md)
 deepseek-v3    dsv3             621ac2e32d0dba658404412318818aaa8ce8cda492e59830109d8da6b517fb41 compiles
 deepseek-r1    dsr1             ecb6f9fc369894346f0511f4074ca75cee5cd5f3b06d02f1ba35fcd39f8e121d compiles

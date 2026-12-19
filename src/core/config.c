@@ -1178,12 +1178,20 @@ static uint32_t meta_op(const toks_spm_op *o)
 }
 
 /* a Split pre-tokenizer that never cuts: invert false, a one-char pattern the normalizer's last step replaces
- * everywhere by a content without that char, and no Metaspace (which writes new chars) */
+ * everywhere by a content without that char, and no Metaspace (which writes new chars). The pattern is a String, or
+ * a Regex of one char that oniguruma reads as itself (sarvam's " "): no ascii punctuation, which holds its
+ * metacharacters. */
 static int split_is_noop(const jv *sp, const toks_spm_text *tx)
 {
     const jv *pat = toks_jv_get(sp, "pattern"), *inv = toks_jv_get(sp, "invert"), *beh = toks_jv_get(sp, "behavior");
+    const jv *str = (pat != NULL && pat->type == JV_OBJ) ? toks_jv_get(pat, "String") : NULL;
+    const jv *re = (pat != NULL && pat->type == JV_OBJ && str == NULL) ? toks_jv_get(pat, "Regex") : NULL;
     toks_spm_str p;
-    if (set_str(&p, (pat != NULL && pat->type == JV_OBJ) ? toks_jv_get(pat, "String") : NULL) != 0 || !one_char(&p) ||
+    if (re != NULL && re->type == JV_STR && re->s_len == 1u && re->s[0] != 0x20u && (re->s[0] < '0' || re->s[0] > 'z' ||
+        (re->s[0] > '9' && re->s[0] < 'A') || (re->s[0] > 'Z' && re->s[0] < 'a'))) {
+        return 0;                                               /* one ascii char that is not a letter, a digit or ' ' */
+    }
+    if (set_str(&p, (str != NULL) ? str : re) != 0 || !one_char(&p) ||
         beh == NULL || beh->type != JV_STR || tx->n_norm == 0u || (!toks_jnull(inv) && !(toks_jbool(inv) && inv->num == 0))) {
         return 0;
     }
