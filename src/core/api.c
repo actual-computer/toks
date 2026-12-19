@@ -168,6 +168,20 @@ static void k5_run(const toks_ctx *ctx, toks_scratch *h, const uint8_t *text, ui
     e->n += m;
 }
 
+/* the piece p[0, m) by its merges alone, whatever vhash and the words table hold: K6's c twin on the tables with the
+ * whole-piece probes off (bpe_build.c certifies its entries the same way), ids into the bounce, then out */
+static void k6_merges(const toks_ctx *ctx, toks_scratch *h, const uint8_t *p, uint32_t m, emit *e)
+{
+    uint8_t *s = (uint8_t *)(uintptr_t)h->base;
+    toks_tables t = ctx->t;
+    t.flags &= ~(uint32_t)(TOKS_TF_IGNORE_MERGES | TOKS_TF_PROBE_LONG | TOKS_TF_PROBE_ASCII);
+    uint32_t *bounce = (uint32_t *)(void *)toks_scr_p(h, s + h->off_bounce);
+    toks_k6_args k6 = { p, m, bounce, toks_scr_p(h, s + h->off_work), h->off_bounce - h->off_work - ctx->scr_extra, 0u, 0u, 0u };
+    uint64_t n = toks_k6_bpe_c(&t, &k6), left = (e->n < e->cap) ? e->cap - e->n : 0u;
+    if (left != 0u) { toks_cpy(e->out + e->n, bounce, (left < n ? left : n) * 4u); }
+    e->n += n;
+}
+
 static int dropped(const toks_ctx *ctx, uint8_t c) { return (ctx->drop[c >> 3] >> (c & 7u)) & 1u; }
 
 static int any_dropped(const toks_ctx *ctx, const uint8_t *p, uint64_t n)
@@ -179,7 +193,12 @@ static int any_dropped(const toks_ctx *ctx, const uint8_t *p, uint64_t n)
 }
 
 /* a K3 round seg[pos, ends[n - 1]) holding a byte the vocab lacks (ctx->has_drop; config.c): clean pieces through
- * K5 as usual, a dirty one compacted (the norm region, or in place) into one K5 piece (kernels.md §7 "Dropped") */
+ * K5 as usual, a dirty one compacted (the norm region, or in place) into one K5 piece (kernels.md §7 "Dropped").
+ * Under the file's ignore_merges (ctx->drop_im; no unk then, config.c) hf looks the dirty piece up whole first, the
+ * dropped bytes' chars in it (a vocab string may hold a char the vocab lacks alone), and only then drops them and
+ * merges: the lookup is vhash's (every model token is there under ignore_merges), and the bytes left go through
+ * their merges alone (k6_merges: K5 would answer a vocab string's bytes with its id, which hf gives only the piece
+ * as it stood). */
 static void run_drop(const toks_ctx *ctx, toks_scratch *h, const uint8_t *seg, uint64_t pos, const uint32_t *ends,
                      uint64_t n, emit *e)
 {
@@ -195,7 +214,13 @@ static void run_drop(const toks_ctx *ctx, toks_scratch *h, const uint8_t *seg, u
         }
         if (j == n) { break; }
         uint8_t *dst = in_norm ? (uint8_t *)(uintptr_t)(seg + st) : norm;
-        uint32_t m = 0u, unk = 0u;
+        uint32_t m = 0u, unk = 0u, whole = 0u;
+        if (ctx->drop_im != 0u && bpe_vhash_find(&ctx->t, seg + st, ends[j] - st, &whole)) {
+            emit1(e, whole);
+            st = ends[j];
+            i = j + 1u;
+            continue;
+        }
         for (uint64_t k = st; k < ends[j]; k++) {      /* bound: the piece */
             if (!dropped(ctx, seg[k])) {
                 dst[m++] = seg[k];
@@ -207,7 +232,8 @@ static void run_drop(const toks_ctx *ctx, toks_scratch *h, const uint8_t *seg, u
                 unk = 1u;
             }
         }
-        if (m != 0u) { k5_run(ctx, h, dst, m, &m, 1u, 0u, e); }
+        if (m != 0u && ctx->drop_im != 0u) { k6_merges(ctx, h, dst, m, e); }
+        else if (m != 0u) { k5_run(ctx, h, dst, m, &m, 1u, 0u, e); }
         st = ends[j];
         i = j + 1u;
     }

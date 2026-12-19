@@ -244,8 +244,11 @@ hf (models/bpe/model.rs merge_word), per char of the piece: a vocab char is a sy
 unk first); else with byte_fallback the char's utf-8 bytes as "<0xXX>" tokens when all exist (added at once,
 a pending unk not flushed first); else with unk_token a pending unk (fused with the previous one under
 fuse_unk); else nothing: the char vanishes and its neighbours become adjacent, so they can merge. The
-pre-tokenizer saw the byte (splitting is unchanged); ignore_merges would look the whole piece up first
-(no census file combines it with missing bytes).
+pre-tokenizer saw the byte (splitting is unchanged). ignore_merges looks the whole piece up first
+(tokenize_with_cache: vocab.get of the piece as it stands, its missing chars in it; a vocab string may hold a
+char the vocab lacks alone), and only a piece that is no vocab string goes on to merge_word, which never looks
+anything up again. No census file combines it with missing bytes; granite-embedding-97m-multilingual-r2 does
+(00 04..07 0B 0C 0E..1A 1C..1F and the leads F1 F2 F4, unk_token null).
 
 So what toks must emit, unk_token null and byte_fallback off (every census case but Spark-X, whose missing
 bytes are unreachable, and LLaMmlein): for each piece, the bpe of the piece with those bytes removed; a
@@ -262,14 +265,18 @@ the alphabet char's utf-8, merges over the whole symbol list) equals hf on LLaMm
 reachable missing bytes): 0 differing.
 
 Implemented in the driver (maintainer, 2026-10-04: no kernel change, a load-time flag): config.c accepts a
-byte-level vocab missing some byte chars when unk_token is null, byte_fallback off and ignore_merges off (else
-refused by name: an unk / byte_fallback emits for the char, and ignore_merges would look the uncompacted piece up
-first), and marks the dropped bytes (cfg->drop, ctx->drop / has_drop); bpe_build leaves their byte2id unset. For
+byte-level vocab missing some byte chars when byte_fallback is off, with unk_token null or (ignore_merges off)
+set (else refused by name: byte_fallback emits for the char, and so does an unk under ignore_merges), and marks the
+dropped bytes (cfg->drop, ctx->drop / has_drop); bpe_build leaves their byte2id unset. For
 such a tokenizer only, api.c's run_text checks each K3 round for a dropped byte (a plain loop; real text rarely
 holds one); a round without one goes to K5 / K6 as before; in a round with one, clean pieces go to K5 in runs and
 each dirty piece is compacted into the scratch's norm region (in place when NFC already wrote the segment there;
 the scratch keeps that region for has_drop tokenizers) and encoded as one K5 piece; an all-dropped piece emits
-nothing and never reaches K5. K5 / K6 and their asm are untouched. toks_pieces is unchanged (the pre-tokenizer saw
+nothing and never reaches K5. Under the file's ignore_merges (ctx->drop_im) a dirty piece is first looked up
+whole in vhash, which holds every model token then, and, when it is none, its compacted bytes go through K6's c
+twin with the whole-piece probes off (k6_merges: the merges alone, as bpe_build.c certifies its entries; K5 would
+answer the bytes of a vocab string with its id, which hf gives only the piece as it stood). K5 / K6 and their asm
+are untouched. toks_pieces is unchanged (the pre-tokenizer saw
 the bytes). For toks's byte input (SPEC §3.3) the same rule drops an ill-formed byte whose char is missing.
 
 Proof: test_breadth fixtures drop_gpt2 (VT, EOT, A9, F1 missing; gpt-2 pattern) and drop_nfc (CR and A9 missing;
@@ -278,6 +285,13 @@ the split planner over them; the real files pythia-160m / -14m, OLMoE-1B-7B-0125
 english-r2 and ModernBERT-base (pinned in fetch_tokenizers.py; ModernBERT in test_e2e) now load and match hf on the
 light check. The census files with reachable missing bytes (SmolLM, falcon, bloom, Hy3, PowerMoE, tiny_starcoder)
 load too, with their pre-tokenizers (census/coverage.json; falcon on the generic engine).
+
+Under ignore_merges: test_breadth fixture drop_im (drop_gpt2's missing bytes; a vocab string holding A9's char, one
+of two EOT chars, and one whose bytes are what "hello\u00e9world" leaves, which no merge makes; both mutants, no
+whole-piece lookup and K5 for the bytes left, fail it). granite-embedding-97m-multilingual-r2 against hf 0.23.2 on
+an arm64 mac, neon and TOKS_TIER=scalar, 0 diffs: tests/data/breadth/diff.sh real with 200,000 texts (the chars
+whose bytes the vocab lacks mixed in: diff.py missing_chars), tests/parity/run.py on gen_cases.py --quick
+(2,010,586 cases), vocab_sweep.py, and 300,000 encodes of vocab strings with a missing char inserted.
 
 
 5\. SmolLM's digits-gpt2 chain (P13)

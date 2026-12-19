@@ -294,6 +294,14 @@ DIGITS = {
 for _k, (_u, _s) in DIGITS.items():
     TOKENIZERS[_k] = {"url": _u, "sha256": _s}
 
+# byte chars missing from the vocab under ignore_merges (docs/breadth.md §4)
+DROP_IM = {
+    "bpe-granite-emb-97m": ("https://huggingface.co/ibm-granite/granite-embedding-97m-multilingual-r2/resolve/d0638e6c9b1f30388df3fd3187951b547c422883/tokenizer.json",
+        "4f2842d568e2724370aec203652a42ac783c7937f8347a1a2cc7506d71f1582f"),
+}
+for _k, (_u, _s) in DROP_IM.items():
+    TOKENIZERS[_k] = {"url": _u, "sha256": _s}
+
 # the census's chains no template compiles (the generic engine, docs/algorithms/generic.md §1): one file per distinct
 # tokenizer (docs/coverage.md section 8)
 GENERIC = {

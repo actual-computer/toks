@@ -263,6 +263,16 @@ def fx_drop_gpt2():
     return tokenizer(bpe_model(drop=(0x0B, 0x04, 0xA9, 0xF1)), toks, bytelevel(ur=True))
 
 
+def fx_drop_im():
+    """drop_gpt2's missing bytes under ignore_merges (granite-embedding-97m-multilingual-r2's shape): hf looks a piece
+    up whole before it drops anything, so "\u00e9x" (C3 A9 78) is the vocab string holding A9's char although the vocab
+    lacks that char alone; a piece not in the vocab loses its missing bytes and is merged, never looked up again:
+    "hello\u00e9world" leaves the bytes of the vocab string "hello\u00c3world", which no merge makes."""
+    extra = [alpha("\u00e9x"), alpha("hello") + ALPHABET[0xC3] + alpha("world"), alpha("ab"), alpha("\x04\x04")]
+    m = bpe_model(extra_vocab=extra, ignore_merges=True, drop=(0x0B, 0x04, 0xA9, 0xF1))
+    return tokenizer(m, [added("<|endoftext|>")], {"type": "Sequence", "pretokenizers": [split(CL100K), bytelevel()]})
+
+
 def fx_drop_unk(fuse):
     """drop_gpt2's vocab with an unk_token (Spark-X2.5's shape: it lacks the 13 bytes no utf-8 text has): hf puts the
     unk in the word for a char the vocab lacks (one per char, or one per run under fuse_unk) and no merge crosses it."""
@@ -375,7 +385,7 @@ FIXTURES = {"added_opts": fx_added_opts, "spell_removed": fx_spell_removed, "spe
             "nonalpha": fx_nonalpha, "roberta": fx_roberta, "roberta_seq": fx_roberta_seq,
             "pp_shapes": fx_pp_shapes, "pp_notype": fx_pp_notype, "dup_added": fx_dup_added,
             "drop_gpt2": fx_drop_gpt2, "drop_nfc": fx_drop_nfc, "drop_unk": lambda: fx_drop_unk(False),
-            "drop_unk_fuse": lambda: fx_drop_unk(True), "trunc_pad": fx_trunc_pad,
+            "drop_unk_fuse": lambda: fx_drop_unk(True), "drop_im": fx_drop_im, "trunc_pad": fx_trunc_pad,
             "trunc_left": fx_trunc_left, "digits_gpt2": fx_digits_gpt2, "digits_p16": fx_digits_p16, "gen_falcon": fx_gen_falcon,
             "gen_behaviors": fx_gen_behaviors, "gen_groups": fx_gen_groups, "gen_bytes": fx_gen_bytes, "holes": fx_holes}
 FIXTURES.update({k: (lambda k=k: fx_tmpl_chains()[k]) for k in ("tmpl_p20", "tmpl_p21", "tmpl_p22", "tmpl_p25")})
@@ -400,6 +410,8 @@ HAND = [
     # bytes the drop fixtures lack (VT, EOT, CR, A9 inside e-acute and the copyright sign, the F1 lead)
     "a\x0bb", "\x04", "\x04\x04 x\x04", "hello\x0bworld \x0b\x0b", "caf\u00e9 \u00e9\u00e9 \u00a9 x\u00a9y",
     "cafe\u0301 e\u0301\u0301", "\U00040000x \U00040001\U00040002 y", "x\r\ny\r", "line\r\n\r\nend\r",
+    "\u00e9x x\u00e9x \u00e9xx hello\u00e9world helloworld hello\u00c3world a\u00e9b ab \x04\x04 \x04 \x04\x04\x04",
+    "hello\u00e9world", "x\nhello\u00e9world\nhello\u00e9worlds\n\u00e9x\n\u00e9xx", "\x04\x04", "\x04\x04\x04\x04",
     "\r", "\u00e9", " \x0b", "\x0b ", "<|endoftext|>\x04<|x|>\r\u00e9",
     # digits as hard cuts (digits_gpt2): whitespace runs before a digit, the 13 newer numerics, other N
     "a 1", "a  1", "a   1b", "x\t\t2", "1 2  3   4", "\U00011de0\U00011de1 a", " \U00016ff4", "x  \U00011de5y",

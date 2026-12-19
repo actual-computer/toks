@@ -97,6 +97,8 @@ mellum2        dg-mellum2       58548a346eb073e5132bf7d8ad17dc6971bca36ade378ca4
 tiny-cohere    dg-tiny-cohere   345ccf04a5257f473e331715ecc69365c5ac8fc2490923fe7155560af809ec1a compiles
 smolvlm2       dg-smolvlm2      5ece781dc8d2b2f3e2f289ca0ae50b17cfc27dd27bfe7971bb8241e0b964331a compiles
 exaone-3.5     dg-exaone35      7c7507fef57dd4daa4c37103fa656a793748e4cbceb03f808ef292d0324aab10 compiles
+# byte chars missing from the vocab under ignore_merges (docs/breadth.md 4): granite-embedding-97m-multilingual-r2
+pre-granite-97m  bpe-granite-emb-97m    4f2842d568e2724370aec203652a42ac783c7937f8347a1a2cc7506d71f1582f compiles
 # the census's chains no template compiles, on the generic engine (docs/algorithms/generic.md): P16 MiniCPM5, P19
 # DeepSeek-Coder-V2 / v1.5 / V2-Lite / natural-sql, P20 Laguna, P21 bloom, P22 LLaDA / Ling, P23 Spark-X2.5, P25 zeta,
 # P26 falcon, P28 A.X-K2, P29 deepseek-coder, P30 tiny-Cohere2
