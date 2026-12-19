@@ -16,6 +16,7 @@ Every receipt below names its command and host; the scripts live in tests/data/b
   3   RobertaProcessing (and the Bert shape)    accepted                   fixtures + real files
   4   vocabularies missing byte chars           dropped in the driver      fixtures + real files vs hf
   5   SmolLM Digits + ByteLevel(use_regex)      accepted (kernels.md A8)   model == hf, 1M texts
+  8   Replace normalizer steps (String)         rewritten per gap          fixture + real file vs hf
 ```
 
 
@@ -320,3 +321,34 @@ On 2026-10-04:
     ill-formed byte neither; an lstrip clamped to the previous split's end can leave an empty token split,
     which hf drops (the token vanishes); start > end is an hf panic, and config.c refuses the token sets that
     can reach it.
+
+
+8\. Replace normalizer steps (byte-level bpe)
+---------------------------------------------
+
+`nvidia/Nemotron-3.5-Embed-1B-BF16` (the source of llama.cpp's `nemotron-3.5-embed`) is a tekken-style byte-level
+bpe with a normalizer: Sequence[Replace("[" + U+200C -> "["), Replace("<" + U+200C -> "<")]. Its 1,000 added tokens
+are control tokens spelled "[INST]", "<s>", ...; a caller escapes one with a zero-width non-joiner after its first
+char. hf takes the added tokens (all normalized: false) out of the raw text first and normalizes each gap between
+them, so "[" + U+200C + "INST]" reaches the model as the text "[INST]" and is never the token.
+
+hf (normalizers/replace.rs, tokenizer/normalizer.rs replace): a String pattern's matches are found left to right,
+without overlap, and each is replaced by the content; a Sequence runs each step over the last one's result.
+
+toks: config.c bl_normalizer reads up to 4 such steps (cfg->rep: a String of 1..8 bytes for a String no longer), and
+api.c run_gap applies them to every gap in order (rep_run): nothing is copied for a gap no pattern occurs in; from
+the first match on the gap is rewritten in the scratch's norm region, in place there, since a content never passes
+its pattern. The model then sees the rewritten gap as one text. toks_pieces reports ends in the rewritten text, as
+for NFC (SPEC §3.5: a materializing normalizer); toks_split_points certifies no cut for such a tokenizer (a
+pattern could span one). Refused by name: a Regex pattern, a content longer than its pattern or a pattern over 8
+bytes, more than 4 steps, Replace together with NFC / NFKC, and Replace with an added token normalized: true (hf
+would match that token's replaced form in the replaced gap).
+
+Proof: tests/data/breadth/replace.json (the two steps, then "qq" -> "q", whose matches abut, and "--" -> "", a
+deletion; escaped and plain control tokens, a step's result under the next step, patterns cut short) against hf
+0.23.2: ids in every mode, piece ends, decodes, the split planner; four mutants fail it (only the first step runs,
+the in-place copy dropped, a match tested on its first two bytes only, a char skipped after a match).
+tests/data/compile/refuse.txt holds the five refused shapes. The real file on an arm64 mac, neon and
+TOKS_TIER=scalar, 0 diffs: tests/data/breadth/diff.sh real with 200,000 texts (the file's patterns mixed in:
+diff.py replace_strings), and 360,000 encodes and piece lists of texts dense in the patterns and the control tokens
+on each tier.

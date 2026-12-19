@@ -933,12 +933,28 @@ static int64_t read_steps(const jv *root, uint32_t c, uint64_t accept, steps *s,
 /* ---- byte-level bpe ---------------------------------------------------------------------------------------- */
 
 /* NFC / NFKC run (cfg->nfc: the form, norm.h; any mix of them is NFKC when one is, else NFC), no step normalizes
- * nothing (deepseek v3) */
+ * nothing (deepseek v3). Or Replace steps alone (cfg->rep, in order): a String of 1..8 bytes for a String no longer
+ * (nemotron 3.5 embed un-escapes "[" + U+200C and "<" + U+200C), so api.c run_gap rewrites a gap in place. */
 static int64_t bl_normalizer(const jv *root, toks_config *cfg, toks_err *err)
 {
     steps s;
-    int64_t r = read_steps(root, C_NORM, BIT(N_NFC) | BIT(N_NFKC), &s, err);
-    for (uint32_t k = 0; k < s.n; k++) { cfg->nfc |= (uint8_t)(s.k[k] == N_NFKC ? TOKS_NS_NFKC : TOKS_NS_NFC); }   /* bound: 16 */
+    int64_t r = read_steps(root, C_NORM, BIT(N_NFC) | BIT(N_NFKC) | BIT(N_REPLACE), &s, err);
+    for (uint32_t k = 0; r == 0 && k < s.n; k++) {              /* bound: 16 */
+        const jv *ps = NULL, *rx = NULL, *con = NULL;
+        if (s.k[k] != N_REPLACE) { cfg->nfc |= (uint8_t)(s.k[k] == N_NFKC ? TOKS_NS_NFKC : TOKS_NS_NFC); continue; }
+        (void)replace_of(s.o[k], &ps, &rx, &con);
+        if (rx != NULL) { return toks_fail(err, TOKS_E_UNSUPPORTED, "normalizer Replace Regex"); }
+        if (ps == NULL || ps->type != JV_STR || con == NULL || con->type != JV_STR) { return toks_fail(err, TOKS_E_FORMAT, "normalizer Replace fields"); }
+        if (cfg->n_rep == 4u || ps->s_len == 0u || ps->s_len > 8u || con->s_len > ps->s_len) {
+            return toks_fail(err, TOKS_E_UNSUPPORTED, "normalizer Replace (byte-level bpe: at most 4, a String of 1..8 bytes for one no longer)");
+        }
+        toks_rep *p = &cfg->rep[cfg->n_rep++];
+        memcpy(p->a, ps->s, ps->s_len);
+        if (con->s_len != 0u) { memcpy(p->b, con->s, con->s_len); }
+        p->an = (uint8_t)ps->s_len;
+        p->bn = (uint8_t)con->s_len;
+    }
+    if (r == 0 && cfg->n_rep != 0u && cfg->nfc != 0u) { r = toks_fail(err, TOKS_E_UNSUPPORTED, "normalizer Replace with NFC / NFKC (byte-level bpe)"); }
     return r;
 }
 
@@ -1128,6 +1144,9 @@ static int64_t parse_bytelevel(const jv *root, const jv *model, toks_arena *ar, 
     cfg->m_out_id = lro[2];
     /* hf matches a normalized:true token by its content's normalized form (added_vocabulary.rs normalized_cache);
      * phase 1 indexes the content as written: equal under NFC / NFKC only for a stable content */
+    for (uint32_t i = 0; i < cfg->n_added && cfg->n_rep != 0u; i++) {  /* bound: n_added; hf would match its replaced form */
+        if (cfg->added[i].normalized != 0u) { return toks_fail(err, TOKS_E_UNSUPPORTED, "normalizer Replace with an added token normalized=true (byte-level bpe)"); }
+    }
     for (uint32_t i = 0; i < cfg->n_added && cfg->nfc != 0u; i++) {    /* bound: n_added */
         uint64_t run_end = 0;
         if (cfg->added[i].normalized != 0u &&

@@ -325,6 +325,14 @@ GENERIC = {
 for _k, (_u, _s) in GENERIC.items():
     TOKENIZERS[_k] = {"url": _u, "sha256": _s}
 
+# Replace normalizer steps over byte-level bpe (api.c run_gap): "[" + U+200C -> "[" and "<" + U+200C -> "<"
+REPLACE = {
+    "nemotron35-embed": ("https://huggingface.co/nvidia/Nemotron-3.5-Embed-1B-BF16/resolve/ab4d88adee8bd90a9435da5cc3c44088d9e9faa1/tokenizer.json",
+        "b78fc125e4896d169ab6683914ba1e9515eed36a65faffa2421d4cdb3061de02"),
+}
+for _k, (_u, _s) in REPLACE.items():
+    TOKENIZERS[_k] = {"url": _u, "sha256": _s}
+
 M1A = ("gpt2", "llama3")
 TARGETS = ("glm53", "o200k", "qwen38", "gemma4", "kimik3.tiktoken", "kimik3_tokenizer_config.json",
            "kimik3_tokenization_kimi.py", "kimik31.tiktoken", "kimik31_tokenizer_config.json",

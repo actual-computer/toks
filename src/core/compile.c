@@ -411,6 +411,8 @@ int64_t toks_compile(const struct toks_config *cfg, struct toks_ctx *ctx, toks_a
     ctx->cut_chunk = cfg->cut_chunk;
     ctx->cut_run = cfg->cut_run;
     ctx->has_drop = cfg->has_drop;
+    memcpy(ctx->rep, cfg->rep, sizeof ctx->rep);
+    ctx->n_rep = cfg->n_rep;
     memcpy(ctx->drop, cfg->drop, sizeof(ctx->drop));
     ctx->drop_unk = cfg->drop_unk;
     ctx->drop_fuse = cfg->drop_fuse;
