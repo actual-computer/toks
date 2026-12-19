@@ -1092,8 +1092,8 @@ static int64_t bl_alphabet(const jv *model, toks_config *cfg, const toks_sidx *v
         cfg->drop_unk = (uint32_t)id + 1u;
         cfg->drop_fuse = (uint32_t)toks_jtrue(toks_jv_get(model, "fuse_unk"));
     }
-    if (cfg->ignore_merges != 0u) {
-        return toks_fail(err, TOKS_E_UNSUPPORTED, "model.vocab lacks byte-level alphabet chars (under ignore_merges)");
+    if (cfg->ignore_merges != 0u && cfg->drop_unk != 0u) {      /* without an unk: api.c run_drop's whole-piece lookup */
+        return toks_fail(err, TOKS_E_UNSUPPORTED, "model.vocab lacks byte-level alphabet chars (under ignore_merges, with unk_token)");
     }
     for (uint32_t b = 0; b < 256u; b++) {                       /* bound: 256 */
         if (seen[b] == 0u) { cfg->drop[b >> 3] = (uint8_t)(cfg->drop[b >> 3] | (1u << (b & 7u))); }

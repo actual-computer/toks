@@ -82,7 +82,7 @@ static const char *const CACHED[] = {
     "Qwen_Qwen3-0.6B", "bpe-distilroberta", "bpe-giga-emb", "bpe-gte-rerank-mbert", "bpe-jina5-omni",
     "bpe-llama32-fp8", "codellama", "deepseek-ai_DeepSeek-V3", "dg-exaone35", "dg-mellum2", "dg-powermoe",
     "dg-smollm-17b-w4", "dg-smollm2", "dg-smolvlm2", "dg-tiny-cohere", "dsr1", "dsv3", "dsv31", "dsv32", "dsv4",
-    "dsv41flash", "embeddinggemma", "gemma1", "gemma2", "gemma3", "gemma3n", "gemma4", "gemma4-base", "glm53", "gpt2",
+    "dsv41flash", "bpe-granite-emb-97m", "embeddinggemma", "gemma1", "gemma2", "gemma3", "gemma3n", "gemma4", "gemma4-base", "glm53", "gpt2",
     "gptoss", "granite-emb", "gx-ax-k2", "gx-bloom", "gx-dscoder-67b", "gx-dscoder-7b15", "gx-dscoder2-lite",
     "gx-dsv2-lite", "gx-falcon7b", "gx-laguna-s21", "gx-laguna-xs2", "gx-ling3", "gx-llada2-mini", "gx-llada8b",
     "gx-minicpm5", "gx-natural-sql", "gx-spark-x25", "gx-tiny-cohere2", "gx-zeta21", "llama1", "llama2", "llama3",
