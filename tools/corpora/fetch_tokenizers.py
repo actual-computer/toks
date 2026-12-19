@@ -325,13 +325,44 @@ GENERIC = {
 for _k, (_u, _s) in GENERIC.items():
     TOKENIZERS[_k] = {"url": _u, "sha256": _s}
 
+# the source repos of llama.cpp's pre-tokenizer names (the models list of its convert_hf_to_gguf_update.py) whose file
+# toks 0.4.0 refused: the ones that load since (id holes: docs/breadth.md §1.6; missing byte chars under ignore_merges:
+# §4; the generic engine's later rows: docs/algorithms/generic.md §1; sarvam-30b is tests/spm/pins.json's) and, as
+# rf-*, the ones still refused, each by the feature tests/data/targets/ledger.txt names
+LLAMA_PRE = {
+    "bpe-xenova-gpt4": ("https://huggingface.co/Xenova/gpt-4/resolve/1d9f1f1b1fae88c0e4df1dab0a397f8de6229075/tokenizer.json",
+        "239eb2359f79c38497476671aaa835e01fb43d42743c612a8514a0dfa2ac93a2"),
+    "bpe-xenova-gpt4o": ("https://huggingface.co/Xenova/gpt-4o/resolve/7956d98f2a83b2751a98ea7136fdf7fe6cf54e69/tokenizer.json",
+        "43a3ad4618a6a938f8c2614154ea10c31ad53a62d5683ae0b0e6133575cef07e"),
+    "gx-k2-horizon-36b": ("https://huggingface.co/IFM/K2-Horizon-36B/resolve/920c221b923a368a4d293c4652f6686b4c7fdb13/tokenizer.json",
+        "2fa69519ff1ee3ee55ac50927b00058e88b9eb90802fabaf3c6b05804601c53b"),
+    "gx-k2-horizon-09b": ("https://huggingface.co/IFM/K2-Horizon-0.9B/resolve/d667db32e733f611f7451679bda97bbd1baa710f/tokenizer.json",
+        "7a42bd219df0b747f000ca3e39f8eca9b93e965707e8be0b6603cac56aaad738"),
+    "gx-youtu-2b": ("https://huggingface.co/tencent/Youtu-LLM-2B/resolve/d69af0fc88814aafe7528eda55b63283c7790931/tokenizer.json",
+        "2885591ad59de23306329eb64e179951e6f21ea1a6d1f9dc1dca83cf558ef31c"),
+    "gx-raon-mini": ("https://huggingface.co/KRAFTON/Raon-1-mini-preview/resolve/1397fd82fa2a526f3a7150c3728f72944c4e4269/tokenizer.json",
+        "47752d33008f5dd7cc91d875f1b798d1f1ad8f6a0e84aac9e67cbb49f9da16af"),
+    "gx-olmo2-superbpe": ("https://huggingface.co/UW/OLMo2-8B-SuperBPE-t180k/resolve/695ddc45fcb484a86f75e6c7ccd38e9aab3a4b50/tokenizer.json",
+        "c59b266e1dc9a768b2d69493c3f6eb3e46db7deb723411c958fe65ee06c28533"),
+    "rf-trinity": ("https://huggingface.co/arcee-ai/Trinity-Tokenizer/resolve/60d72a84739975393ceced7ea08e95e1dacaedf4/tokenizer.json",
+        "606b0740c5d8940dbee3268e05beaa3e34f4e43bc7df153681122f8fcc78e134"),
+    "bpe-granite-emb-97m": ("https://huggingface.co/ibm-granite/granite-embedding-97m-multilingual-r2/resolve/d0638e6c9b1f30388df3fd3187951b547c422883/tokenizer.json",
+        "4f2842d568e2724370aec203652a42ac783c7937f8347a1a2cc7506d71f1582f"),
+    "rf-jina-rerank-v1-tiny": ("https://huggingface.co/jinaai/jina-reranker-v1-tiny-en/resolve/aca45de6945b5dc6399abcd2a9c55ded5dc9111f/tokenizer.json",
+        "0046da43cc8c424b317f56b092b0512aaaa65c4f925d2f16af9d9eeb4d0ef902"),
+    "rf-minerva-7b": ("https://huggingface.co/sapienzanlp/Minerva-7B-base-v1.0/resolve/ff16836b81e75ae299c01fd6c797115c9935907d/tokenizer.json",
+        "57d3a8009b39c0e745974f13953af40b6b2852cdb32470130e82d23d10f647db"),
+}
+for _k, (_u, _s) in LLAMA_PRE.items():
+    TOKENIZERS[_k] = {"url": _u, "sha256": _s}
+
 M1A = ("gpt2", "llama3")
 TARGETS = ("glm53", "o200k", "qwen38", "gemma4", "kimik3.tiktoken", "kimik3_tokenizer_config.json",
            "kimik3_tokenization_kimi.py", "kimik31.tiktoken", "kimik31_tokenizer_config.json",
            "kimik31_tokenization_kimi.py", "qwen1-72b.tiktoken", "qwen1-72b_tokenizer_config.json",
            "qwen1-72b_tokenization_qwen.py", "llama3", "llama31meta", "llama4", "nemotron3-4b", "nemo3nano30b",
            "nemotron3-omni", "nemonano2", "nemonano2vl", "minimaxt01", "minimaxm1", "minimaxm2", "minimaxm3",
-           "dsv3", "dsr1", "dsv31", "dsv32", "dsv4", "dsv41flash") + WORDPIECE + UNIGRAM + tuple(TRUNC) + tuple(DIGITS) + tuple(GENERIC)
+           "dsv3", "dsr1", "dsv31", "dsv32", "dsv4", "dsv41flash") + WORDPIECE + UNIGRAM + tuple(TRUNC) + tuple(DIGITS) + tuple(GENERIC) + tuple(LLAMA_PRE) + ("sarvam",)
 
 
 def sha256_file(path: str) -> str:
