@@ -2,12 +2,14 @@
 #include "core.h"
 #include "config.h"
 #include "../gen/ucd_flags.h"
+#include "../gen/rx_scripts.h"
 
 enum { G_CHAR, G_SPLIT, G_JMP, G_ASSERT, G_LOOK, G_MATCH };          /* generic.md §2; x, y relative to the pc */
 enum { A_BOL, A_EOL, A_BOS, A_EOS, A_EOSNL, A_WB, A_NWB };           /* ^ $ \A \z \Z \b \B */
 enum { GS_RX = 8, GS_PRED = 9 };                                     /* a regex step, a char-predicate step */
 #define G_MAX_STEP 512u                  /* code per step: the VM's lists (toks_gen_scr) */
 #define G_INF      0xFFFFFFFFu
+#define G_LOOKS    3u                    /* thread-list levels: the step's, a lookahead's, a lookahead's inside it */
 #define RX_INS     4096u
 #define RX_CLS     512u
 #define RX_RNG     8192u
@@ -15,7 +17,7 @@ enum { GS_RX = 8, GS_PRED = 9 };                                     /* a regex 
 
 typedef struct gins { uint8_t op, a; uint16_t rsv; int32_t x, y; } gins;         /* G_CHAR: x = class */
 typedef struct gcls { uint32_t ascii[4], r0, nr; uint16_t mask, neg; } gcls;     /* ascii bitmap after neg */
-typedef struct gstep { uint8_t kind, beh, inv, bytes; uint32_t pmask, pc0, len; } gstep;
+typedef struct gstep { uint8_t kind, beh, inv, bytes; uint32_t pmask, pc0, len; } gstep;   /* GS_RX: pmask 1 = it can match "" */
 struct toks_gen { uint32_t n_steps, n_ins, n_cls, n_rng, max_ins, rsv; gstep step[16]; };   /* then code, classes, ranges */
 /* the compiler's work: its own block for the call (a small file's parse arena never holds it), the program alone
  * goes to the arena, at most toks_gen_max_bytes (config.h's bound counts it) */
@@ -29,7 +31,7 @@ typedef struct gwork { gins ins[RX_INS]; gcls cls[RX_CLS]; uint32_t rng[2u * RX_
 
 typedef struct rx {
     const uint8_t *s;
-    uint32_t n, i, ni, nc, nr, icase, inlook, depth;
+    uint32_t n, i, ni, nc, nr, icase, inlook, depth;   /* inlook: the lookaheads around the position */
     gins *ins;
     gcls *cls;
     uint32_t *rng;
@@ -70,7 +72,20 @@ static int add_range(rx *r, uint32_t lo, uint32_t hi)
     return 0;
 }
 
-/* a class escape (\s \d \w \p{..}; upper case negated: *mask, *neg) -> 1; a literal escape (*lit) -> 0 */
+/* the hex digits at the position, at most max of them: their count (0: none), the value in *v */
+static uint32_t hex(rx *r, uint32_t max, uint32_t *v)
+{
+    uint32_t k = 0u;
+    for (*v = 0u; k < max && r->i < r->n; k++, r->i++) {                /* bound: max <= 8 */
+        uint32_t c = r->s[r->i], d = c - '0' <= 9u ? c - '0' : (c | 0x20u) - 'a' <= 5u ? (c | 0x20u) - 'a' + 10u : 16u;
+        if (d == 16u) { break; }
+        *v = *v << 4 | d;
+    }
+    return k;
+}
+
+/* a class escape (\s \d \w \p{..}; upper case negated: *mask, *neg) -> 1; a script (\p{Hangul}: *lit its index in
+ * toks_rx_scripts, *neg) -> 2; a literal escape (*lit) -> 0 */
 static int esc(rx *r, uint32_t c, uint16_t *mask, uint16_t *neg, uint32_t *lit)
 {
     static const char *const PN[11] = { "L", "Lu", "Ll", "Lt", "Lm", "Lo", "M", "N", "P", "S", "Nd" };
@@ -90,6 +105,24 @@ static int esc(rx *r, uint32_t c, uint16_t *mask, uint16_t *neg, uint32_t *lit)
     for (uint32_t k = 0; u == 'p' && peek(r) == '{' && e < r->n && k < 11u; k++) {   /* bound: 11 names */
         uint32_t l = (k >= 1u && k <= 5u) || k == 10u ? 2u : 1u;
         if (l == e - r->i - 1u && memcmp(r->s + r->i + 1u, PN[k], l) == 0) { r->i = e + 1u; *mask = PM[k]; return 1; }
+    }
+    for (uint32_t k = 0; u == 'p' && peek(r) == '{' && e < r->n && k < TOKS_RX_SCRIPTS_N; k++) {   /* bound: the scripts */
+        const char *nm = toks_rx_scripts[k].name;
+        uint32_t l = e - r->i - 1u;
+        if (l < sizeof toks_rx_scripts[k].name && nm[l] == 0 && memcmp(r->s + r->i + 1u, nm, l) == 0) { r->i = e + 1u; *lit = k; return 2; }
+    }
+    /* \uHHHH (four digits), \x{H..} (a code point), \xH or \xHH below 0x80 (from there oniguruma reads a raw byte) */
+    if (c == 'u' || c == 'x') {
+        uint32_t brace = (uint32_t)(c == 'x' && peek(r) == '{'), v = 0u;
+        r->i += brace;
+        uint32_t k = hex(r, c == 'u' ? 4u : brace ? 8u : 2u, &v);
+        if (k == 0u || (c == 'u' && k != 4u) || (brace && peek(r) != '}') || (c == 'x' && !brace && v >= 0x80u) ||
+            v > 0x10FFFFu || (v >= 0xD800u && v <= 0xDFFFu)) {
+            return rx_fail(r, MISS("a \\u or \\x escape that is not one code point"));
+        }
+        r->i += brace;
+        *lit = v;
+        return 0;
     }
     if ((c >= '0' && c <= '9') || (u >= 'a' && u <= 'z')) { return rx_fail(r, MISS("an escape or property outside the census's set")); }
     *lit = c;                                                           /* \- \[ \\ \. ... */
@@ -111,6 +144,16 @@ static int fold(rx *r, uint32_t lo, uint32_t hi)
     return 0;
 }
 
+/* the ranges of script k (toks_rx_scripts) into the class being read */
+static int add_script(rx *r, uint32_t k)
+{
+    const toks_rx_script *sc = &toks_rx_scripts[k];
+    for (uint32_t j = 0; j < sc->n; j++) {                              /* bound: the script's ranges */
+        if (add_range(r, toks_rx_script_ranges[sc->r0 + j][0], toks_rx_script_ranges[sc->r0 + j][1]) != 0) { return -1; }
+    }
+    return 0;
+}
+
 /* [...] after its '[': ranges and escapes; a nested class adds its members (not negated); no && */
 static int cls_items(rx *r, gcls *k)
 {
@@ -127,9 +170,13 @@ static int cls_items(rx *r, gcls *k)
         }
         if (c == '&' && peek(r) == '&') { return rx_fail(r, MISS("class intersection")); }
         int t = (c == '\\') ? (r->i < r->n ? esc(r, next_cp(r), &m, &ng, &lo) : rx_fail(r, MISS("a trailing backslash"))) : 0;
-        if (t < 0 || (t == 1 && (ng || r->icase))) { return rx_fail(r, MISS("a negated or (?i) class escape in a class")); }
+        if (t < 0 || (t >= 1 && (ng || r->icase))) { return rx_fail(r, MISS("a negated or (?i) class escape in a class")); }
         if (t == 1) {
             k->mask = (uint16_t)(k->mask | m);
+            continue;
+        }
+        if (t == 2) {
+            if (add_script(r, lo) != 0) { return -1; }
             continue;
         }
         hi = lo;
@@ -213,6 +260,7 @@ static int quant(rx *r, uint32_t s, uint32_t lo, uint32_t hi, uint32_t lazy, uin
         if (L != 1u || c.op != G_CHAR || lo > 1u || (hi != 1u && hi != G_INF) || hi == lo) {
             return rx_fail(r, MISS("a possessive quantifier beyond one class"));
         }
+        if (r->inlook + 1u >= G_LOOKS) { return rx_fail(r, MISS("lookaheads nested deeper than two")); }   /* it is one */
         int bad = (lo == 0u) ? insert(r, s, G_SPLIT, 1, 3) || emit(r, G_JMP, 0u, hi == 1u ? 4 : -2, 0) : emit(r, G_SPLIT, 0u, -1, 1);
         return bad || emit(r, G_LOOK, 1u, 2, 0) || emit(r, G_CHAR, 0u, c.x, 0) ? -1 : emit(r, G_MATCH, 0u, 0, 0);
     }
@@ -246,10 +294,10 @@ static int group(rx *r, uint32_t *zero)
         c = next_cp(r);
     }
     if (c == '=' || c == '!') {
-        if (r->inlook) { return rx_fail(r, MISS("a lookahead inside a lookahead")); }
+        if (r->inlook + 1u >= G_LOOKS) { return rx_fail(r, MISS("lookaheads nested deeper than two")); }
         look = (c == '!');
         *zero = 1u;
-        r->inlook = 1u;
+        r->inlook++;
         if (emit(r, G_LOOK, look, 0, 0) != 0) { return -1; }
     } else if (c == 'i' && peek(r) == ':') {
         r->i++;
@@ -262,7 +310,7 @@ static int group(rx *r, uint32_t *zero)
     r->depth--;
     r->icase = icase;
     if (look < 2u) {
-        r->inlook = 0u;
+        r->inlook--;
         r->ins[s].x = (int32_t)(r->ni - s);        /* the body and its G_MATCH */
         return emit(r, G_MATCH, 0u, 0, 0);
     }
@@ -291,6 +339,11 @@ static int parse_atom(rx *r, uint32_t *zero)
     a = c == 'A' ? A_BOS : c == 'z' ? A_EOS : c == 'Z' ? A_EOSNL : c == 'b' ? A_WB : c == 'B' ? A_NWB : 99u;
     if (a != 99u) { *zero = 1u; return emit(r, G_ASSERT, a, 0, 0); }
     int t = esc(r, c, &m, &ng, &lit);
+    if (t == 2) {                                                       /* a script: its ranges, negated for \P */
+        k.neg = ng;
+        if (r->icase) { return rx_fail(r, MISS("(?i) on a class escape")); }
+        return add_script(r, lit) != 0 ? -1 : emit_cls(r, &k);
+    }
     return t < 0 ? -1 : emit_one(r, lit, t == 1 ? m : 0u, t == 1 ? ng : 0u);
 }
 
@@ -329,8 +382,8 @@ static int parse_alt(rx *r)
     return 0;
 }
 
-/* 1 when code p[0, n) reaches its G_MATCH without a character (assertions passable): hf's empty matches, which the
- * engine does not model (generic.md §3) */
+/* 1 when code p[0, n) reaches its G_MATCH without a character (assertions passable): the step can match the empty
+ * string (generic.md §5: hf's empty matches) */
 static int nullable(const gins *p, uint32_t n, uint8_t *seen, uint32_t *stk)
 {
     uint32_t sp = 1u;
@@ -391,7 +444,12 @@ int64_t toks_gen_compile(const toks_gen_spec *sp, uint32_t n, toks_arena *ar, co
         while (lit && r.i < pl) { (void)emit_one(&r, next_cp(&r), 0u, 0u); }   /* a String pattern, literally */
         if (!lit && parse_alt(&r) == 0 && r.i < r.n) { (void)rx_fail(&r, MISS("an unbalanced group")); }
         if (r.bad == NULL && emit(&r, G_MATCH, 0u, 0, 0) == 0 && r.ni - q->pc0 > G_MAX_STEP) { (void)rx_fail(&r, MISS("over 512 instructions a step")); }
-        if (r.bad == NULL && (pl == 0u || nullable(r.ins + q->pc0, r.ni - q->pc0, w->seen, w->stk))) { (void)rx_fail(&r, MISS("one that matches the empty string")); }
+        if (r.bad == NULL && pl == 0u) { (void)rx_fail(&r, MISS("an empty pattern")); }
+        if (r.bad == NULL && nullable(r.ins + q->pc0, r.ni - q->pc0, w->seen, w->stk)) {
+            /* an empty match is a cut and no piece: exact where a behavior reads each element alone */
+            if (q->beh != TOKS_GB_ISOLATED && q->beh != TOKS_GB_REMOVED) { (void)rx_fail(&r, MISS("one that matches the empty string under a merging behavior")); }
+            q->pmask = 1u;
+        }
         if (r.bad != NULL) { ret = toks_fail(err, TOKS_E_UNSUPPORTED, r.bad); break; }
         q->len = r.ni - q->pc0;
         h.max_ins = q->len > h.max_ins ? q->len : h.max_ins;
@@ -417,9 +475,10 @@ int64_t toks_gen_compile(const toks_gen_spec *sp, uint32_t n, toks_arena *ar, co
 
 /* ---- the matcher: a Pike VM (priority threads = onig's leftmost-first order); steps nest as hf's (generic.md §5) */
 
-/* the per-call memory in the scratch's extra region, words of M = the longest step's code: two mark arrays (M
- * each), the step's and the lookahead's thread lists (2M pairs each), two closure stacks (2M + 2 each) */
-uint64_t toks_gen_scr(const struct toks_gen *g) { return 64u + 4u * (14u * (uint64_t)g->max_ins + 4u); }
+/* the per-call memory in the scratch's extra region, words of M = the longest step's code, per level (G_LOOKS: the
+ * step, a lookahead, a lookahead inside it): a mark array (M), two thread lists (2M pairs each), a closure stack
+ * (2M + 2) */
+uint64_t toks_gen_scr(const struct toks_gen *g) { return 64u + 4u * G_LOOKS * (7u * (uint64_t)g->max_ins + 2u); }
 
 typedef struct gvm {
     const toks_ctx *ctx;
@@ -428,12 +487,12 @@ typedef struct gvm {
     const uint8_t *t;                  /* the text unit; the current step's piece is t[a, b) */
     uint64_t len, base, a, b, pos, n;
     int ids;
-    uint32_t bytes, pc0, stamp[2];
+    uint32_t bytes, pc0, stamp[G_LOOKS];
     const struct toks_gen *g;
     const gins *ins;
     const gcls *cls;
     const uint32_t *rng;
-    uint32_t *mark[2], *list[2][2], *stk, *ends;
+    uint32_t *mark[G_LOOKS], *list[G_LOOKS][2], *stk, *ends;
 } gvm;
 
 /* the byte-level alphabet's char of byte b (gpt-2's bytes_to_unicode) */
@@ -506,7 +565,7 @@ static uint32_t add(gvm *v, uint32_t *L, uint32_t n, uint32_t pc, uint32_t st, u
         } else if (in->op == G_ASSERT) {
             if (assert_ok(v, in->a, p)) { v->stk[sp++] = pc + 1u; }
         } else if (in->op == G_LOOK) {
-            if ((uint32_t)search(v, pc + 1u, p, 1u, &d0, &d1) != in->a) { v->stk[sp++] = pc + 1u + (uint32_t)in->x; }
+            if ((uint32_t)search(v, pc + 1u, p, lk + 1u, &d0, &d1) != in->a) { v->stk[sp++] = pc + 1u + (uint32_t)in->x; }
         } else {
             L[2u * n] = pc;
             L[2u * n++ + 1u] = st;
@@ -528,7 +587,7 @@ static void next_stamp(gvm *v, uint32_t lk)
 static int search(gvm *v, uint32_t pc0, uint64_t p, uint32_t lk, uint64_t *ms, uint64_t *me)
 {
     uint32_t *cl = v->list[lk][0], *nl = v->list[lk][1], *t, *stk = v->stk, nc = 0u, nn, k = 0u, cp = 0u, found = 0u;
-    v->stk += lk * (2u * v->g->max_ins + 2u);      /* a lookahead's closures above the one that asked */
+    v->stk += (lk != 0u ? 1u : 0u) * (2u * v->g->max_ins + 2u);   /* a lookahead's closures above the one that asked */
     next_stamp(v, lk);
     for (uint32_t first = 1u;; first = 0u) {       /* bound: b - p + 1 positions */
         if (!found && (first || !lk)) { nc = add(v, cl, nc, pc0, (uint32_t)p, p, lk); }   /* a start, lowest priority */
@@ -620,14 +679,20 @@ static void piece(gvm *v, uint32_t i, uint64_t s, uint64_t e)
     }
     const gstep *st = &v->g->step[i];
     gpend q = { 0u, 0u, 0u, 0u, 0u };
-    uint64_t p = s, g = s, ms = 0u, me = 0u;
-    uint32_t k = 0u, c;
-    for (;;) {                                     /* bound: e - s (every element takes >= 1 atom) */
+    uint64_t p = s, g = s, ms = 0u, me = 0u, last = UINT64_MAX;
+    uint32_t k = 0u, c, empty = (uint32_t)(st->kind == GS_RX && st->pmask != 0u);
+    for (;;) {                                     /* bound: 2 (e - s) (an element or a retry takes >= 1 atom) */
         v->a = s;
         v->b = e;
         v->bytes = st->bytes;
         v->pc0 = st->pc0;
-        if (st->kind == GS_RX && (p >= e || !search(v, st->pc0, p, 0u, &ms, &me))) { break; }
+        if (st->kind == GS_RX && (p >= e || !search(v, st->pc0, p, 0u, &ms, &me))) { break; }   /* (an empty match at e cuts nothing) */
+        if (empty && ms == me && me == last) {     /* onig's find_iter: an empty match where the last match ended is */
+            (void)atom(v, p, &k);                  /* not one; it searches again one char on */
+            p += k;
+            continue;
+        }
+        last = me;
         while (st->kind == GS_PRED && p < e) {     /* bound: e - p: the next char of the predicate's set */
             c = atom(v, p, &k);
             if (c < 0x110000u ? (toks_ucd_flags(c) & st->pmask) != 0u : st->pmask == TOKS_UCD_PUNC) { break; }
@@ -653,10 +718,11 @@ void toks_gen_run(const toks_ctx *ctx, toks_scratch *h, const uint8_t *seg, uint
     const struct toks_gen *g = ctx->gen;
     uint32_t M = g->max_ins, *w = (uint32_t *)(uintptr_t)toks_align64((uint64_t)(uintptr_t)toks_scr_p(h,
                                          (uint8_t *)(uintptr_t)(h->base + h->off_bounce - ctx->scr_extra)));
-    gvm v = { ctx, h, e, seg, len, base, 0u, 0u, 0u, 0u, ids, 0u, 0u, { 0u, 0u }, g, G_INS(g), G_CLS(g), G_RNG(g),
-              { w, w + M }, { { w + 2u * M, w + 4u * M }, { w + 6u * M, w + 8u * M } }, w + 10u * M,
+    gvm v = { ctx, h, e, seg, len, base, 0u, 0u, 0u, 0u, ids, 0u, 0u, { 0u, 0u, 0u }, g, G_INS(g), G_CLS(g), G_RNG(g),
+              { w, w + M, w + 2u * M },
+              { { w + 3u * M, w + 5u * M }, { w + 7u * M, w + 9u * M }, { w + 11u * M, w + 13u * M } }, w + 15u * M,
               (uint32_t *)(void *)toks_scr_p(h, (uint8_t *)h + TOKS_SCR_HDR) };
-    memset(w, 0, (size_t)M * 8u);                  /* the two mark arrays (stamps from 1) */
+    memset(w, 0, (size_t)M * 4u * G_LOOKS);        /* the mark arrays (stamps from 1) */
     piece(&v, 0u, 0u, len);
     flush(&v);
 }
@@ -688,7 +754,7 @@ static void reach_close(const gins *p, uint32_t n, uint8_t *set, uint32_t *stk, 
 int toks_gen_piece(const struct toks_gen *g, const uint8_t *b, uint64_t n)
 {
     const gstep *st = &g->step[0];
-    if (g->n_steps != 1u || st->kind != GS_RX || st->beh != TOKS_GB_ISOLATED || st->inv || n == 0u) { return 1; }
+    if (g->n_steps != 1u || st->kind != GS_RX || st->pmask != 0u || st->beh != TOKS_GB_ISOLATED || st->inv || n == 0u) { return 1; }   /* pmask: an empty match cuts a gap anywhere */
     const gins *p = G_INS(g) + st->pc0;
     const gcls *cls = G_CLS(g);
     const uint32_t *rng = G_RNG(g);

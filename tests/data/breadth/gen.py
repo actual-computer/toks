@@ -354,6 +354,49 @@ def fx_gen_bytes():
         bytelevel(), split("[\u0121-\u0142]+"), split(r"\p{Lu}+")]})
 
 
+K2 = (r"(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\r\n\p{L}\p{N}]?(?:\p{L}|\p{M}|\u200C|\u200D)+|\p{N}{1,3}| ?[^\s\p{L}\p{N}]+[\r\n]*|"
+      r"\s*[\r\n]+|\s+(?!\S)|\s+")
+YOUTU = "\\p{Hangul}+|[\uff01\u2026\u201c\u201d\u2018\u2019\u2014\uff1a\uff1b\uff0c\u3001-\u303f\ufe30-\ufe4f]+|[\u3105-\u312f]+|[\u4e00-\u9fa5\u3040-\u309f\u30a0-\u30ff]+"
+RAON_CJK = "[\u4e00-\u9fa5\u3040-\u309f\u30a0-\u30ff]"
+RAON = (" ?" + RAON_CJK + "+| ?(?:(?:(?!" + RAON_CJK + r")\p{L})\p{M}*)+(?: (?:(?:(?!" + RAON_CJK + r")\p{L})\p{M}*)+)*|"
+        r"\p{N}{1,3}(?=(?:\p{N}{3})*(?!\p{N}))| ?[^\s\p{L}\p{N}]+[\r\n/]*|\s*[\r\n]+|\s+(?!\S)|\s+")
+
+
+def fx_gen_escapes():
+    """the generic engine's code point escapes and a script: Youtu-LLM's first split (\\p{Hangul}, literal ranges) and
+    K2-Horizon's (\\u200C, \\u200D inside a letter run), then, cutting inside their pieces, \\xHH (also as a class
+    range's ends), \\x{H..}, \\uHHHH and \\xH."""
+    return tokenizer(bpe_model(), [added("<|endoftext|>")], {"type": "Sequence", "pretokenizers": [
+        split(YOUTU), split(K2), split(r"\x41\x{e9}|[\x61-\x63]\u00e9|\x2d\x{2D}|\x9"), bytelevel()]})
+
+
+def fx_gen_scripts():
+    """the generic engine's script properties (src/gen/rx_scripts.h: oniguruma's, probed through hf), each in a class or
+    alone, then \\P{Latin} (every char outside the script) MergedWithPrevious."""
+    return tokenizer(bpe_model(), [added("<|endoftext|>")], {"type": "Sequence", "pretokenizers": [
+        split(r"\p{Hangul}+|\p{Han}+|[\p{Hiragana}\p{Katakana}]+|[\p{Cyrillic}\p{Greek}x]+|\p{Arabic}+|\p{Hebrew}+|"
+              r"[\p{Thai}\p{Devanagari}]+"),
+        split(r"\P{Latin}", "MergedWithPrevious"), bytelevel()]})
+
+
+def fx_gen_nested():
+    """the generic engine: a lookahead inside a lookahead. A possessive quantifier inside one (it compiles to a
+    lookahead of its own), an inner one met while the outer closure still holds an alternative, then Raon's split: a
+    negative lookahead in front of every letter, and digit groups whose lookahead ends in (?!\\p{N})."""
+    return tokenizer(bpe_model(), [added("<|endoftext|>")], {"type": "Sequence", "pretokenizers": [
+        split(r"x(?=y++z)|q(?=(?:a(?!b))+c)|w(?=(?:(?!b)a|c)d)"), split(RAON), bytelevel()]})
+
+
+def fx_gen_empty():
+    """the generic engine: regexes that match the empty string (hf: an empty match is a cut and no piece; oniguruma's
+    find_iter takes no empty match where the last match ended and searches on one char later). OLMo2-SuperBPE's chain
+    (Digits, then a bare lookahead before every group of three digits), a bare lookahead before a capital, a
+    Removed z* (its empty matches between the runs), and \\b or a comma, inverted."""
+    return tokenizer(bpe_model(), [added("<|endoftext|>")], {"type": "Sequence", "pretokenizers": [
+        {"type": "Digits", "individual_digits": False}, split(r"(?=(\d{3})+(?!\d))"), split(r"(?=[A-Z])"),
+        split(r"z*", "Removed"), split(r"\b|,", "Isolated", True), bytelevel()]})
+
+
 QWEN2 = CL100K.replace(r"\p{N}{1,3}", r"\p{N}")
 BLOOM = " ?[^(\\s|[.,!?\u2026\u3002\uff0c\u3001\u0964\u06d4\u060c])]+"
 
@@ -377,7 +420,9 @@ FIXTURES = {"added_opts": fx_added_opts, "spell_removed": fx_spell_removed, "spe
             "drop_gpt2": fx_drop_gpt2, "drop_nfc": fx_drop_nfc, "drop_unk": lambda: fx_drop_unk(False),
             "drop_unk_fuse": lambda: fx_drop_unk(True), "trunc_pad": fx_trunc_pad,
             "trunc_left": fx_trunc_left, "digits_gpt2": fx_digits_gpt2, "digits_p16": fx_digits_p16, "gen_falcon": fx_gen_falcon,
-            "gen_behaviors": fx_gen_behaviors, "gen_groups": fx_gen_groups, "gen_bytes": fx_gen_bytes, "holes": fx_holes}
+            "gen_behaviors": fx_gen_behaviors, "gen_groups": fx_gen_groups, "gen_bytes": fx_gen_bytes, "holes": fx_holes,
+            "gen_escapes": fx_gen_escapes, "gen_scripts": fx_gen_scripts, "gen_nested": fx_gen_nested,
+            "gen_empty": fx_gen_empty}
 FIXTURES.update({k: (lambda k=k: fx_tmpl_chains()[k]) for k in ("tmpl_p20", "tmpl_p21", "tmpl_p22", "tmpl_p25")})
 
 HAND = [
@@ -419,12 +464,25 @@ HAND = [
     "it's 'S 'll", "a\u0301 b\u0301", "x  \n  y", "IT'S 'LL", "f(x) = y;\n",
     # bytes 7F..A0 in the byte domain (gen_bytes): DEL, C1 controls' leads and continuations, 0x96 (U+2016 = E2 80 96)
     "a\u2016b", "\u2016\u2016 x", "AB\u2016CD", "\x7f\u0080\u00a0", "\u20ac\u2014\u2026 x", "Q\u0096q",
+    # escapes, scripts, nested lookaheads, empty matches (gen_escapes, gen_scripts, gen_nested, gen_empty)
+    "xA\u00e9y a\u00e9b\u00e9 c\u00e9d\u00e9 A\u00eaA\u00e8", "a----b --- -", "end\t\t\t", "\tx\t\ty",
+    # the first and the last range of every script in src/gen/rx_scripts.c
+    "\u2e80\u1100\u3041\u30a1 \u0400\u0370 \u0600\u0591 \u0e01\u0900",
+    "\U00031350\uffda\U0001f200\U0001b164 a\U0001df25b \U0001e08f\U0001d200 \U0001eef0\ufb46 \u0e40\U00011b00",
+    "\ud55c\uad6d\uc5b4 \ud14d\uc2a4\ud2b8 \u3131\u3134 \u1100\uffa1",
+    "\u53f0\u7063\u3105\u3106\u3107\uff01\u2026\u201c\u201d\u3001\u303f\ufe30", "a\u200cb\u200dc \u200d x\u200c",
+    "\u0928\u092e\u0938\u094d\u0924\u0947 \u0e44\u0e17\u0e22", "\u043c\u0438\u0440 \u03a9\u0391x \u0627\u0644\u0639 \u05e2\u05d1",
+    "\u3072\u3089\u304c\u306a\u30ab\u30bf\u30ab\u30ca\u6f22\u5b57\u30fc\u3005", "\ud55c \uae00 hello \u4e16\u754c \u043a\u043e\u0442",
+    "1234567", "123456 12345 1234 123 12 1", "x1234567y 1,234,567", "\uff11\uff12\uff13\uff14 \u0663\u0664\u0665\u0666\u0667",
+    "fooBarBaz XMLHttp A", "zzazz bz z", "a,b,,c word-word", ",", "zz", "Z", "xyyz xyz xyyy xy xyy", "qac qaac qabc qaab qc", "wcd wad wbd wc wcdd wadwcd",
+    "e\u0301 a\u0300b \u65e5\u672c\u8a9e\u306e text", "the cat sat on \u4e00 mat", "x y\u0301z \u4e2da b",
 ]
 
 EDGE = (["a", "b", "z", "Z", "_", "-", ".", ",", "'", "1", "٣", "é", "ß", "汉", "\u0301", "\u200d", "\u200c",
          "\x0b", "\x04", "\r", "\u00a9", "\U00040000",
          " ", " ", " ", "  ", "\t", "\n", "\r\n", "\u00a0", "\u3000", "\u2028", "\u0085", "\u001c", "\u20ac",
-         "hello", "world", "word", "the", "and"] +
+         "hello", "world", "word", "the", "and", "\ud55c", "\u3131", "\u30ab", "\u0436", "\u05d0", "x", "y", "q", "c",
+         "zz", "B", "12", "345", ","] +
         ["<mask>", "<|end|>", "<|both|>", "[W]", "dé", " hi ", "@@", "<x>", "<y>", "<|endoftext|>", "<|x|>",
          "<s>", "</s>", "<pad>", "<unk>", "   ", "€x", "<｜begin▁of▁sentence｜>", "<a>", "<b>", "<c>", "c>", "<d>"])
 
