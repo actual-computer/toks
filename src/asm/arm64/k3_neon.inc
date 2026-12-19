@@ -260,6 +260,22 @@
         .byte   0
   .endif
 .endm
+#if !K3_O200K
+/* CODE_BLOOM b, dn: bloom (P21) ascii code table (\s + !(),.?| -> WS/NL, ' ' -> SP, 0-9 -> N if dn, else P) */
+.macro CODE_BLOOM b, dn
+  .if ((\b) == 0x0A || (\b) == 0x0D)
+        .byte   0x60
+  .elseif ((\b) == 0x20)
+        .byte   0xC0
+  .elseif ((\b) == 0x09 || (\b) == 0x0B || (\b) == 0x0C || (\b) == 0x21 || (\b) == 0x28 || (\b) == 0x29 || (\b) == 0x2C || (\b) == 0x2E || (\b) == 0x3F || (\b) == 0x7C)
+        .byte   0x40
+  .elseif ((\dn) && (\b) >= 0x30 && (\b) <= 0x39)
+        .byte   0x20
+  .else
+        .byte   0
+  .endif
+.endm
+#endif
 
 /* K3O2_SLOT c: the slot (FR + S_x) of class byte c in the o200k atom pass, 0xFF: cut (see k3_avx2.inc) */
 .macro K3O2_SLOT c
@@ -310,6 +326,20 @@ DATA k3n2_code                                  /* [b]: the class code of ascii 
         CODE    k3n2_b
         .set    k3n2_b, k3n2_b + 1
         .endr
+#if !K3_O200K
+DATA k3n2_code_bloom                            /* TOKS_TF_BLOOM without digits */
+        .set    k3n2_b, 0
+        .rept   128
+        CODE_BLOOM k3n2_b, 0
+        .set    k3n2_b, k3n2_b + 1
+        .endr
+DATA k3n2_code_bloom_n                          /* TOKS_TF_BLOOM | TOKS_TF_BLOOM_N (0-9 are N) */
+        .set    k3n2_b, 0
+        .rept   128
+        CODE_BLOOM k3n2_b, 1
+        .set    k3n2_b, k3n2_b + 1
+        .endr
+#endif
 DATA k3n2_bitidx                                /* [b]: the indices of b's set bits, ascending, 0-padded */
         .set    k3n2_b, 0
         .rept   256
@@ -596,12 +626,24 @@ DATA k3o2_slot                                  /* [class]: its slot in the atom
         b       76f
 74:     mov     w12, #1
         cbz     x16, L(na_give_up)              /* v16-v24 untouched */
-76:     ADRP_ADD x10, SYM(k3n2_code)
-        ld1     {v16.16b, v17.16b, v18.16b, v19.16b}, [x10], #64
-        ld1     {v20.16b, v21.16b, v22.16b, v23.16b}, [x10]
+76:     LOAD_CODE
         movi    v24.16b, #0x40
         cbnz    w12, L(na_give_up)
 79:     b       L(pg_ret)
+.endm
+
+/* LOAD_CODE: load the active 128-byte ascii class code table into v16-v23 */
+.macro LOAD_CODE
+        ADRP_ADD x10, SYM(k3n2_code)
+#if !K3_O200K
+        tbz     x28, #41, 82f                   /* TOKS_TF_BLOOM (bit 9 of flags) */
+        ADRP_ADD x10, SYM(k3n2_code_bloom)
+        tbz     x28, #42, 82f                   /* TOKS_TF_BLOOM_N (bit 10 of flags) */
+        ADRP_ADD x10, SYM(k3n2_code_bloom_n)
+82:
+#endif
+        ld1     {v16.16b, v17.16b, v18.16b, v19.16b}, [x10], #64
+        ld1     {v20.16b, v21.16b, v22.16b, v23.16b}, [x10]
 .endm
 
 /* SPILL: the masks the atom pass does not touch (N W NL ' ' ') wait in v4-v6 */
@@ -640,9 +682,7 @@ FUNC K3_FN
         add     x1, x22, #4
         cmp     x1, x21
         b.hi    L(slow)                         /* under 4 bytes: the twin's (kernels.h checks it first) */
-        ADRP_ADD x10, SYM(k3n2_code)
-        ld1     {v16.16b, v17.16b, v18.16b, v19.16b}, [x10], #64
-        ld1     {v20.16b, v21.16b, v22.16b, v23.16b}, [x10]
+        LOAD_CODE
         movi    v24.16b, #0x40
 L(main):
         cmp     x22, x21
@@ -1023,6 +1063,13 @@ L(w_plain):
         and     x1, x1, x6
 #endif
 L(w_gb):                                        /* (its last byte, moved back to the atom's first) */
+#if !K3_O200K
+        tst     x28, #TOKS_TP_GB_SP
+        b.eq    1f
+        and     x1, x1, x8                      /* A10: give back only U+0020 (1-byte ascii) */
+        b       9f
+1:
+#endif
         ldr     x2, SLOT(S_CONT)
         cbz     x2, 9f
         .rept   3
@@ -1033,10 +1080,10 @@ L(w_gb):                                        /* (its last byte, moved back to
 9:      orr     x4, x4, x1
         b       L(w_done)
 L(w_fix):                                       /* drop the C bit of each S run that ends at a NL */
-        mvn     x8, x3
+        mvn     x11, x3
 8:      TZ      x5, x2
         BLSR    x2, x2, x10
-        BZHI    x9, x8, x5, x10
+        BZHI    x9, x11, x5, x10
         clz     x9, x9
         neg     x9, x9
         add     x9, x9, #64
@@ -1395,6 +1442,8 @@ L(f3_next):
 L(f_done):
         add     x6, x0, x0, lsl #1              /* 2-byte letter atoms: lead and lead + 1 */
         orr     x4, x4, x6
+        tst     x28, #(TOKS_TF_BLOOM << 32)
+        csel    x2, xzr, x2, ne                 /* bloom: CJK leads are P (not L) */
         lsl     x6, x2, #3
         sub     x6, x6, x2                      /* 3-byte: lead .. lead + 2 */
         orr     x4, x4, x6

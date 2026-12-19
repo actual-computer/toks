@@ -44,20 +44,28 @@ static const variant VARIANTS[] = {
                 | TOKS_TP_WS_NL, 0u },
     { "qwen35", TOKS_TP_CONTR_CI | TOKS_TP_LPREFIX_ANY | TOKS_TP_DIGITS_1 | TOKS_TP_PUNCT_NL
                 | TOKS_TP_WS_NL, TOKS_CLASSES_MARKS_ARE_LETTERS },
+    { "bloom",  TOKS_TP_GB_SP, TOKS_CLASSES_BLOOM },
+    { "viking", TOKS_TP_GB_SP | TOKS_TP_DIGITS_1, TOKS_CLASSES_BLOOM | TOKS_CLASSES_DIGITS },
 };
 #define NVARIANTS (sizeof VARIANTS / sizeof VARIANTS[0])
 
-/* class tables: one build per distinct cls_flags (plain, marks-folded) */
-static uint8_t cls_buf[2][128 + 2 * 0x1100 + 0x1100 * 256];
-static toks_class_tables CTAB[2];
+/* class tables: one build per distinct cls_flags (plain, marks-folded, bloom, bloom+digits) */
+static uint8_t cls_buf[4][128 + 2 * 0x1100 + 0x1100 * 256];
+static toks_class_tables CTAB[4];
 static toks_tables TT[NVARIANTS];
 static int ready;
+
+static int ctab_idx(uint32_t cf)
+{
+    if ((cf & TOKS_CLASSES_BLOOM) != 0u) { return (cf & TOKS_CLASSES_DIGITS) != 0u ? 3 : 2; }
+    return (cf & TOKS_CLASSES_MARKS_ARE_LETTERS) != 0u ? 1 : 0;
+}
 
 static void build_tables(void)
 {
     if (ready) { return; }
     for (size_t v = 0; v < NVARIANTS; v++) {
-        int idx = (VARIANTS[v].cls_flags & TOKS_CLASSES_MARKS_ARE_LETTERS) != 0;
+        int idx = ctab_idx(VARIANTS[v].cls_flags);
         if (CTAB[idx].stage1 == NULL) {
             int used = toks_classes_build(VARIANTS[v].cls_flags, cls_buf[idx], sizeof cls_buf[idx],
                                           &CTAB[idx]);
@@ -237,8 +245,8 @@ static uint64_t ref_scan(const variant *v, const toks_class_tables *ct,
             }
             if (ws_nl && last_nl != 0u) { end = last_nl; }        /* A5 */
             else if (e == len) { end = e; }                        /* A6, run ends segment */
-            else if (last_start > pos) { end = last_start; }       /* A6, give back one atom */
-            else { end = e; }                                     /* A7, one atom */
+            else if (last_start > pos && ((p & TOKS_TP_GB_SP) == 0u || text[last_start] == 0x20u)) { end = last_start; }
+            else { end = e; }                                     /* A7, one atom (or A10 non-space) */
         }
 
         ends[n] = (uint32_t)end;
@@ -322,7 +330,7 @@ static void run_case(const variant *v, const toks_tables *t, const toks_class_ta
 static void case_all(const char *label, const uint8_t *text, uint64_t len)
 {
     for (size_t v = 0; v < NVARIANTS; v++) {
-        int idx = (VARIANTS[v].cls_flags & TOKS_CLASSES_MARKS_ARE_LETTERS) != 0;
+        int idx = ctab_idx(VARIANTS[v].cls_flags);
         run_case(&VARIANTS[v], &TT[v], &CTAB[idx], label, text, len);
     }
 }
@@ -560,7 +568,7 @@ int main(void)
     {
         uint64_t seed = 0x544F4B53ull;
         static const uint8_t pool[] =
-            "ab'5 !\t\r\n\xC3\xA9\xE4\xB8\xAD\xCC\x81\xC2\xA0\xF0\x9F\x98\x80\x80\xFF";
+            "ab'5 !(),.?|\t\r\n\xC3\xA9\xE4\xB8\xAD\xE2\x80\xA6\xE3\x80\x82\xCC\x81\xC2\xA0\xF0\x9F\x98\x80\x80\xFF";
         uint8_t buf[256];
         for (uint64_t len = 0; len <= 255; len++) {            /* bound: 256 lengths */
             for (uint64_t i = 0; i < len; i++) {               /* bound: len */
