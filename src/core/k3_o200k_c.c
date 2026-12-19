@@ -18,6 +18,13 @@ static uint64_t toks_o2_nd_run(const uint8_t *text, uint64_t len, uint64_t pos, 
     return cnt;
 }
 
+/* TOKS_TP_FLINT: non-ascii X carries TOKS_C_P|TOKS_C_FOLD_S; ascii X is 00-08, 0E-1F, 7F */
+static inline int toks_o2_is_x(uint32_t cp, uint8_t bc)
+{
+    return (bc & (TOKS_C_BASE_MASK | TOKS_C_FOLD_S)) == (TOKS_C_P | TOKS_C_FOLD_S) ||
+           (cp < 0x80u && (cp < 9u || cp - 14u < 18u || cp == 127u));
+}
+
 /* end of the maximal run of atoms whose class has the flag bit f (TOKS_C_LOWER, TOKS_C_HAN) from `from`. */
 static uint64_t toks_o2_flag_run(const toks_tables *t, const uint8_t *text, uint64_t len,
                                  uint64_t from, uint8_t f, uint8_t strip)
@@ -41,7 +48,8 @@ static uint64_t toks_o2_contr(const toks_tables *t, const uint8_t *text, uint64_
     uint32_t cp1, l1;
     uint8_t c1 = toks_k3_atom(t, text + p1, len - p1, &cp1, &l1, 0u);
     if (cp1 == 0x73u || cp1 == 0x53u || cp1 == 0x74u || cp1 == 0x54u ||
-        cp1 == 0x6Du || cp1 == 0x4Du || cp1 == 0x64u || cp1 == 0x44u || (c1 & TOKS_C_FOLD_S) != 0u) {
+        cp1 == 0x6Du || cp1 == 0x4Du || cp1 == 0x64u || cp1 == 0x44u ||
+        (c1 & (TOKS_C_BASE_MASK | TOKS_C_FOLD_S)) == (TOKS_C_L | TOKS_C_FOLD_S)) {
         return p1 + l1;                                 /* 's 'S 't 'T 'm 'M 'd 'D 'ſ */
     }
     uint64_t p2 = p1 + l1;
@@ -112,6 +120,7 @@ uint64_t toks_k3_scan_o200k_c(const toks_tables *t, toks_k3_args *a)
     int han = (t->tmpl_params & TOKS_TP_HAN) != 0u;
     int punc = (t->tmpl_params & TOKS_TP_PUNC_CUT) != 0u;
     int r2l = (t->tmpl_params & TOKS_TP_R2L_DIGITS) != 0u;
+    int flint = (t->tmpl_params & TOKS_TP_FLINT) != 0u;
     uint8_t strip = (han || punc) ? (uint8_t)(TOKS_C_UPPER | TOKS_C_LOWER) : 0u;
     uint8_t slash = (t->tmpl_params & TOKS_TP_NO_SLASH) != 0u ? 0x0Du : 0x2Fu;   /* '/' or a repeat of CR */
     uint64_t n = 0;
@@ -132,8 +141,25 @@ uint64_t toks_k3_scan_o200k_c(const toks_tables *t, toks_k3_args *a)
             bb1 = (uint8_t)(bc1 & TOKS_C_BASE_MASK);
         }
 
+        /* O0 Han (TOKS_TP_HAN): maximal Han run; under flint, the 7 non-L CJK code points split inside CJK */
         if (han && (bc & TOKS_C_HAN) != 0u) {
-            end = toks_o2_flag_run(t, text, len, p1, TOKS_C_HAN, strip);
+            if (!flint) { end = toks_o2_flag_run(t, text, len, p1, TOKS_C_HAN, strip); goto piece; }
+            uint8_t want = bc;
+            end = p1;
+            if (bb != TOKS_C_L && p1 < len && (bc1 & (TOKS_C_BASE_MASK | TOKS_C_HAN)) == (TOKS_C_L | TOKS_C_HAN)) {
+                end = p1 + l1; want = (uint8_t)(TOKS_C_L | TOKS_C_HAN);
+            }
+            uint64_t last = pos;
+            while (end < len) {                         /* bound: len - end */
+                uint32_t cpx, kx;
+                uint8_t bx = toks_k3_atom(t, text + end, len - end, &cpx, &kx, strip);
+                if (bx != want) {
+                    if (want == (TOKS_C_P | TOKS_C_FOLD_S | TOKS_C_HAN) &&
+                        bx == (TOKS_C_L | TOKS_C_HAN) && last > pos) { end = last; }
+                    break;
+                }
+                last = end; end += kx;
+            }
             goto piece;
         }
 
@@ -180,15 +206,35 @@ uint64_t toks_k3_scan_o200k_c(const toks_tables *t, toks_k3_args *a)
             goto piece;
         }
 
-        /* O3 punctuation: the maximal P run from c, or from c1 when c is U+0020 and c1 is P; then
-         * the maximal run of CR, LF and '/' (ascii bytes are whole atoms). */
-        if (bb == TOKS_C_P) { end = p1; }
-        else if (cp == 0x20u && bb1 == TOKS_C_P && !(punc && toks_k3_punc(cp1, bc1))) { end = p1 + l1; }
-        else { goto ws; }                               /* c is WS or NL: O4/O5/O6 */
-        while (end < len) {                             /* bound: len - end; stop before any PUNC atom under punc */
+        /* O3 punctuation (or flint's X gap): maximal P (non-PUNC under punc, non-X/mark/CJK under flint) run */
+        if (flint && bb == TOKS_C_P && toks_o2_is_x(cp, bc)) {
+            uint64_t last = pos;
+            end = p1;
+            while (end < len) {                         /* bound: len - end; maximal X gap */
+                uint32_t xcp, xk;
+                uint8_t xc = toks_k3_atom(t, text + end, len - end, &xcp, &xk, strip);
+                if (!toks_o2_is_x(xcp, xc)) {
+                    if ((xc & (TOKS_C_UPPER | TOKS_C_LOWER)) != 0u && last > pos) { end = last; }
+                    break;
+                }
+                last = end;
+                end += xk;
+            }
+            goto piece;
+        }
+        if (bb == TOKS_C_P) {
+            end = p1;
+        } else if (cp == 0x20u && bb1 == TOKS_C_P && !(punc && toks_k3_punc(cp1, bc1)) &&
+                   !(flint && (toks_o2_is_x(cp1, bc1) || (bc1 & (TOKS_C_MARK | TOKS_C_HAN)) != 0u))) {
+            end = p1 + l1;
+        } else {
+            goto ws;                                    /* c is WS or NL: O4/O5/O6 */
+        }
+        while (end < len) {                             /* bound: len - end */
             uint32_t cpx, kx;
             uint8_t bx = toks_k3_atom(t, text + end, len - end, &cpx, &kx, strip);
-            if ((bx & TOKS_C_BASE_MASK) != TOKS_C_P || (punc && toks_k3_punc(cpx, bx))) { break; }
+            if ((bx & TOKS_C_BASE_MASK) != TOKS_C_P || (punc && toks_k3_punc(cpx, bx)) ||
+                (flint && (toks_o2_is_x(cpx, bx) || (bx & (TOKS_C_MARK | TOKS_C_HAN)) != 0u))) { break; }
             end += kx;
         }
         while (end < len && (text[end] == 0x0Du || text[end] == 0x0Au || text[end] == slash)) {
@@ -197,7 +243,8 @@ uint64_t toks_k3_scan_o200k_c(const toks_tables *t, toks_k3_args *a)
         goto piece;
 
 ws:
-        end = toks_k3_ws(t, text, len, pos, 1, strip, punc ? TOKS_TP_PUNC_CUT : 0u);   /* O4/O5/O6 */
+        end = toks_k3_ws(t, text, len, pos, 1, strip,
+                         punc ? TOKS_TP_PUNC_CUT : flint ? (TOKS_TP_DIGIT_CUT | TOKS_C_HAN) : 0u);   /* O4/O5/O6 */
         if (r2l && end < len && end > pos && text[end - 1u] != 0x0Au && text[end - 1u] != 0x0Du) {
             uint32_t wcp, wk;
             uint64_t re = 0u;

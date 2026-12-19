@@ -52,8 +52,7 @@
 #define K3_TF_CJK TOKS_TF_CJK_D /* U+4E00..U+9EFF atoms: Han letters */
 #define S_CJK    S_AH
 #else
-#define S_DM     144    /* o200k block (PUNC_CUT): the ascii bytes 20-7E */
-#define LOCALS   160
+#define LOCALS   144
 #define K3_TF_CJK TOKS_TF_CJK_B /* CJK / hangul atoms: letters in both case groups */
 #define S_CJK    S_AB
 #endif
@@ -222,10 +221,15 @@
         not     r11
         mov     qword ptr [rsp + S_DX], r11
 #elif K3_O200K
-        test    byte ptr [rsp + S_PARAM + 1], TOKS_TP_PUNC_CUT >> 8
+        test    byte ptr [rsp + S_PARAM + 1], (TOKS_TP_PUNC_CUT | TOKS_TP_FLINT) >> 8
         jz      97f
-        MASK64  r11, r11d, k3a2_c01, k3a2_c20   /* 20-7E (ascii PUNC) */
-        mov     qword ptr [rsp + S_DM], r11
+        MASK64  r11, r11d, k3a2_c01, k3a2_c20   /* 20-7E (PUNC_CUT: ascii PUNC mask; FLINT: ascii X) */
+        test    byte ptr [rsp + S_PARAM + 1], TOKS_TP_FLINT >> 8
+        jz      96f
+        or      r11, rax
+        or      r11, r8
+        not     r11                             /* flint: ascii X bytes */
+96:     mov     qword ptr [rsp + S_TAILS], r11  /* S_TAILS unused before marks */
 97:
 #endif
         vpcmpeqb ymm2, ymm0, ymmword ptr [rip + SYM(k3a2_c0a)]
@@ -546,10 +550,10 @@ L(classify):
         shrx    rcx, qword ptr [rsp + S_DX], rbp
         mov     qword ptr [rsp + S_DX], rcx
 #elif K3_O200K
-        test    byte ptr [rsp + S_PARAM + 1], TOKS_TP_PUNC_CUT >> 8
+        test    byte ptr [rsp + S_PARAM + 1], (TOKS_TP_PUNC_CUT | TOKS_TP_FLINT) >> 8
         jz      98f
-        shrx    rcx, qword ptr [rsp + S_DM], rbp
-        mov     qword ptr [rsp + S_DM], rcx
+        shrx    rcx, qword ptr [rsp + S_TAILS], rbp
+        mov     qword ptr [rsp + S_TAILS], rcx
 98:
 #else
         shrx    rcx, qword ptr [rsp + S_LF], rbp
@@ -572,9 +576,12 @@ L(blk_cut):                                     /* rcx: the first atom the block
         cmp     rax, rcx
         cmovb   rcx, rax                        /* an ascii X atom (D7's gaps are the twin's) */
 #elif K3_O200K
-        test    byte ptr [rsp + S_PARAM + 1], (TOKS_TP_R2L_DIGITS >> 8)
+        test    byte ptr [rsp + S_PARAM + 1], (TOKS_TP_R2L_DIGITS | TOKS_TP_FLINT) >> 8
         jz      1f
-        tzcnt   rax, rdi                        /* first N atom: cut to twin for r2l \d{1,3}(?=(?:\d{3})*\b) */
+        mov     rax, qword ptr [rsp + S_TAILS]  /* flint: an ascii X atom cuts to twin */
+        test    byte ptr [rsp + S_PARAM + 1], TOKS_TP_R2L_DIGITS >> 8
+        cmovnz  rax, rdi                        /* r2l: first N atom cuts to twin */
+        tzcnt   rax, rax
         cmp     rax, rcx
         cmovb   rcx, rax
 1:
@@ -597,6 +604,13 @@ L(blk_cut):                                     /* rcx: the first atom the block
         andn    rcx, rdi, rcx
         mov     rbp, qword ptr [rsp + S_AH]
         andn    rcx, rbp, rcx                   /* D5: an N or CJK atom ends the region, no give-back before it */
+#elif K3_O200K
+        test    byte ptr [rsp + S_PARAM + 1], (TOKS_TP_FLINT >> 8)
+        jz      1f
+        andn    rcx, rdi, rcx
+        mov     rbp, qword ptr [rsp + S_AH]
+        andn    rcx, rbp, rcx                   /* flint: N and CJK split before Step 2, no O5 give-back */
+1:
 #elif !K3_O200K
         test    byte ptr [rsp + S_PARAM + 1], TOKS_TP_DIGIT_CUT >> 8
         jz      1f
@@ -638,7 +652,7 @@ L(blk_cut):                                     /* rcx: the first atom the block
 #if !K3_DSV3
         test    byte ptr [rsp + S_PARAM + 1], TOKS_TP_PUNC_CUT >> 8
         jz      99f
-        mov     rcx, qword ptr [rsp + S_DM]
+        mov     rcx, qword ptr [rsp + S_TAILS]
         and     rcx, rdx                        /* ascii PUNC: P & [20..7E] */
         andn    rdx, rcx, rdx
         or      rcx, qword ptr [rsp + S_AH]     /* H = non-ascii PUNC | ascii PUNC */
@@ -654,7 +668,18 @@ L(blk_cut):                                     /* rcx: the first atom the block
 1:      or      rsi, r9                         /* X: the tail's bytes, CR LF / (NO_SLASH: CR LF) */
         mov     rcx, qword ptr [rsp + S_AM]
         and     rcx, rax                        /* marks */
+#if !K3_DSV3
+        test    byte ptr [rsp + S_PARAM + 1], (TOKS_TP_FLINT >> 8)
+        jz      2f
+        or      rbp, rcx                        /* flint: [\p{P}\p{S}] excludes \p{M}, so marks always join C */
+        andn    rdx, rcx, rdx
+        jmp     3f
+2:      test    rcx, rcx
         jnz     L(o2_marks)
+3:
+#else
+        jnz     L(o2_marks)
+#endif
         lea     rcx, [rdx + rdx]
         and     rcx, r9                         /* no marks: a P run that a CR or LF follows is O3's */
 #if K3_DSV3

@@ -66,6 +66,7 @@
 #define TOKS_TP_NO_SLASH       0x100u /* the punctuation tail is [\r\n]*, not [\r\n/]* */
 #define TOKS_TP_PUNC_CUT       0x1000u /* hf Punctuation(Contiguous) runs first: PUNC runs are their own regions */
 #define TOKS_TP_R2L_DIGITS     0x4000u /* leading Split("\d{1,3}(?=(?:\d{3})*\b)", Isolated) before o200k (cohere2) */
+#define TOKS_TP_FLINT          0x8000u /* [Split \p{N}{1,3}, Split dsv3-CJK+, o200k with [\p{P}\p{S}] punct] (flint) */
 
 /* ---- toks_tables.flags ---------------------------------------------------------------------------------- */
 #define TOKS_TF_IGNORE_MERGES  0x01u /* bpe: a whole piece found in vhash encodes as that token (K6's probe is on) */
