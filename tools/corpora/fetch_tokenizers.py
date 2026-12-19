@@ -325,6 +325,19 @@ GENERIC = {
 for _k, (_u, _s) in GENERIC.items():
     TOKENIZERS[_k] = {"url": _u, "sha256": _s}
 
+# files toks refuses, each by the feature tests/data/targets/ledger.txt names: source repos of llama.cpp pre-tokenizer
+# names (afmoe, jina-v1-en, minerva-7b)
+REFUSED = {
+    "rf-trinity": ("https://huggingface.co/arcee-ai/Trinity-Tokenizer/resolve/60d72a84739975393ceced7ea08e95e1dacaedf4/tokenizer.json",
+        "606b0740c5d8940dbee3268e05beaa3e34f4e43bc7df153681122f8fcc78e134"),
+    "rf-jina-rerank-v1-tiny": ("https://huggingface.co/jinaai/jina-reranker-v1-tiny-en/resolve/aca45de6945b5dc6399abcd2a9c55ded5dc9111f/tokenizer.json",
+        "0046da43cc8c424b317f56b092b0512aaaa65c4f925d2f16af9d9eeb4d0ef902"),
+    "rf-minerva-7b": ("https://huggingface.co/sapienzanlp/Minerva-7B-base-v1.0/resolve/ff16836b81e75ae299c01fd6c797115c9935907d/tokenizer.json",
+        "57d3a8009b39c0e745974f13953af40b6b2852cdb32470130e82d23d10f647db"),
+}
+for _k, (_u, _s) in REFUSED.items():
+    TOKENIZERS[_k] = {"url": _u, "sha256": _s}
+
 M1A = ("gpt2", "llama3")
 TARGETS = ("glm53", "o200k", "qwen38", "gemma4", "kimik3.tiktoken", "kimik3_tokenizer_config.json",
            "kimik3_tokenization_kimi.py", "kimik31.tiktoken", "kimik31_tokenizer_config.json",
