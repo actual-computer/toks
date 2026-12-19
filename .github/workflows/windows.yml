@@ -133,10 +133,10 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           # the avx2 kernels the Windows build ships, each assembled and wired in (build.cmd's kernels line)
           $k = "$((Select-String -Path build\ci\build.log -Pattern '^kernels:' | Select-Object -First 1).Line) "
-          $miss = 'K1_AVX2', 'K3_CL100K_AVX2', 'K3_DSV3_AVX2', 'K3_O200K_AVX2', 'K5_AVX2', 'K6_AVX2', 'K7_SPM_AVX2' |
+          $miss = 'K1_AVX2', 'K3_CL100K_AVX2', 'K3_DSC_AVX2', 'K3_DSV3_AVX2', 'K3_O200K_AVX2', 'K5_AVX2', 'K6_AVX2', 'K7_SPM_AVX2' |
               Where-Object { $k -notmatch " -DTOKS_HAVE_${_}=1 " }
           if ($miss) { "build.cmd built no $($miss -join ', ')"; exit 1 }
-          'avx2 kernels built: K1, K3 cl100k / dsv3 / o200k, K5, K6, K7 spm'
+          'avx2 kernels built: K1, K3 cl100k / dsc / dsv3 / o200k, K5, K6, K7 spm'
 
       - name: test (tools\win\test.cmd, native and scalar)
         timeout-minutes: 10

@@ -41,6 +41,14 @@
                                         DIGITS_1), 0x182 kimi (CONTR_CI | DIGITS_1_3 | HAN | NO_SLASH) */
 #define TOKS_TMPL_DSV3         3u    /* the deepseek v3 / r1 / v3.1 / v3.2 / v4 / v4.1 three-split Sequence
                                         (docs/templates/dsv3.md); tmpl_params 0 */
+#define TOKS_TMPL_DSC          4u    /* deepseek-coder / deepseek-llm (P19 and P29): tmpl_params 0 = P29, 1 = P19 */
+#define TOKS_TP_DSC_P19        0x01u /* P19 variant (fixed 19L/19P sets + \s+$ step) */
+#define TOKS_DC_NL             0x01u /* dsc class byte flags (bits 0..5) */
+#define TOKS_DC_WS             0x02u
+#define TOKS_DC_L              0x04u
+#define TOKS_DC_P              0x08u
+#define TOKS_DC_J              0x10u
+#define TOKS_DC_D              0x20u
 
 /* TOKS_TMPL_CL100K parameters. TOKS_TMPL_O200K reads CONTR_MASK (NONE, or any other value: the (?i) suffix) and
  * DIGITS_MASK (DIGITS_1, or any other value: up to 3) with these values, plus TOKS_TP_HAN and TOKS_TP_NO_SLASH. */

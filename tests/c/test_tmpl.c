@@ -131,6 +131,22 @@ int main(void)
         CHECK(toks_tmpl_invalid(&t) != NULL, "cl100k PUNC_CUT with contractions refused");
         use(&t, TOKS_TMPL_CL100K, TOKS_TP_DIGITS_SP_RUN, &pct);
         CHECK(toks_tmpl_invalid(&t) != NULL, "cl100k without PUNC_CUT on PUNC build refused");
+        static uint8_t d19buf[CLS_BYTES], d29buf[CLS_BYTES];
+        toks_class_tables d19ct, d29ct;
+        CHECK(toks_classes_build(TOKS_CLASSES_DSC_P19, d19buf, CLS_BYTES, &d19ct) > 0, "DSC_P19 build");
+        CHECK(toks_classes_build(TOKS_CLASSES_DSC_P29, d29buf, CLS_BYTES, &d29ct) > 0, "DSC_P29 build");
+        use(&t, TOKS_TMPL_DSC, TOKS_TP_DSC_P19, &d19ct);
+        CHECK(toks_tmpl_invalid(&t) == NULL, "dsc P19 on P19 build");
+        use(&t, TOKS_TMPL_DSC, 0u, &d29ct);
+        CHECK(toks_tmpl_invalid(&t) == NULL, "dsc P29 on P29 build");
+        use(&t, TOKS_TMPL_DSC, 0u, &d19ct);
+        CHECK(toks_tmpl_invalid(&t) != NULL, "dsc P29 on P19 build refused");
+        use(&t, TOKS_TMPL_DSC, TOKS_TP_DSC_P19, &d29ct);
+        CHECK(toks_tmpl_invalid(&t) != NULL, "dsc P19 on P29 build refused");
+        use(&t, TOKS_TMPL_DSC, 2u, &d19ct);
+        CHECK(toks_tmpl_invalid(&t) != NULL, "dsc undefined param refused");
+        use(&t, TOKS_TMPL_CL100K, 0u, &d29ct);
+        CHECK(toks_tmpl_invalid(&t) != NULL, "dsc classes outside dsc refused");
     }
 
     /* config.c's pattern table, built as compile.c builds it: every entry passes */

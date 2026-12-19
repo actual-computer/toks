@@ -23,6 +23,9 @@
 #ifndef K3_DSV3
 #define K3_DSV3 0
 #endif
+#ifndef K3_DSC
+#define K3_DSC 0
+#endif
 
 #define L(x) LOCAL(x)
 #if defined(TOKS_COFF)
@@ -59,6 +62,16 @@
 #define K3_TF_CJK TOKS_TF_CJK_B
 #define S_CJK    S_AB
 #endif
+#elif K3_DSC
+#define S_DL     S_CAND         /* dsc block: non-ascii L atoms (P19: 19L&19P; P29: \p{L}\19J) */
+#define S_DL2    72             /* dsc block: non-ascii L2 atoms (P19: 19L\19P; 0 for P29) */
+#define S_DH     80             /* dsc block: non-ascii H atoms (P19: pure 19J; P29: L&19J) */
+#define S_DX     88             /* dsc block: ascii X_ctrl cut mask (P19 only; 0 for P29) */
+#define S_DP     96             /* dsc block: non-ascii P atoms */
+#define S_DNOP   104            /* dsc block: scratch slot for non-ascii X=0 (P29) */
+#define LOCALS_N 112
+#define K3_TF_CJK TOKS_TF_CJK_D
+#define S_CJK    S_DH
 #else
 #define S_LF     72             /* cl100k block (NL_CUT): the LF bytes, then the cuts C (kernels.md §3 A9); 0 without */
 #define S_AH     80             /* cl100k block (CJK_CUT / PUNC_CUT): isolated H atoms; 0 without */
@@ -146,6 +159,24 @@
         mov     v27.16b, v2.16b
         mov     v28.16b, v3.16b
         MM      x0, 0, 26, 27, 28               /* non-ascii */
+#if K3_DSC
+        mov     x4, x11                         /* L: A-Za-z */
+        and     x5, x12, x10                    /* N: 0-9 */
+        and     x7, x12, x13                    /* NL: CR LF */
+        orr     x8, x13, x10
+        bic     x8, x12, x8                     /* P_p29: 23 ASCII \p{P} */
+        orr     x6, x12, x10
+        bic     x6, x13, x6                     /* S: \t \v \f ' ' */
+        and     x9, x13, x10                    /* P_sym: 9 ASCII symbols */
+        orr     x11, x12, x13
+        bic     x10, x10, x11                   /* X_ctrl: 28 ASCII controls */
+        tbz     x28, #0, 97f                    /* TOKS_TP_DSC_P19 */
+        orr     x8, x8, x9                      /* P19: all 32 ASCII punct/sym */
+        b       98f
+97:     mov     x10, #0                         /* P29: no ASCII cut */
+98:     str     x10, SLOT(S_DX)
+        mov     x9, #0
+#else
         and     x7, x13, x12                    /* NL */
         and     x8, x13, x10                    /* ' ' */
         orr     x9, x12, x13
@@ -180,6 +211,7 @@
         MM      x10, 25, 26, 27, 28
         str     x10, SLOT(S_LF)                 /* LF (A9) */
 96:
+#endif
 #endif
 .endm
 
@@ -261,7 +293,62 @@
         .byte   0
   .endif
 .endm
-#if !K3_O200K
+#if K3_DSC
+/* CODE_DSC b: dsc ascii code (b0 L, b1 P_p29|N|NL, b2 S|NL|P_sym, b3 X_ctrl|P_sym|N) */
+.macro CODE_DSC b
+  .if ((\b) >= 0x41 && (\b) <= 0x5A) || ((\b) >= 0x61 && (\b) <= 0x7A)
+        .byte   0x10
+  .elseif ((\b) >= 0x30 && (\b) <= 0x39)
+        .byte   0xA0
+  .elseif ((\b) == 0x0A || (\b) == 0x0D)
+        .byte   0x60
+  .elseif ((\b) == 0x09 || (\b) == 0x0B || (\b) == 0x0C || (\b) == 0x20)
+        .byte   0x40
+  .elseif ((\b) == 0x24 || (\b) == 0x2B || (\b) == 0x3C || (\b) == 0x3D || (\b) == 0x3E || (\b) == 0x5E || (\b) == 0x60 || (\b) == 0x7C || (\b) == 0x7E)
+        .byte   0xC0
+  .elseif ((\b) >= 0x21 && (\b) <= 0x7E)
+        .byte   0x20
+  .else
+        .byte   0x80
+  .endif
+.endm
+/* K3DSC_SLOT c, p19: slot offset (FR + S_x) of dsc class byte c, 0xFF = cut */
+.macro K3DSC_SLOT c, p19
+  .if (\p19) != 0
+    .if (\c) == 0x02
+        .byte   FR + S_WNA
+    .elseif (\c) == 0x0C
+        .byte   FR + S_DL
+    .elseif (\c) == 0x04
+        .byte   FR + S_DL2
+    .elseif (\c) == 0x08
+        .byte   FR + S_DP
+    .elseif (\c) == 0x10
+        .byte   FR + S_DH
+    .elseif (\c) == 0x20 || (\c) == 0x30
+        .byte   FR + S_NNA
+    .else
+        .byte   0xFF
+    .endif
+  .else
+    .if (\c) == 0x00
+        .byte   FR + S_DNOP
+    .elseif (\c) == 0x02
+        .byte   FR + S_WNA
+    .elseif (\c) == 0x04
+        .byte   FR + S_DL
+    .elseif (\c) == 0x08
+        .byte   FR + S_DP
+    .elseif (\c) == 0x14
+        .byte   FR + S_DH
+    .elseif (\c) == 0x20 || (\c) == 0x30
+        .byte   FR + S_NNA
+    .else
+        .byte   0xFF
+    .endif
+  .endif
+.endm
+#elif !K3_O200K
 /* CODE_BLOOM b, dn: bloom (P21) ascii code table (\s + !(),.?| -> WS/NL, ' ' -> SP, 0-9 -> N if dn, else P) */
 .macro CODE_BLOOM b, dn
   .if ((\b) == 0x0A || (\b) == 0x0D)
@@ -324,10 +411,14 @@
 DATA k3n2_code                                  /* [b]: the class code of ascii byte b */
         .set    k3n2_b, 0
         .rept   128
+#if K3_DSC
+        CODE_DSC k3n2_b
+#else
         CODE    k3n2_b
+#endif
         .set    k3n2_b, k3n2_b + 1
         .endr
-#if !K3_O200K
+#if !K3_O200K && !K3_DSC
 DATA k3n2_code_bloom                            /* TOKS_TF_BLOOM without digits */
         .set    k3n2_b, 0
         .rept   128
@@ -375,6 +466,19 @@ DATA k3o2_slot                                  /* [class]: its slot in the atom
         .set    k3o2_c, 0
         .rept   256
         K3O2_SLOT k3o2_c
+        .set    k3o2_c, k3o2_c + 1
+        .endr
+#elif K3_DSC
+DATA k3dsc_slot_p29                             /* [class]: slot in the atom pass (P29) */
+        .set    k3o2_c, 0
+        .rept   256
+        K3DSC_SLOT k3o2_c, 0
+        .set    k3o2_c, k3o2_c + 1
+        .endr
+DATA k3dsc_slot_p19                             /* [class]: slot in the atom pass (P19) */
+        .set    k3o2_c, 0
+        .rept   256
+        K3DSC_SLOT k3o2_c, 1
         .set    k3o2_c, k3o2_c + 1
         .endr
 #endif
@@ -436,11 +540,18 @@ DATA k3o2_slot                                  /* [class]: its slot in the atom
         cmhi    \d\().16b, v26.16b, v27.16b
 .endm
 
-/* CJKT d, t: d = 0xFF where t (cp >> 8 of a would-be 3-byte lead) is in 4E-A3 or AC-D6 (dsv3: 4E-9E).
+/* CJKT d, t: d = 0xFF where t (cp >> 8 of a would-be 3-byte lead) is in 4E-A3 or AC-D6 (dsv3: 4E-9E, dsc: 4E-9E|AC-D6).
  * Clobbers v26-v28 */
 .macro CJKT d, t
 #if K3_DSV3
         CJKT_D  \d, \t
+#elif K3_DSC
+        CJKT_D  v27, \t
+        movi    v26.16b, #0xAC
+        sub     v28.16b, \t\().16b, v26.16b
+        movi    v26.16b, #0x2B
+        cmhi    v28.16b, v26.16b, v28.16b
+        orr     \d\().16b, v27.16b, v28.16b
 #else
         movi    v26.16b, #0x4E
         sub     v27.16b, \t\().16b, v26.16b
@@ -658,7 +769,7 @@ DATA k3o2_slot                                  /* [class]: its slot in the atom
 /* LOAD_CODE: load the active 128-byte ascii class code table into v16-v23 */
 .macro LOAD_CODE
         ADRP_ADD x10, SYM(k3n2_code)
-#if !K3_O200K
+#if !K3_O200K && !K3_DSC
         tbz     x28, #41, 82f                   /* TOKS_TF_BLOOM (bit 9 of flags) */
         ADRP_ADD x10, SYM(k3n2_code_bloom)
         tbz     x28, #42, 82f                   /* TOKS_TF_BLOOM_N (bit 10 of flags) */
@@ -698,7 +809,7 @@ FUNC K3_FN
         ldr     x26, [x0, #TT_CLS_STAGE1]
         ldr     x27, [x0, #TT_CLS_STAGE2]
         str     xzr, SLOT(S_UNTIL)
-#if !K3_O200K
+#if !K3_O200K && !K3_DSC
         str     xzr, SLOT(S_LF)                 /* C stays 0 without NL_CUT */
 #endif
         mov     x0, x21
@@ -757,6 +868,10 @@ L(classify):
         ldr     x1, SLOT(S_DX)
         lsr     x1, x1, x3
         str     x1, SLOT(S_DX)
+#elif K3_DSC
+        ldr     x1, SLOT(S_DX)
+        lsr     x1, x1, x3
+        str     x1, SLOT(S_DX)
 #elif !K3_O200K
         ldr     x1, SLOT(S_LF)
         lsr     x1, x1, x3
@@ -767,6 +882,11 @@ L(classify):
         str     xzr, SLOT(S_AB)
         str     xzr, SLOT(S_AM)
         str     xzr, SLOT(S_AH)
+#elif K3_DSC
+        str     xzr, SLOT(S_DL)
+        str     xzr, SLOT(S_DL2)
+        str     xzr, SLOT(S_DP)
+        str     xzr, SLOT(S_DH)
 #else
         str     xzr, SLOT(S_AH)
         tbz     x28, #12, 3f                    /* TOKS_TP_PUNC_CUT */
@@ -780,11 +900,11 @@ L(classify):
         mov     x1, x2                          /* the cut: none */
         cbnz    x0, L(blk_na)
 L(blk_cut):                                     /* x1: the first atom the blocks leave to the twin */
-#if K3_DSV3
+#if K3_DSV3 || K3_DSC
         ldr     x0, SLOT(S_DX)
         TZ      x0, x0
         cmp     x0, x1
-        csel    x1, x0, x1, lo                  /* an ascii X atom (D7's gaps are the twin's) */
+        csel    x1, x0, x1, lo                  /* an ascii X atom (cut to the twin) */
 #endif
         ldr     x0, SLOT(S_UNTIL)
         add     x3, x22, x1
@@ -797,6 +917,74 @@ L(blk_cut):                                     /* x1: the first atom the blocks
         str     x2, SLOT(S_E)
         mov     x0, #-1
         BZHI    x0, x0, x2, x10                 /* V */
+#if K3_DSC
+        and     x7, x7, x0                      /* NL */
+        and     x6, x6, x0                      /* S */
+        and     x5, x5, x0                      /* N */
+        ldr     x10, SLOT(S_DL)
+        orr     x4, x4, x10
+        and     x4, x4, x0                      /* L */
+        ldr     x10, SLOT(S_DP)
+        orr     x8, x8, x10
+        and     x8, x8, x0                      /* P */
+        ldr     x9, SLOT(S_DH)
+        and     x9, x9, x0                      /* H */
+        ldr     x11, SLOT(S_DL2)
+        and     x11, x11, x0                    /* L2 (P19 only) */
+        ldr     x12, SLOT(S_CONT)
+        and     x12, x12, x0                    /* cont */
+        mov     x1, #1                          /* B */
+        orr     x1, x1, x7
+        orr     x1, x1, x7, lsl #1              /* NL | (NL << 1) */
+        orr     x10, x5, x5, lsl #1
+        bic     x10, x10, x12
+        orr     x1, x1, x10                     /* (N | (N << 1)) & ~cont */
+        bic     x10, x9, x9, lsl #1
+        orr     x1, x1, x10                     /* H & ~(H << 1) */
+        bic     x10, x9, x9, lsr #1
+        orr     x1, x1, x10, lsl #1             /* (H << 1) & ~H */
+        orr     x13, x4, x6
+        bic     x10, x4, x13, lsl #1
+        orr     x1, x1, x10                     /* L & ~((L | S) << 1) */
+        bic     x10, x4, x4, lsr #1
+        orr     x1, x1, x10, lsl #1             /* (L << 1) & ~L */
+        orr     x13, x8, x6
+        bic     x10, x8, x13, lsl #1
+        orr     x1, x1, x10                     /* P & ~((P | S) << 1) */
+        bic     x10, x8, x8, lsr #1
+        orr     x1, x1, x10, lsl #1             /* (P << 1) & ~P */
+        cbz     x11, 1f
+        orr     x13, x11, x6
+        bic     x10, x11, x13, lsl #1
+        orr     x1, x1, x10                     /* L2 & ~((L2 | S) << 1) */
+        bic     x10, x11, x11, lsr #1
+        orr     x1, x1, x10, lsl #1             /* (L2 << 1) & ~L2 */
+1:      orr     x10, x4, x8
+        tst     x28, #TOKS_TP_DSC_P19
+        csel    x13, x11, x9, ne                /* P19: L2; P29: H */
+        orr     x10, x10, x13                   /* ATTACH */
+        and     x10, x6, x10, lsr #1            /* gb = S & (ATTACH >> 1) */
+        cbz     x12, 2f
+        .rept   3
+        and     x13, x10, x12
+        bic     x10, x10, x12
+        orr     x10, x10, x13, lsr #1
+        .endr
+2:      orr     x1, x1, x10
+        and     x4, x1, x0                      /* B in [0, e) */
+        add     x0, x22, x2
+        cmp     x0, x21
+        b.eq    L(final)
+        mov     x0, x4
+        clz     x1, x0
+        eor     x1, x1, #63                     /* q */
+        cbz     x1, L(stuck)
+        add     x7, x22, x1
+        bic     x0, x0, #1
+        EMIT
+        mov     x22, x7
+        b       L(main)
+#else
         and     x7, x7, x0
         bic     x1, x0, x6
 #if K3_DSV3
@@ -1291,6 +1479,7 @@ L(c_part):
         EMIT
         mov     x22, x7
         b       L(main)
+#endif
 L(final):                                       /* the block ends the segment: B in (0, e), then len */
         mov     x0, #-1
         BZHI    x0, x0, x2, x10
@@ -1316,7 +1505,7 @@ L(blk_na):
         /* a dense block under the CJK flag: for every byte, the cp >> 8 it would give as the lead of a 3-byte
          * atom, tested against the CJK ideograph / Yi (4E-A3) and hangul (AC-D6) blocks (dsv3 / CJK_CUT: 4E-9E);
          * S_NWN holds the mask until the leads are known */
-#if !K3_O200K
+#if !K3_O200K && !K3_DSC
         tbnz    x28, #34, 5f                    /* TOKS_TF_CJK_L */
         tbz     x28, #36, 2f                    /* TOKS_TF_CJK_D */
 5:      movi    v29.16b, #0x0F
@@ -1384,7 +1573,7 @@ L(blk_na):
         str     x0, SLOT(S_P1)                  /* kept for L(na_give_up) */
         str     x6, SLOT(S_CONT)
         mov     x2, #0                          /* leads of 3-byte letter atoms */
-#if !K3_O200K
+#if !K3_O200K && !K3_DSC
         tbnz    x28, #34, 5f
         tbz     x28, #36, L(uni_done)
 5:
@@ -1396,16 +1585,24 @@ L(blk_na):
         and     x2, x2, x8                      /* 3-byte leads in those blocks: no lookup */
         bic     x8, x8, x2
 L(uni_done):
-#if K3_O200K
+#if K3_O200K || K3_DSC
         lsl     x6, x2, #3
         sub     x6, x6, x2
         ldr     x10, SLOT(S_CJK)
         orr     x10, x10, x6
-        str     x10, SLOT(S_CJK)                /* the CJK leads' atoms: letters in both groups (dsv3: Han) */
+        str     x10, SLOT(S_CJK)                /* the CJK leads' atoms */
+#if K3_DSC
+        ADRP_ADD x0, SYM(k3dsc_slot_p29)
+        tbz     x28, #0, 1f
+        ADRP_ADD x0, SYM(k3dsc_slot_p19)
+1:      str     xzr, SLOT(S_NNA)
+        str     xzr, SLOT(S_WNA)
+#else
         ADRP_ADD x0, SYM(k3o2_slot)
         str     xzr, SLOT(S_NNA)
         str     xzr, SLOT(S_WNA)
         cbz     x2, L(pages)                    /* no CJK leads: the page pass (out of line) */
+#endif
 L(pg_ret):
         cbz     x7, L(o2f3s)
         LOOP_ALIGN
@@ -1544,6 +1741,11 @@ L(na_slow):
 #if K3_O200K
         ADRP_ADD x11, SYM(k3o2_slot)
         str     x11, SLOT(S_P1)                 /* the slot table */
+#elif K3_DSC
+        ADRP_ADD x11, SYM(k3dsc_slot_p29)
+        tbz     x28, #0, 1f
+        ADRP_ADD x11, SYM(k3dsc_slot_p19)
+1:      str     x11, SLOT(S_P1)                 /* the slot table */
 #endif
 L(na_loop):
         TZ      x1, x0                          /* j */
@@ -1553,7 +1755,7 @@ L(na_loop):
         lsl     x10, x10, x15
         sub     x10, x10, #1
         lsl     x10, x10, x1                    /* the atom's bytes */
-#if K3_O200K
+#if K3_O200K || K3_DSC
         ldr     x11, SLOT(S_P1)
         ldrb    w14, [x11, x14]
         cmp     w14, #0xFF
@@ -1591,7 +1793,7 @@ L(na_fin):
         mov     x8, v5.d[1]
         mov     x9, v6.d[0]
         b       L(blk_cut)
-#if !K3_O200K
+#if !K3_O200K && !K3_DSC
 L(na_other):                                    /* WS -> W, N -> N, L|CJK or P|PUNC -> S_AH */
         cmp     w11, #TOKS_C_WS
         b.eq    1f
@@ -1782,6 +1984,8 @@ L(atom_bad):
         mov     w14, #TOKS_C_P
         mov     x15, #1
         ret
+#if !K3_DSC
 L(pages):                                       /* the page pass, out of line */
         PAGES
+#endif
 ENDFUNC K3_FN

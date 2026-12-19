@@ -388,6 +388,7 @@ static void run_text(const toks_ctx *ctx, toks_scratch *h, const uint8_t *seg, u
             k.rsv = 0u;
             n = (ctx->t.tmpl == TOKS_TMPL_O200K) ? toks_k3_o200k(&ctx->t, &k, tier)
               : (ctx->t.tmpl == TOKS_TMPL_DSV3)  ? toks_k3_dsv3(&ctx->t, &k, tier)
+              : (ctx->t.tmpl == TOKS_TMPL_DSC)   ? toks_k3_dsc(&ctx->t, &k, tier)
                                                  : toks_k3(&ctx->t, &k, tier);
             end = k.pos;
             if (n == 0u || end <= pos || end > len) { return; }   /* unreachable for a correct K3 */
