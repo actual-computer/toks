@@ -242,12 +242,35 @@ def fx_dup_added():
     return tokenizer(bpe_model(), toks, {"type": "Sequence", "pretokenizers": [split(CL100K), bytelevel()]})
 
 
+def fx_holes():
+    """model.vocab ids with holes (Xenova/gpt-4 and gpt-4o: ids up to 200018 over 200000 strings, their two added
+    tokens in the vocab, one past the holes): hf keeps the ids as written, numbers nothing new, and decode skips an
+    id without a string. The split is gpt-4o's spelling (Removed + invert)."""
+    m = bpe_model(extra_vocab=["<|endoftext|>", "<|endofprompt|>"])
+    v, n = m["vocab"], len(m["vocab"])
+    for s, i in list(v.items()):                             # holes: three ids inside the merge products, a run at the end
+        v[s] = i + (3 if i >= 270 else 0) + (2 if i >= 281 else 0) + (19 if s == "<|endofprompt|>" else 0)
+    assert len(set(v.values())) == n and max(v.values()) > n
+    toks = [added("<|endoftext|>"), added("<|endofprompt|>")]
+    return tokenizer(m, toks, {"type": "Sequence", "pretokenizers": [split(CL100K, "Removed", True), bytelevel()]})
+
+
 def fx_drop_gpt2():
     """a byte-level vocab missing some byte chars (docs/breadth.md §4: SmolLM2 / falcon / bloom / PowerMoE shapes):
     VT (0B), EOT (04), the continuation byte A9 (the second byte of e-acute, U+00A9), the lead F1 (U+40000..); the
     gpt-2 pattern (ByteLevel use_regex)."""
     toks = [added("<|endoftext|>")]
     return tokenizer(bpe_model(drop=(0x0B, 0x04, 0xA9, 0xF1)), toks, bytelevel(ur=True))
+
+
+def fx_drop_im():
+    """drop_gpt2's missing bytes under ignore_merges (granite-embedding-97m-multilingual-r2's shape): hf looks a piece
+    up whole before it drops anything, so "\u00e9x" (C3 A9 78) is the vocab string holding A9's char although the vocab
+    lacks that char alone; a piece not in the vocab loses its missing bytes and is merged, never looked up again:
+    "hello\u00e9world" leaves the bytes of the vocab string "hello\u00c3world", which no merge makes."""
+    extra = [alpha("\u00e9x"), alpha("hello") + ALPHABET[0xC3] + alpha("world"), alpha("ab"), alpha("\x04\x04")]
+    m = bpe_model(extra_vocab=extra, ignore_merges=True, drop=(0x0B, 0x04, 0xA9, 0xF1))
+    return tokenizer(m, [added("<|endoftext|>")], {"type": "Sequence", "pretokenizers": [split(CL100K), bytelevel()]})
 
 
 def fx_drop_unk(fuse):
@@ -263,6 +286,18 @@ def fx_drop_nfc():
     toks = [added("<|endoftext|>"), added("<|x|>", special=False)]
     j = tokenizer(bpe_model(drop=(0x0D, 0xA9)), toks, {"type": "Sequence", "pretokenizers": [split(CL100K), bytelevel()]})
     j["normalizer"] = {"type": "NFC"}
+    return j
+
+
+def fx_replace():
+    """Replace normalizer steps over byte-level bpe (nemotron 3.5 embed: "[" + U+200C -> "[" and "<" + U+200C -> "<", which
+    un-escape a control token's spelling into plain text: hf takes the added tokens out of the raw text first, so
+    "[\u200cINST]" is the text "[INST]", not the token). Each step runs over the last one's result; then a shrinking
+    step whose matches abut ("qq" -> "q") and a deleting one ("--" -> "")."""
+    rep = lambda a, b: {"type": "Replace", "pattern": {"String": a}, "content": b}
+    j = tokenizer(bpe_model(), [added("[INST]"), added("<|endoftext|>"), added("<|x|>", special=False)],
+                  {"type": "Sequence", "pretokenizers": [split(CL100K), bytelevel()]})
+    j["normalizer"] = {"type": "Sequence", "normalizers": [rep("[\u200c", "["), rep("<\u200c", "<"), rep("qq", "q"), rep("--", "")]}
     return j
 
 
@@ -362,9 +397,9 @@ FIXTURES = {"added_opts": fx_added_opts, "spell_removed": fx_spell_removed, "spe
             "nonalpha": fx_nonalpha, "roberta": fx_roberta, "roberta_seq": fx_roberta_seq,
             "pp_shapes": fx_pp_shapes, "pp_notype": fx_pp_notype, "dup_added": fx_dup_added,
             "drop_gpt2": fx_drop_gpt2, "drop_nfc": fx_drop_nfc, "drop_unk": lambda: fx_drop_unk(False),
-            "drop_unk_fuse": lambda: fx_drop_unk(True), "trunc_pad": fx_trunc_pad,
-            "trunc_left": fx_trunc_left, "digits_gpt2": fx_digits_gpt2, "digits_p16": fx_digits_p16, "gen_falcon": fx_gen_falcon,
-            "gen_behaviors": fx_gen_behaviors, "gen_groups": fx_gen_groups, "gen_bytes": fx_gen_bytes}
+            "drop_unk_fuse": lambda: fx_drop_unk(True), "drop_im": fx_drop_im, "trunc_pad": fx_trunc_pad,
+            "trunc_left": fx_trunc_left, "replace": fx_replace, "digits_gpt2": fx_digits_gpt2, "digits_p16": fx_digits_p16, "gen_falcon": fx_gen_falcon,
+            "gen_behaviors": fx_gen_behaviors, "gen_groups": fx_gen_groups, "gen_bytes": fx_gen_bytes, "holes": fx_holes}
 FIXTURES.update({k: (lambda k=k: fx_tmpl_chains()[k]) for k in ("tmpl_p20", "tmpl_p21", "tmpl_p22", "tmpl_p25")})
 
 HAND = [
@@ -387,7 +422,13 @@ HAND = [
     # bytes the drop fixtures lack (VT, EOT, CR, A9 inside e-acute and the copyright sign, the F1 lead)
     "a\x0bb", "\x04", "\x04\x04 x\x04", "hello\x0bworld \x0b\x0b", "caf\u00e9 \u00e9\u00e9 \u00a9 x\u00a9y",
     "cafe\u0301 e\u0301\u0301", "\U00040000x \U00040001\U00040002 y", "x\r\ny\r", "line\r\n\r\nend\r",
+    "\u00e9x x\u00e9x \u00e9xx hello\u00e9world helloworld hello\u00c3world a\u00e9b ab \x04\x04 \x04 \x04\x04\x04",
+    "hello\u00e9world", "x\nhello\u00e9world\nhello\u00e9worlds\n\u00e9x\n\u00e9xx", "\x04\x04", "\x04\x04\x04\x04",
     "\r", "\u00e9", " \x0b", "\x0b ", "<|endoftext|>\x04<|x|>\r\u00e9",
+    # Replace steps (replace): escaped control-token spellings, a step's result under the next step, abutting matches
+    "[\u200cINST] [INST] <\u200c|endoftext|> <|endoftext|>", "[\u200c", "a[\u200c", "\u200c[ <\u200c", "[\u200c\u200cINST]",
+    "[<\u200c\u200c <[\u200c\u200c", "<\u200c<\u200c[\u200c[\u200c", "qqqq qqq q-- ---- --- -q-q-", "hello[\u200cworld<\u200c|x|> <|x|>",
+    "[\u200b [\u200d", "x[\u200cINST][INST][\u200cINST]y", "q[\u200cq--q<\u200cq",
     # digits as hard cuts (digits_gpt2): whitespace runs before a digit, the 13 newer numerics, other N
     "a 1", "a  1", "a   1b", "x\t\t2", "1 2  3   4", "\U00011de0\U00011de1 a", " \U00016ff4", "x  \U00011de5y",
     "12345678", "call(1, 2)", "v1.2.3", "price: $1,234.56", "a\n\n1", "\u0663\u0663 \u0663", "\u00b2\u00b3 x",

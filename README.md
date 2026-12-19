@@ -152,7 +152,7 @@ model means loading its file.
 
 | algorithm | families |
 |---|---|
-| byte-level BPE | **GLM 5.3**, **Kimi K3** (tiktoken file), **gpt-oss** (o200k), **Qwen 3.8**, Llama 3.x and 4 (Llama 1 and 2 too), DeepSeek V3, R1, V3.1, V3.2, V4, V4.1, Nemotron 3 and Nano 2, MiniMax Text-01, M1, M2, M3, GPT-2, SmolLM2, StarCoder-style digit splitters, Qwen-1 tiktoken directories, and more on the generic engine (DeepSeek-Coder, bloom, falcon, MiniCPM5, ...) |
+| byte-level BPE | **GLM 5.3**, **Kimi K3** (tiktoken file), **gpt-oss** (o200k), **Qwen 3.8**, Llama 3.x and 4 (Llama 1 and 2 too), DeepSeek V3, R1, V3.1, V3.2, V4, V4.1, DeepSeek-Coder / DeepSeek-LLM / DeepSeek-V2-Lite, Nemotron 3 and Nano 2, MiniMax Text-01, M1, M2, M3, GPT-2, SmolLM2, StarCoder-style digit splitters, bloom / GPT-3-Finnish / Poro / Viking, Falcon / Falcon-3 / Falcon-H1, Cohere 2, Flint, Spark 2.5, MiniCPM5, StableLM-2, Kolibri-1, Ufakzeka, A.X-K2, Qwen-1 tiktoken directories, and rarer chains on the generic engine |
 | SentencePiece-style BPE | **Gemma 4** (and Gemma 1-3, Mistral v0.1-v0.3, CodeLlama, TinyLlama on the same path) |
 | Unigram | T5 / Flan-T5, XLM-R family embedders (BGE-M3, multilingual E5), ALBERT, XLNet, BGE reranker, Arctic Embed 2, ruri, llm-jp |
 | WordPiece | BERT, MiniLM, MPNet, BGE (zh), GTE, LaBSE, Arctic Embed, Jina v2, SPECTER2, PubMedBERT, ... |
@@ -211,6 +211,9 @@ passes, and the tests that read a real tokenizer file print SKIP.
 
 On Windows x86-64, `tools/win/build.cmd` builds the same library (`libtoks.lib`, `toks.dll`) and
 `tools/win/test.cmd` tests it. There's no prebuilt Windows bundle yet.
+
+Embedding toks in a CMake project, building it with MSVC or clang-cl, or building it for a CPU with no asm tier:
+`CMakeLists.txt` and [`docs/portable.md`](docs/portable.md). `make PORTABLE=1` builds the library from its C alone.
 
 ## Using it from Python
 
@@ -295,7 +298,9 @@ reuses it across calls, which is where the piece caches and the segment memo pay
 | windows x86-64 | AVX2 | build with `tools/win/build.cmd` | not yet | AMD Ryzen AI MAX+ 395 |
 
 Every tier also has a portable C twin (`TOKS_TIER_SCALAR`) that gives identical output. The fastest tier your
-CPU supports is picked at load.
+CPU supports is picked at load. Everywhere else (another CPU, another OS, a compiler that cannot assemble the
+kernels, such as MSVC's) toks builds from that C alone: the portable configuration,
+[`docs/portable.md`](docs/portable.md). It needs a 64-bit little-endian target and a C11 compiler.
 
 ## How it works, briefly
 

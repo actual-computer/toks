@@ -512,11 +512,13 @@ def _pieces(tok: "Tok", text: str, mode: str) -> Tuple[int, List[int]]:
     # the normalizers toks folds into its tables (sentencepiece-style Replace / Prepend): their text is never written,
     # so ends index the caller's bytes. Not an empty Sequence (deepseek: no normalizer, and phase-1 tokens match on
     # the gap as it is) nor NFC (materialized: the normalized stream).
-    # Only bpe folds: a Unigram's chain (Precompiled, Replace) is materialized like NFC (unigram.md §10).
+    # Only sentencepiece-style bpe folds: a Unigram's chain (Precompiled, Replace) is materialized like NFC
+    # (unigram.md §10), and so are a byte-level bpe's Replace steps (api.c run_gap rewrites the gap).
     norm_json = json.dumps(spec.obj.get("normalizer"))
     model = spec.obj.get("model") or {}
     bpe = model.get("type") == "BPE" or (model.get("type") is None and "merges" in model)
-    folded = bpe and ('"Replace"' in norm_json or '"Prepend"' in norm_json)
+    byte_level = '"ByteLevel"' in json.dumps([spec.obj.get(k) for k in ("pre_tokenizer", "decoder", "post_processor")])
+    folded = bpe and not byte_level and ('"Replace"' in norm_json or '"Prepend"' in norm_json)
 
     ends: List[int] = []
 

@@ -273,11 +273,14 @@ def parse_pretok(p):
         return [("metaspace", r, scheme, bool(p.get("split", True)))]
     if t == "Split":
         pat = p["pattern"]
-        if "String" not in pat:
-            raise Unsupported("pre_tokenizer Split with a Regex pattern")
-        if pat["String"] == "":
+        lit = pat.get("String")
+        if lit is None:                                     # a Regex of one char oniguruma reads as itself (sarvam's " ")
+            lit = pat.get("Regex", "")
+            if len(lit) != 1 or (ord(lit) < 0x80 and lit != " " and not lit.isalnum()):
+                raise Unsupported("pre_tokenizer Split with a Regex pattern")
+        if lit == "":
             raise Unsupported("pre_tokenizer Split with an empty pattern")
-        return [("split", pat["String"], _behavior(p["behavior"]), bool(p.get("invert", False)))]
+        return [("split", lit, _behavior(p["behavior"]), bool(p.get("invert", False)))]
     raise Unsupported(f"pre_tokenizer {t}")
 
 

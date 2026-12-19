@@ -43,16 +43,18 @@ typedef struct { uint8_t v; const char *s; uint32_t len, first, n; } golden_case
 /* ---------------------------------------------------------------- variants and tables */
 
 typedef struct { const char *name; uint32_t params; } variant;
-#define NV 3
+#define NV 4
 static const variant VARIANTS[NV] = {
     { "o200k", TOKS_TP_CONTR_CI | TOKS_TP_DIGITS_1_3 },
     { "nemo",  TOKS_TP_CONTR_NONE | TOKS_TP_DIGITS_1 },
     { "kimi",  TOKS_TP_CONTR_CI | TOKS_TP_DIGITS_1_3 | TOKS_TP_HAN | TOKS_TP_NO_SLASH },
+    { "punc",  TOKS_TP_CONTR_NONE | TOKS_TP_DIGITS_1 | TOKS_TP_NO_SLASH | TOKS_TP_PUNC_CUT },
 };
 
 static uint8_t cls_buf[128 + 2 * 0x1100 + 0x1100 * 256];
 static uint8_t cls_buf_han[128 + 2 * 0x1100 + 0x1100 * 256];
-static toks_class_tables CT, CTK;               /* plain; kimi's: classes.c's TOKS_CLASSES_HAN build */
+static uint8_t cls_buf_punc[128 + 2 * 0x1100 + 0x1100 * 256];
+static toks_class_tables CT, CTK, CTP;          /* plain; kimi's (HAN); falcon-h1's (PUNC) */
 static toks_class_tables CTR;                   /* kimi's reference: CT plus TOKS_C_HAN set here by hand */
 static toks_tables TT[NV];
 
@@ -86,8 +88,10 @@ static void build_tables(void)
     CTR.n_blocks = nb;
     used = toks_classes_build(TOKS_CLASSES_HAN, cls_buf_han, sizeof cls_buf_han, &CTK);
     if (used <= 0) { fprintf(stderr, "classes build (TOKS_CLASSES_HAN) failed\n"); exit(2); }
+    used = toks_classes_build(TOKS_CLASSES_PUNC, cls_buf_punc, sizeof cls_buf_punc, &CTP);
+    if (used <= 0) { fprintf(stderr, "classes build (TOKS_CLASSES_PUNC) failed\n"); exit(2); }
     for (int v = 0; v < NV; v++) {
-        const toks_class_tables *c = v == 2 ? &CTK : &CT;
+        const toks_class_tables *c = v == 2 ? &CTK : v == 3 ? &CTP : &CT;
         toks_tables *t = &TT[v];
         memset(t, 0, sizeof *t);
         t->magic = TOKS_TABLES_MAGIC;
@@ -185,19 +189,39 @@ static int L2(int s, int contr)
     return e + K(e, contr);
 }
 
+static int punc_at(int j)
+{
+    return j < M && ((RA[j].cls & TOKS_C_HAN) != 0u ||
+                     (RA[j].cp >= 0x21u && RA[j].cp <= 0x7Eu && BASE(RA[j].cls) == TOKS_CLS_P));
+}
+
 static uint64_t ref_scan(uint32_t params, const toks_class_tables *ct, const uint8_t *text, uint64_t len,
                          uint64_t cap, uint32_t *ends)
 {
     int contr = (params & TOKS_TP_CONTR_MASK) != TOKS_TP_CONTR_NONE;
     int digits1 = (params & TOKS_TP_DIGITS_MASK) == TOKS_TP_DIGITS_1;
-    int han = (params & TOKS_TP_HAN) != 0u, slash = (params & TOKS_TP_NO_SLASH) == 0u;
+    int han = (params & TOKS_TP_HAN) != 0u, punc = (params & TOKS_TP_PUNC_CUT) != 0u;
+    int slash = (params & TOKS_TP_NO_SLASH) == 0u;
     uint64_t n = 0;
-    decode(ct, han, text, len);
+    decode(ct, han || punc, text, len);
     int i = 0;
     while (i < M && n < cap) {                        /* bound: M pieces at most */
         int b = base(i), e = NONE;
-        /* O0 (§6) */
-        if (han && (RA[i].cls & TOKS_C_HAN) != 0u) {
+        /* O0 (§6, §7) */
+        if (punc && punc_at(i)) {
+            int mk = (RA[i].cls & TOKS_CLS_MARK) != 0u;
+            if (!mk && i + 1 < M && (RA[i + 1].cls & (TOKS_C_HAN | TOKS_CLS_MARK)) == (TOKS_C_HAN | TOKS_CLS_MARK)) {
+                e = i + 2;
+                while (e < M && (RA[e].cls & (TOKS_C_HAN | TOKS_CLS_MARK)) == (TOKS_C_HAN | TOKS_CLS_MARK)) { e++; }
+            } else if (mk) {
+                e = i + 1;
+                while (e < M && (RA[e].cls & (TOKS_C_HAN | TOKS_CLS_MARK)) == (TOKS_C_HAN | TOKS_CLS_MARK)) { e++; }
+            } else {
+                e = i + 1;
+                while (e < M && punc_at(e)) { e++; }
+            }
+        }
+        else if (han && (RA[i].cls & TOKS_C_HAN) != 0u) {
             e = i + 1;
             while (e < M && (RA[e].cls & TOKS_C_HAN) != 0u) { e++; }                 /* bound: M */
         }
@@ -217,10 +241,10 @@ static uint64_t ref_scan(uint32_t params, const toks_class_tables *ct, const uin
         }
         /* O3 */
         if (e == NONE) {
-            int j = b == TOKS_CLS_P ? i : (RA[i].cp == 0x20u && base(i + 1) == TOKS_CLS_P ? i + 1 : NONE);
+            int j = b == TOKS_CLS_P ? i : (RA[i].cp == 0x20u && base(i + 1) == TOKS_CLS_P && !(punc && punc_at(i + 1)) ? i + 1 : NONE);
             if (j != NONE) {
                 e = j;
-                while (base(e) == TOKS_CLS_P) { e++; }                                  /* bound: M */
+                while (base(e) == TOKS_CLS_P && !(punc && punc_at(e))) { e++; }        /* bound: M */
                 while (e < M && (RA[e].cp == 0x0Du || RA[e].cp == 0x0Au || (slash && RA[e].cp == 0x2Fu))) { e++; }
             }
         }
@@ -230,7 +254,7 @@ static uint64_t ref_scan(uint32_t params, const toks_class_tables *ct, const uin
             while (base(k) == TOKS_CLS_WS || base(k) == TOKS_CLS_NL) { k++; }            /* bound: M */
             for (t = k - 1; t >= i && base(t) != TOKS_CLS_NL; t--) { }                   /* bound: k - i */
             if (t >= i) { e = t + 1; }
-            else if (k == M) { e = k; }
+            else if (k == M || (punc && punc_at(k))) { e = k; }
             else if (k - i >= 2) { e = k - 1; }
             else { e = k; }
         }
@@ -266,7 +290,7 @@ static void run_case(int vi, const char *label, const uint8_t *text, uint64_t le
     static uint32_t want[MAXCASE], got[MAXCASE], acc[MAXCASE];
     const variant *v = &VARIANTS[vi];
     const toks_tables *t = &TT[vi];
-    uint64_t rn = ref_scan(v->params, vi == 2 ? &CTK : &CT, text, len, MAXCASE, want);
+    uint64_t rn = ref_scan(v->params, vi == 2 ? &CTK : vi == 3 ? &CTP : &CT, text, len, MAXCASE, want);
     if (expect != NULL) {                             /* the ref must reproduce hf / the hand value */
         if (rn != en || memcmp(want, expect, (size_t)en * 4u) != 0) {
             if (failures < 20) { fail_text(label, v, text, len); dump("expect", expect, en); dump("ref", want, rn); }
@@ -428,9 +452,10 @@ int main(void)
     {
         static const uint32_t rep[] = {
             'A', 'a', 0x1C5, 0x2B0, 0x4E2D, 0x301, '5', ' ', '\t', 0x3000, '\r', '\n', '!', '/', '\'',
-            's', 'S', 'l', 'e', 0x17F, 0x1F600, 0xE9, 0x660, 0x93E, 0x3007, 0x2E80, 0x3005, 0x16FF0
+            's', 'S', 'l', 'e', 0x17F, 0x1F600, 0xE9, 0x660, 0x93E, 0x3007, 0x2E80, 0x3005, 0x16FF0,
+            0x00, 0x2026, 0x111C9
         };
-        static const uint32_t small[] = { 'A', 'a', 0x4E2D, 0x301, '5', ' ', '\n', '!', '/', '\'', 's', 0x3007 };
+        static const uint32_t small[] = { 'A', 'a', 0x4E2D, 0x301, '5', ' ', '\n', '!', '/', '\'', 's', 0x3007, 0x2026, 0x111C9 };
         const size_t nr = sizeof rep / sizeof rep[0], ns = sizeof small / sizeof small[0];
         uint8_t buf[32];
         for (size_t x = 0; x < nr * nr * nr + nr * nr + nr + 1u; x++) {   /* bound: 28^3 + 28^2 + 28 + 1 */
@@ -505,7 +530,8 @@ int main(void)
             memset(&a, 0, sizeof a);
             a.text = (const uint8_t *)soup; a.len = len; a.ends = e0; a.cap = MAXCASE;
             uint64_t n0 = k3_scan(&TT[vi], &a);
-            t2.tmpl_params |= TOKS_TP_LPREFIX_ANY | TOKS_TP_PUNCT_NL | TOKS_TP_WS_NL | 0xFFFFFE00u;
+            t2.tmpl_params |= TOKS_TP_LPREFIX_ANY | TOKS_TP_PUNCT_NL | TOKS_TP_WS_NL |
+                              ~(uint32_t)(0x1FFu | TOKS_TP_PUNC_CUT | TOKS_TP_R2L_DIGITS | TOKS_TP_FLINT);
             memset(&a, 0, sizeof a);
             a.text = (const uint8_t *)soup; a.len = len; a.ends = e1; a.cap = MAXCASE;
             uint64_t n1 = k3_scan(&t2, &a);
@@ -517,13 +543,83 @@ int main(void)
         }
     }
 
+    /* TOKS_TP_R2L_DIGITS (cohere 2): tier vs c twin across digits, \w/\b, whitespace, caps, guard pages */
+    {
+        toks_tables rt = TT[0];
+        rt.tmpl_params |= TOKS_TP_R2L_DIGITS;
+        uint64_t seed = 0x434F4832ull;
+        static const uint8_t rpool[] =
+            "aAs'5012349_!/ \t\r\n\xC2\xB2\xD9\xA0\xCC\x81\xE4\xB8\xAD\xC2\xA0\x80\xFF";
+        static uint32_t e0[512], e1[512];
+        uint8_t buf[256];
+        for (uint64_t len = 0; len <= 255; len++) {
+            for (uint64_t i = 0; i < len; i++) { buf[i] = rpool[guard_rng(&seed) % (sizeof rpool - 1u)]; }
+            for (int where = 0; where < 2; where++) {
+                guard_buf g = { 0 };
+                uint8_t *p = guard_alloc(&g, (size_t)len, where, 0);
+                if (!p) { fprintf(stderr, "guard_alloc failed\n"); return 2; }
+                memcpy(p, buf, (size_t)len);
+                toks_k3_args a0 = { 0 }, a1 = { 0 };
+                a0.text = p; a0.len = len; a0.ends = e0; a0.cap = 512;
+                a1.text = p; a1.len = len; a1.ends = e1; a1.cap = 512;
+                uint64_t n0 = toks_k3_scan_o200k_c(&rt, &a0), n1 = k3_scan(&rt, &a1);
+                checks++;
+                if (n0 != n1 || (n0 != 0u && memcmp(e0, e1, (size_t)n0 * 4u) != 0)) {
+                    fprintf(stderr, "FAIL: r2l len %" PRIu64 " n0=%" PRIu64 " n1=%" PRIu64 "\n", len, n0, n1);
+                    failures++;
+                }
+                guard_free(&g);
+            }
+        }
+    }
+
+    /* TOKS_TP_FLINT: tier vs c twin across dsv3 CJK, ascii/non-ascii X, digits, marks, guard pages */
+    {
+        static uint8_t fbuf[128 + 2 * 0x1100 + 0x1100 * 256];
+        toks_class_tables fct;
+        toks_tables ft;
+        if (toks_classes_build(TOKS_CLASSES_FLINT, fbuf, sizeof fbuf, &fct) <= 0) {
+            fprintf(stderr, "classes build (flint) failed\n"); return 2;
+        }
+        memset(&ft, 0, sizeof ft);
+        ft.magic = TOKS_TABLES_MAGIC; ft.version = TOKS_TABLES_VERSION;
+        ft.tmpl = TOKS_TMPL_O200K;
+        ft.tmpl_params = TOKS_TP_CONTR_CI | TOKS_TP_DIGITS_1_3 | TOKS_TP_HAN | TOKS_TP_NO_SLASH | TOKS_TP_FLINT;
+        ft.cls_ascii = fct.ascii; ft.cls_stage1 = fct.stage1; ft.cls_stage2 = fct.stage2; ft.cls_nblocks = fct.n_blocks;
+        ft.flags = (uint32_t)toks_compile_cls_flags(&ft);
+        uint64_t seed = 0x464C4E54ull;
+        static const uint8_t fpool[] =
+            "aAs'5!/ \t\r\n\x00\x01\x7f\xC2\xAD\xC3\xA9\xCC\x81\xE4\xB8\xAD\xE3\x81\x82\xE3\x82\xA2\xE3\x82\x99\xE3\x83\xBB\xC2\xA0\x80\xFF";
+        static uint32_t e0[512], e1[512];
+        uint8_t buf[256];
+        for (uint64_t len = 0; len <= 255; len++) {
+            for (uint64_t i = 0; i < len; i++) { buf[i] = fpool[guard_rng(&seed) % (sizeof fpool - 1u)]; }
+            for (int where = 0; where < 2; where++) {
+                guard_buf g = { 0 };
+                uint8_t *p = guard_alloc(&g, (size_t)len, where, 0);
+                if (!p) { fprintf(stderr, "guard_alloc failed\n"); return 2; }
+                memcpy(p, buf, (size_t)len);
+                toks_k3_args a0 = { 0 }, a1 = { 0 };
+                a0.text = p; a0.len = len; a0.ends = e0; a0.cap = 512;
+                a1.text = p; a1.len = len; a1.ends = e1; a1.cap = 512;
+                uint64_t n0 = toks_k3_scan_o200k_c(&ft, &a0), n1 = k3_scan(&ft, &a1);
+                checks++;
+                if (n0 != n1 || (n0 != 0u && memcmp(e0, e1, (size_t)n0 * 4u) != 0)) {
+                    fprintf(stderr, "FAIL: flint len %" PRIu64 " n0=%" PRIu64 " n1=%" PRIu64 "\n", len, n0, n1);
+                    failures++;
+                }
+                guard_free(&g);
+            }
+        }
+    }
+
     /* guard-page geometry: deterministic text, lengths 0..255, end flush against a no-access page and
      * start right after one at every alignment 0..63 (kernels.md §1; SPEC §14.3) */
     {
         uint64_t seed = 0x4F32303030ull;
         static const uint8_t pool[] =
-            "aAs'tl/!5 \t\r\n\xC3\xA9\xC5\xBF\xE4\xB8\xAD\xCC\x81\xC7\x85\xCA\xB0\xC2\xA0\xE3\x80\x80"
-            "\xF0\x9F\x98\x80\x80\xFF\xC5\xE3\x80\x87\xE2\xBA\x80\xE3\x80\x85";
+            "aAs'tl/!5 \t\r\n\x00\xC3\xA9\xC5\xBF\xE4\xB8\xAD\xCC\x81\xC7\x85\xCA\xB0\xC2\xA0\xE3\x80\x80"
+            "\xE2\x80\xA6\xF0\x91\x87\x89\xF0\x9F\x98\x80\x80\xFF\xC5\xE3\x80\x87\xE2\xBA\x80\xE3\x80\x85";
         uint8_t buf[256];
         for (uint64_t len = 0; len <= 255; len++) {            /* bound: 256 lengths */
             for (uint64_t i = 0; i < len; i++) {               /* bound: len */

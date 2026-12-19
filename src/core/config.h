@@ -98,7 +98,10 @@ typedef struct toks_config {
                                     * (tiktoken: every split of a token has the token's rank; the
                                     * tiktoken reader sets it). 0: hf's raw merge rank (bpe_build.c
                                     * still picks ids-as-rank when the merged ids rise strictly). */
-    uint8_t   rsv;
+    uint8_t   bdig;                /* post-ByteLevel Digits pass (api.c): 1 individual (falcon3), 2 contiguous + [0-9]{3} (falcon) */
+
+    toks_rep  rep[4];              /* the normalizer's Replace steps, in order (n_rep of them; never with nfc) */
+    uint32_t  n_rep;
 
     const toks_pattern *pattern;   /* NULL: no split (ByteLevel use_regex=false: one piece per segment) */
     const struct toks_gen *gen;    /* else, a chain no template compiles: gen.c's program (parse memory), its size */

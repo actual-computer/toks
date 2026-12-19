@@ -277,7 +277,8 @@ def write(path, files):
             "{ %du, %du, %du, 0x%016xull }," % (t, fl, n, d) for (t, fl, n, d) in enc) or " { 0u, 0u, 0u, 0ull } "))
         raws = f["raw"]
         for r, (fl, ids, exp) in enumerate(raws):
-            o.append("static const uint32_t PR_R%d_%d[] = { %s };" % (k, r, ", ".join("%du" % x for x in ids)))
+            # no ids: one unread 0 (the case's n is 0), as an empty initializer is not C before C23 and cl refuses it
+            o.append("static const uint32_t PR_R%d_%d[] = { %s };" % (k, r, ", ".join("%du" % x for x in ids) or "0u"))
         o.append("static const pr_raw PR_RAW%d[] = {%s};" % (k, " ".join(
             "{ PR_R%d_%d, %du, %du, %du, 0x%016xull }," % (k, r, len(ids), fl, len(exp), fnv(exp))
             for r, (fl, ids, exp) in enumerate(raws)) or " { NULL, 0u, 0u, 0u, 0ull } "))
