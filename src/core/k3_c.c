@@ -14,8 +14,57 @@ static uint64_t cl_lrun(const toks_tables *t, const uint8_t *text, uint64_t len,
     return e;
 }
 
+/* TOKS_TP_DIGITS_R3 (SuperBPE): Digits(individual_digits=false) + Split(Isolated, (?=(\d{3})+(?!\d))) */
+static uint64_t scan_digits_r3_c(const toks_tables *t, toks_k3_args *a)
+{
+    const uint8_t *text = a->text;
+    uint64_t len = a->len, pos = a->pos, cap = a->cap, n = 0;
+    uint32_t *ends = a->ends;
+    while (pos < len && n < cap) {                      /* bound: min(pieces, cap) */
+        uint32_t cp, k;
+        uint8_t c = toks_k3_atom(t, text + pos, len - pos, &cp, &k, 0u);
+        uint64_t e = pos + k;
+        if ((c & TOKS_C_BASE_MASK) != TOKS_C_N) {
+            while (e < len) {                           /* bound: len - e */
+                uint8_t x = toks_k3_atom(t, text + e, len - e, &cp, &k, 0u);
+                if ((x & TOKS_C_BASE_MASK) == TOKS_C_N) { break; }
+                e += k;
+            }
+        } else {
+            e = pos;
+            while (e < len) {                           /* bound: len - e */
+                uint64_t s = e;
+                uint8_t x = toks_k3_atom(t, text + e, len - e, &cp, &k, 0u);
+                if ((x & TOKS_C_BASE_MASK) != TOKS_C_N) { break; }
+                if ((x & TOKS_C_MARK) == 0u) { e += k; continue; }
+                uint64_t cnt = 1u, nd = e + k;
+                while (nd < len) {                      /* bound: len - nd */
+                    uint8_t y = toks_k3_atom(t, text + nd, len - nd, &cp, &k, 0u);
+                    if ((y & (TOKS_C_BASE_MASK | TOKS_C_MARK)) != (TOKS_C_N | TOKS_C_MARK)) { break; }
+                    nd += k;
+                    cnt++;
+                }
+                if (cnt >= (s == pos ? 4u : 3u)) {
+                    uint64_t take = cnt % 3u;
+                    if (s == pos && take == 0u) { take = 3u; }
+                    e = s;
+                    while (take-- != 0u) { toks_k3_atom(t, text + e, len - e, &cp, &k, 0u); e += k; }   /* bound: 3 */
+                    break;
+                }
+                e = nd;
+            }
+        }
+        ends[n++] = (uint32_t)e;
+        pos = e;
+    }
+    a->pos = pos;
+    a->n = n;
+    return n;
+}
+
 uint64_t toks_k3_scan_cl100k_c(const toks_tables *t, toks_k3_args *a)
 {
+    if (t->tmpl_params == TOKS_TP_DIGITS_R3) { return scan_digits_r3_c(t, a); }
     const uint8_t *text = a->text;
     uint64_t len = a->len, pos = a->pos, cap = a->cap;
     uint32_t *ends = a->ends;

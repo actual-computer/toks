@@ -224,7 +224,7 @@ int toks_cuts_of(const toks_ctx *ctx, uint32_t flags, toks_cuts *k)
     } else if (sp != NULL) {
         fam = sp->pfx_mode == TOKS_SPM_PFX_GAP || (sp->pairs == NULL && !sp->ms_split) ? TOKS_CUT_NONE : TOKS_CUT_SPM;
     } else if (t->tmpl == TOKS_TMPL_CL100K) {             /* no rules yet for the cut-first parameters (P20 / P21 / P25) */
-        fam = (t->tmpl_params & (TOKS_TP_DIGIT_CUT | TOKS_TP_NL_CUT | TOKS_TP_GB_SP | TOKS_TP_MARK_L)) != 0u ? TOKS_CUT_NONE : TOKS_CUT_CL100K;
+        fam = (t->tmpl_params & (TOKS_TP_DIGIT_CUT | TOKS_TP_NL_CUT | TOKS_TP_GB_SP | TOKS_TP_MARK_L | TOKS_TP_DIGITS_R3)) != 0u ? TOKS_CUT_NONE : TOKS_CUT_CL100K;
     } else if (t->tmpl == TOKS_TMPL_O200K) {
         fam = (t->tmpl_params & TOKS_TP_HAN) != 0u ? TOKS_CUT_NONE : TOKS_CUT_O200K;
     } else if (t->tmpl == TOKS_TMPL_DSV3) {

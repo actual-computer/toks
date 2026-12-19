@@ -30,8 +30,9 @@
 #define TOKS_CLASSES_DIGITS 0x00000020u /* hf Digits' is_numeric is base N (\p{N} + 13 newer code points) */
 #define TOKS_CLASSES_BLOOM 0x00000040u /* bloom (P21): \s and its class's 14 literals WS / NL, all else P (kernels.md §3) */
 #define TOKS_CLASSES_ZWJ 0x00000100u /* U+200C / U+200D carry TOKS_CLS_MARK (base stays P; K2-Horizon) */
+#define TOKS_CLASSES_ND 0x00000200u /* \d (TOKS_UCD_ND) carries TOKS_CLS_MARK (base stays N; SuperBPE) */
 #define TOKS_CLASSES_KNOWN (TOKS_CLASSES_MARKS_ARE_LETTERS | TOKS_CLASSES_HAN | TOKS_CLASSES_DSV3 | TOKS_CLASSES_DIGITS | \
-                            TOKS_CLASSES_BLOOM | TOKS_CLASSES_ZWJ)
+                            TOKS_CLASSES_BLOOM | TOKS_CLASSES_ZWJ | TOKS_CLASSES_ND)
 
 /* error returns of toks_classes_build (mapped onto the toks.h codes when the
  * abi header lands: TOKS_E_CAP / TOKS_E_UNSUPPORTED / TOKS_E_ARG) */

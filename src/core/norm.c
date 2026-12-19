@@ -497,7 +497,7 @@ static uint64_t atom_before(const uint8_t *g, uint64_t n, uint64_t lo, uint64_t 
 /* the last restart point in (lo, hi], hi the first changed run after lo; lo when there is none */
 static uint64_t restart_before(const toks_tables *t, uint32_t f, const uint8_t *g, uint64_t n, uint64_t lo, uint64_t hi)
 {
-    if (t->tmpl != TOKS_TMPL_CL100K) { return lo; }
+    if (t->tmpl != TOKS_TMPL_CL100K || t->tmpl_params == TOKS_TP_DIGITS_R3) { return lo; }
     for (uint64_t p = hi; p > lo; p--) {                     /* bound: hi - lo */
         uint32_t by = y_base(t, f, g, n, p, p == hi), k;
         if (by != 0u && restart_pair(atom_base(t, g, n, atom_before(g, n, lo, p), &k), by - 1u)) { return p; }
@@ -509,7 +509,7 @@ static uint64_t restart_before(const toks_tables *t, uint32_t f, const uint8_t *
  * the next one (n: none); n when the walk reaches the end; 0 when there is none up to hi < n */
 static uint64_t restart_after(const toks_tables *t, uint32_t f, const uint8_t *g, uint64_t n, uint64_t lo, uint64_t hi)
 {
-    if (t->tmpl != TOKS_TMPL_CL100K) { return hi == n ? n : 0u; }
+    if (t->tmpl != TOKS_TMPL_CL100K || t->tmpl_params == TOKS_TP_DIGITS_R3) { return hi == n ? n : 0u; }
     uint64_t q = lo;
     while (q < hi) {                                         /* bound: hi - lo bytes, >= 1 per atom */
         uint32_t k, bx = atom_base(t, g, n, q, &k);

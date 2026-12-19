@@ -68,6 +68,10 @@ const toks_pattern TOKS_PATTERN_P20 = {
     TOKS_TP_CONTR_CI | TOKS_TP_LPREFIX_ANY | TOKS_TP_DIGITS_1 | TOKS_TP_PUNCT_NL | TOKS_TP_WS_NL | TOKS_TP_NL_CUT,
     TOKS_TMPL_CL100K, 0u };
 
+/* SuperBPE: [Digits(individual_digits=false), Split(Isolated, (?=(\d{3})+(?!\d))), ByteLevel(use_regex=false)] */
+const toks_pattern TOKS_PATTERN_SUPERBPE = {
+    "(?=(\\d{3})+(?!\\d))", TOKS_TP_DIGITS_R3, TOKS_TMPL_CL100K, TOKS_CLASSES_DIGITS | TOKS_CLASSES_ND };
+
 /* kimi: tokenization_kimi.py's pat_str (its eight lines joined by '|'; tiktoken.c checks the file holds them) */
 const toks_pattern TOKS_PATTERN_KIMI = {
     "[\\p{Han}]+"
@@ -1057,6 +1061,12 @@ static int64_t bl_pretok(const jv *root, toks_config *cfg, toks_arena *ar, toks_
     }
     if (n == 2u && g[0].kind == TOKS_GS_DIGITS && g[0].beh == TOKS_GB_ISOLATED && z->kind == TOKS_GS_BYTELEVEL && z->lit) {
         cfg->pattern = &TOKS_PATTERN_DIGITS;
+        return 0;
+    }
+    if (n == 3u && g[0].kind == TOKS_GS_DIGITS && g[0].beh == TOKS_GB_CONTIGUOUS && re[1] != NULL &&
+        g[1].beh == TOKS_GB_ISOLATED && !g[1].inv && z->kind == TOKS_GS_BYTELEVEL && !z->lit &&
+        toks_jstr(re[1], TOKS_PATTERN_SUPERBPE.regex)) {
+        cfg->pattern = &TOKS_PATTERN_SUPERBPE;
         return 0;
     }
     while (k + 1u < n && re[k] != NULL && (g[k].beh == TOKS_GB_ISOLATED || (n == 2u && g[k].beh == TOKS_GB_REMOVED && g[k].inv)) &&

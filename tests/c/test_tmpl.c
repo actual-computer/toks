@@ -53,7 +53,8 @@ static int want_ok(uint32_t tmpl, uint32_t p, uint32_t cf)
     switch (tmpl) {
     case TOKS_TMPL_NONE:
         return p == 0u;
-    case TOKS_TMPL_CL100K:                  /* DIGIT_CUT (0x200) only with DIGITS_1 or 1_3 (kernels.md §3 A8); A9 A10; MARK_L (0x2000) */
+    case TOKS_TMPL_CL100K:                  /* DIGIT_CUT (0x200) only with DIGITS_1 or 1_3 (kernels.md §3 A8); A9 A10; MARK_L (0x2000); DIGITS_R3 (0x4000) */
+        if (p == TOKS_TP_DIGITS_R3) { return (cf & TOKS_CLASSES_ND) != 0u && !han_tables; }
         return (p & ~0x2E00u) <= 0x7Fu && (p & 3u) != 3u && ((p & 0x200u) == 0u || (p & 0x18u) <= 0x08u) &&
                ((p & TOKS_TP_MARK_L) == 0u || ((p & TOKS_TP_LPREFIX_ANY) != 0u && !marks)) && !han_tables;
     case TOKS_TMPL_O200K: {
@@ -79,10 +80,10 @@ int main(void)
     long accepted = 0;
 
     /* every combination; high bits on top */
-    static const uint32_t HIGH[] = { 0u, 0x200u, 0x400u, 0x800u, 0x1000u, 0x2000u, 0x10000u, 0x80000000u };
+    static const uint32_t HIGH[] = { 0u, 0x200u, 0x400u, 0x800u, 0x1000u, 0x2000u, 0x4000u, 0x10000u, 0x80000000u };
     for (uint32_t tmpl = 0; tmpl < 5u; tmpl++) {                                /* bound: 5 (4 = unknown) */
         uint32_t tm = tmpl == 4u ? 0xFFFFFFFFu : tmpl;
-        for (uint32_t h = 0; h < sizeof HIGH / sizeof HIGH[0]; h++) {             /* bound: 8 */
+        for (uint32_t h = 0; h < sizeof HIGH / sizeof HIGH[0]; h++) {             /* bound: 9 */
             for (uint32_t p = 0; p < 0x200u; p++) {                               /* bound: 0x200 */
                 for (int c = 0; c < 4; c++) {                                     /* bound: 4 builds */
                     uint32_t params = p | HIGH[h];

@@ -339,6 +339,9 @@ DATA k3n2_plut                                  /* the page pass's nibble tables
 #else                                           /* 0 L 1 AM(P&MARK) 5 N 6 WS 7 P, no FOLD_S (CLASS_CP's) */
         .byte   0x82, 0x01, 0x20, 0x40, 0, 0, 0, 0, 0x82, 0x01, 0x20, 0x40, 0, 0, 0, 0
         .byte   0xE1, 0xE1, 0xE3, 0xE3, 0, 0, 0, 0, 0xE1, 0xE1, 0xE3, 0xE3, 0, 0, 0, 0
+DATA k3d3_lut                                   /* lo_lut[b&15] & hi_lut[b>>4] != 0 iff '0'-'9' or a numeric lead byte */
+        .byte   0x19, 0x09, 0x0B, 0x09, 0x01, 0x01, 0x01, 0x01, 0x01, 0x05, 0x08, 0x04, 0x00, 0x00, 0x00, 0x0C
+        .byte   0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x04, 0x08, 0x10
 #endif
 #if K3_O200K
 DATA k3o2_slot                                  /* [class]: its slot in the atom pass */
@@ -637,6 +640,8 @@ FUNC K3_FN
         str     xzr, SLOT(S_UNTIL)
 #if !K3_O200K
         str     xzr, SLOT(S_LF)                 /* C stays 0 without NL_CUT */
+        tst     x28, #TOKS_TP_DIGITS_R3
+        b.ne    L(d3_entry)
 #endif
         mov     x0, x21
         add     x1, x22, #4
@@ -1605,6 +1610,153 @@ L(short):
 L(stuck):                                       /* no start in (0, u]: a piece longer than its block, the twin's */
         add     x0, x22, #1
         b       L(slow)
+#if !K3_O200K
+/* TOKS_TP_DIGITS_R3 (SuperBPE): nibble-LUT 64B non-numeric scan + right-aligned 3-digit ascii runs; non-ascii N via twin */
+L(d3_entry):
+        ADRP_ADD x10, SYM(k3d3_lut)
+        ld1     {v16.16b, v17.16b}, [x10]       /* v16 lo_lut, v17 hi_lut */
+        movi    v18.16b, #0x0F
+        mov     x0, x22                         /* scan cursor; x22 = piece start */
+L(d3_scan):
+        cmp     x23, x24
+        b.hs    L(exit)
+        sub     x10, x21, x0
+        cmp     x10, #64
+        b.lo    L(d3_tail)
+        LOOP_ALIGN
+L(d3_loop64):
+        add     x10, x20, x0
+        ld1     {v0.16b, v1.16b, v2.16b, v3.16b}, [x10]
+        and     v4.16b, v0.16b, v18.16b
+        ushr    v24.16b, v0.16b, #4
+        tbl     v4.16b, {v16.16b}, v4.16b
+        tbl     v24.16b, {v17.16b}, v24.16b
+        and     v4.16b, v4.16b, v24.16b
+        and     v5.16b, v1.16b, v18.16b
+        ushr    v25.16b, v1.16b, #4
+        tbl     v5.16b, {v16.16b}, v5.16b
+        tbl     v25.16b, {v17.16b}, v25.16b
+        and     v5.16b, v5.16b, v25.16b
+        and     v6.16b, v2.16b, v18.16b
+        ushr    v26.16b, v2.16b, #4
+        tbl     v6.16b, {v16.16b}, v6.16b
+        tbl     v26.16b, {v17.16b}, v26.16b
+        and     v6.16b, v6.16b, v26.16b
+        and     v7.16b, v3.16b, v18.16b
+        ushr    v27.16b, v3.16b, #4
+        tbl     v7.16b, {v16.16b}, v7.16b
+        tbl     v27.16b, {v17.16b}, v27.16b
+        and     v7.16b, v7.16b, v27.16b
+        orr     v24.16b, v4.16b, v5.16b
+        orr     v25.16b, v6.16b, v7.16b
+        orr     v24.16b, v24.16b, v25.16b
+        umaxp   v24.16b, v24.16b, v24.16b
+        fmov    x11, d24
+        cbnz    x11, L(d3_hit)
+        add     x0, x0, #64
+        sub     x10, x21, x0
+        cmp     x10, #64
+        b.hs    L(d3_loop64)
+L(d3_tail):
+        cmp     x0, x21
+        b.hs    L(d3_eof)
+        ldrb    w11, [x20, x0]
+        sub     w12, w11, #'0'
+        cmp     w12, #10
+        b.lo    L(d3_ascii_dig)
+        cmp     w11, #0xC2
+        b.hs    L(d3_chk_na)
+        add     x0, x0, #1
+        b       L(d3_tail)
+L(d3_hit):
+        umaxp   v24.16b, v4.16b, v4.16b
+        fmov    x11, d24
+        cbnz    x11, 1f
+        add     x0, x0, #16
+        mov     v4.16b, v5.16b
+        umaxp   v24.16b, v4.16b, v4.16b
+        fmov    x11, d24
+        cbnz    x11, 1f
+        add     x0, x0, #16
+        mov     v4.16b, v6.16b
+        umaxp   v24.16b, v4.16b, v4.16b
+        fmov    x11, d24
+        cbnz    x11, 1f
+        add     x0, x0, #16
+        mov     v4.16b, v7.16b
+1:      cmtst   v4.16b, v4.16b, v4.16b
+        shrn    v4.8b, v4.8h, #4
+        fmov    x11, d4
+        TZ      x11, x11
+        add     x0, x0, x11, lsr #2
+        ldrb    w11, [x20, x0]
+        sub     w12, w11, #'0'
+        cmp     w12, #10
+        b.lo    L(d3_ascii_dig)
+L(d3_chk_na):
+        mov     x13, x0
+        bl      L(atom)
+        and     w11, w14, #TOKS_C_BASE_MASK
+        cmp     w11, #TOKS_C_N
+        b.eq    L(d3_na_num)
+        add     x0, x0, x15
+        b       L(d3_scan)
+L(d3_ascii_dig):
+        cmp     x0, x22
+        b.ls    1f
+        str     w0, [x23], #4
+        mov     x22, x0
+        cmp     x23, x24
+        b.hs    L(exit)
+1:      add     x1, x0, #1
+2:      cmp     x1, x21
+        b.hs    3f
+        ldrb    w11, [x20, x1]
+        sub     w12, w11, #'0'
+        cmp     w12, #10
+        b.hs    4f
+        add     x1, x1, #1
+        b       2b
+4:      cmp     w11, #0xC2
+        b.lo    3f
+        mov     x13, x1
+        bl      L(atom)
+        and     w11, w14, #TOKS_C_BASE_MASK
+        cmp     w11, #TOKS_C_N
+        b.eq    L(d3_na_num_from_pos)
+3:      sub     x10, x1, x22                    /* cnt >= 1 */
+        mov     x11, #3
+        udiv    x12, x10, x11
+        msub    x12, x12, x11, x10              /* cnt % 3 */
+        cbnz    x12, 5f
+        mov     x12, #3
+5:      add     x22, x22, x12
+        str     w22, [x23], #4
+6:      cmp     x22, x1
+        b.hs    7f
+        cmp     x23, x24
+        b.hs    L(exit)
+        add     x22, x22, #3
+        str     w22, [x23], #4
+        b       6b
+7:      mov     x0, x22
+        b       L(d3_scan)
+L(d3_na_num):
+        cmp     x0, x22
+        b.ls    L(d3_na_num_from_pos)
+        str     w0, [x23], #4
+        mov     x22, x0
+        cmp     x23, x24
+        b.hs    L(exit)
+L(d3_na_num_from_pos):
+        add     x0, x22, #1
+        b       L(slow)
+L(d3_eof):
+        cmp     x0, x22
+        b.ls    L(exit)
+        str     w0, [x23], #4
+        b       L(exit)
+#endif
 L(exit):
         mov     x0, #0
 L(slow):                                        /* x0: 0, or the end of a stretch the c twin scans from pos */

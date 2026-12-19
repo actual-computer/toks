@@ -107,7 +107,7 @@ int toks_classes_build(uint32_t class_flags, uint8_t *buf, uint64_t buf_len,
     uint32_t hr; /* Han cursor: the first range not wholly below the code point */
     int marks_are_letters;
     int han;
-    int dsv3, bloom, zwj;
+    int dsv3, bloom, zwj, nd;
     uint16_t rnum;
 
     if (out == 0) {
@@ -122,6 +122,7 @@ int toks_classes_build(uint32_t class_flags, uint8_t *buf, uint64_t buf_len,
     dsv3 = (class_flags & TOKS_CLASSES_DSV3) != 0;
     bloom = (class_flags & TOKS_CLASSES_BLOOM) != 0;
     zwj = (class_flags & TOKS_CLASSES_ZWJ) != 0;
+    nd = (class_flags & TOKS_CLASSES_ND) != 0;
     rnum = (class_flags & TOKS_CLASSES_DIGITS) != 0u ? TOKS_UCD_RNUM : 0u;
     if (buf == 0 || buf_len < toks_classes_bytes(class_flags)) {
         return TOKS_CLASSES_E_CAP;
@@ -144,6 +145,9 @@ int toks_classes_build(uint32_t class_flags, uint8_t *buf, uint64_t buf_len,
             f = (uint16_t)((f & rnum) != 0u ? f | TOKS_UCD_N : f);   /* the 13 beyond \p{N} have no other flag */
             row[j] = dsv3 != 0 ? toks_class_dsv3(f, cp) : toks_class_from_flags(f, cp, marks_are_letters);
             if (zwj != 0 && (cp == 0x200Cu || cp == 0x200Du)) {
+                row[j] = (uint8_t)(row[j] | TOKS_CLS_MARK);
+            }
+            if (nd != 0 && (f & TOKS_UCD_ND) != 0u) {
                 row[j] = (uint8_t)(row[j] | TOKS_CLS_MARK);
             }
             if (bloom != 0) {                                    /* \s and the literals stay WS / NL, all else P */

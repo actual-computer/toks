@@ -46,17 +46,19 @@ static const variant VARIANTS[] = {
                 | TOKS_TP_WS_NL, TOKS_CLASSES_MARKS_ARE_LETTERS },
     { "k2h",    TOKS_TP_CONTR_CI | TOKS_TP_LPREFIX_ANY | TOKS_TP_DIGITS_1_3 | TOKS_TP_PUNCT_NL
                 | TOKS_TP_WS_NL | TOKS_TP_MARK_L, TOKS_CLASSES_ZWJ },
+    { "sbpe",   TOKS_TP_DIGITS_R3, TOKS_CLASSES_DIGITS | TOKS_CLASSES_ND },
 };
 #define NVARIANTS (sizeof VARIANTS / sizeof VARIANTS[0])
 
-/* class tables: one build per distinct cls_flags (plain, marks-folded, zwj) */
-static uint8_t cls_buf[3][128 + 2 * 0x1100 + 0x1100 * 256];
-static toks_class_tables CTAB[3];
+/* class tables: one build per distinct cls_flags (plain, marks-folded, zwj, digits+nd) */
+static uint8_t cls_buf[4][128 + 2 * 0x1100 + 0x1100 * 256];
+static toks_class_tables CTAB[4];
 static toks_tables TT[NVARIANTS];
 static int ready;
 
 static int ctab_idx(uint32_t cf)
 {
+    if ((cf & TOKS_CLASSES_ND) != 0u) { return 3; }
     return (cf & TOKS_CLASSES_MARKS_ARE_LETTERS) != 0u ? 1 : (cf & TOKS_CLASSES_ZWJ) != 0u ? 2 : 0;
 }
 
@@ -119,6 +121,45 @@ static uint64_t ref_scan(const variant *v, const toks_class_tables *ct,
     int ws_nl = (p & TOKS_TP_WS_NL) != 0;
     int mark_l = (p & TOKS_TP_MARK_L) != 0;
     uint64_t n = 0;
+    if (p == TOKS_TP_DIGITS_R3) {
+        while (pos < len && n < cap) {
+            atom c = ref_atom(ct, text + pos, len - pos);
+            uint64_t e = pos + c.k;
+            if (BASE(c.cls) != TOKS_CLS_N) {
+                while (e < len) {
+                    atom x = ref_atom(ct, text + e, len - e);
+                    if (BASE(x.cls) == TOKS_CLS_N) { break; }
+                    e += x.k;
+                }
+            } else {
+                e = pos;
+                while (e < len) {
+                    uint64_t s = e;
+                    atom x = ref_atom(ct, text + e, len - e);
+                    if (BASE(x.cls) != TOKS_CLS_N) { break; }
+                    if ((x.cls & TOKS_CLS_MARK) == 0u) { e += x.k; continue; }
+                    uint64_t cnt = 1u, nd = e + x.k;
+                    while (nd < len) {
+                        atom y = ref_atom(ct, text + nd, len - nd);
+                        if (BASE(y.cls) != TOKS_CLS_N || (y.cls & TOKS_CLS_MARK) == 0u) { break; }
+                        nd += y.k;
+                        cnt++;
+                    }
+                    if (cnt >= (s == pos ? 4u : 3u)) {
+                        uint64_t take = cnt % 3u;
+                        if (s == pos && take == 0u) { take = 3u; }
+                        e = s;
+                        while (take-- != 0u) { e += ref_atom(ct, text + e, len - e).k; }
+                        break;
+                    }
+                    e = nd;
+                }
+            }
+            ends[n++] = (uint32_t)e;
+            pos = e;
+        }
+        return n;
+    }
     while (pos < len && n < cap) {                       /* bound: min(pieces, cap) */
         atom c = ref_atom(ct, text + pos, len - pos);
         uint64_t p1 = pos + c.k;

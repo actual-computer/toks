@@ -451,6 +451,8 @@ FUNC K3_FN
         mov     qword ptr [rsp + S_UNTIL], 0
 #if !K3_O200K
         mov     qword ptr [rsp + S_LF], 0       /* C stays 0 without NL_CUT */
+        test    byte ptr [rsp + S_PARAM + 1], TOKS_TP_DIGITS_R3 >> 8
+        jnz     L(d3_entry)
 #endif
         mov     rax, r14
         lea     rcx, [r13 + 4]
@@ -1467,6 +1469,142 @@ L(short):
 L(stuck):                                       /* no start in (0, u]: a piece longer than its block, the twin's */
         lea     rax, [r13 + 1]
         jmp     L(slow)
+#if !K3_O200K
+/* TOKS_TP_DIGITS_R3 (SuperBPE): nibble-LUT 64B non-numeric scan + right-aligned 3-digit ascii runs; non-ascii N via twin */
+L(d3_entry):
+        mov     rdi, qword ptr [rsp + S_STG1]
+        mov     rbp, qword ptr [rsp + S_STG2]
+        vmovdqa ymm5, ymmword ptr [rip + SYM(k3d3_lo)]
+        vmovdqa ymm4, ymmword ptr [rip + SYM(k3d3_hi)]
+        mov     rsi, r13                        /* scan cursor; r13 = piece start */
+L(d3_scan):
+        cmp     r12, rbx
+        jae     L(exit)
+        mov     rax, r14
+        sub     rax, rsi
+        cmp     rax, 64
+        jb      L(d3_tail)
+        .p2align 5
+L(d3_loop64):
+        vmovdqu ymm0, ymmword ptr [r15 + rsi]
+        vmovdqu ymm1, ymmword ptr [r15 + rsi + 32]
+        vpand   ymm2, ymm0, ymmword ptr [rip + SYM(k3a2_c0f)]
+        vpsrlw  ymm3, ymm0, 4
+        vpand   ymm3, ymm3, ymmword ptr [rip + SYM(k3a2_c0f)]
+        vpshufb ymm2, ymm5, ymm2
+        vpshufb ymm3, ymm4, ymm3
+        vpand   ymm0, ymm2, ymm3
+        vpand   ymm2, ymm1, ymmword ptr [rip + SYM(k3a2_c0f)]
+        vpsrlw  ymm3, ymm1, 4
+        vpand   ymm3, ymm3, ymmword ptr [rip + SYM(k3a2_c0f)]
+        vpshufb ymm2, ymm5, ymm2
+        vpshufb ymm3, ymm4, ymm3
+        vpand   ymm1, ymm2, ymm3
+        vpor    ymm2, ymm0, ymm1
+        vptest  ymm2, ymm2
+        jnz     L(d3_hit)
+        add     rsi, 64
+        mov     rax, r14
+        sub     rax, rsi
+        cmp     rax, 64
+        jae     L(d3_loop64)
+L(d3_tail):
+        cmp     rsi, r14
+        jae     L(d3_eof)
+        movzx   eax, byte ptr [r15 + rsi]
+        lea     ecx, [rax - '0']
+        cmp     ecx, 10
+        jb      L(d3_ascii_dig)
+        cmp     eax, 0xC2
+        jae     L(d3_chk_na)
+        add     rsi, 1
+        jmp     L(d3_tail)
+L(d3_hit):
+        vpxor   ymm2, ymm2, ymm2
+        vpcmpeqb ymm0, ymm0, ymm2
+        vpcmpeqb ymm1, ymm1, ymm2
+        vpmovmskb eax, ymm0
+        vpmovmskb ecx, ymm1
+        shl     rcx, 32
+        or      rax, rcx
+        not     rax
+        tzcnt   rax, rax
+        add     rsi, rax
+        movzx   eax, byte ptr [r15 + rsi]
+        lea     ecx, [rax - '0']
+        cmp     ecx, 10
+        jb      L(d3_ascii_dig)
+L(d3_chk_na):
+        NA_ATOM rsi, r9d, r10d, eax, rax, ecx, rcx
+        and     r9d, TOKS_C_BASE_MASK
+        cmp     r9d, TOKS_C_N
+        je      L(d3_na_num)
+        add     rsi, r10
+        jmp     L(d3_scan)
+L(d3_ascii_dig):
+        cmp     rsi, r13
+        jbe     1f
+        mov     dword ptr [r12], esi
+        add     r12, 4
+        mov     r13, rsi
+        cmp     r12, rbx
+        jae     L(exit)
+1:      lea     r8, [rsi + 1]
+2:      cmp     r8, r14
+        jae     3f
+        movzx   eax, byte ptr [r15 + r8]
+        lea     ecx, [rax - '0']
+        cmp     ecx, 10
+        jae     4f
+        add     r8, 1
+        jmp     2b
+4:      cmp     eax, 0xC2
+        jb      3f
+        NA_ATOM r8, r9d, r10d, eax, rax, ecx, rcx
+        and     r9d, TOKS_C_BASE_MASK
+        cmp     r9d, TOKS_C_N
+        je      L(d3_na_num_from_pos)
+3:      mov     r9, r8
+        sub     r9, r13                         /* cnt >= 1 */
+        mov     rax, 0xAAAAAAAAAAAAAAAB
+        mul     r9
+        shr     rdx, 1
+        lea     rcx, [rdx + rdx*2]
+        sub     r9, rcx                         /* cnt % 3 */
+        mov     ecx, 3
+        test    r9, r9
+        cmovz   r9, rcx
+        add     r13, r9
+        mov     dword ptr [r12], r13d
+        add     r12, 4
+5:      cmp     r13, r8
+        jae     6f
+        cmp     r12, rbx
+        jae     L(exit)
+        add     r13, 3
+        mov     dword ptr [r12], r13d
+        add     r12, 4
+        jmp     5b
+6:      mov     rsi, r13
+        jmp     L(d3_scan)
+L(d3_na_num):
+        cmp     rsi, r13
+        jbe     L(d3_na_num_from_pos)
+        mov     dword ptr [r12], esi
+        add     r12, 4
+        mov     r13, rsi
+        cmp     r12, rbx
+        jae     L(exit)
+L(d3_na_num_from_pos):
+        lea     rax, [r13 + 1]
+        jmp     L(slow)
+L(d3_eof):
+        cmp     rsi, r13
+        jbe     L(exit)
+        mov     dword ptr [r12], esi
+        add     r12, 4
+        jmp     L(exit)
+#endif
 L(exit):
         xor     eax, eax
 L(slow):                                        /* rax: 0, or the end of a stretch the c twin scans from pos */
@@ -1502,6 +1640,14 @@ ENDFUNC K3_FN
         C32     k3a2_c61, 0x61
         C32     k3a2_c90, 0x90
         C32     k3a2_c6f, 0x6F
+#if !K3_O200K
+DATA k3d3_lo
+        .byte   0x19, 0x09, 0x0B, 0x09, 0x01, 0x01, 0x01, 0x01, 0x01, 0x05, 0x08, 0x04, 0x00, 0x00, 0x00, 0x0C
+        .byte   0x19, 0x09, 0x0B, 0x09, 0x01, 0x01, 0x01, 0x01, 0x01, 0x05, 0x08, 0x04, 0x00, 0x00, 0x00, 0x0C
+DATA k3d3_hi
+        .byte   0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x04, 0x08, 0x10
+        .byte   0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x04, 0x08, 0x10
+#endif
         C32     k3a2_c0f, 0x0F
         C32     k3a2_cdc, 0xDC
         C32     k3a2_c29, 0x29

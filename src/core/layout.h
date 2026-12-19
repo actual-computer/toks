@@ -61,6 +61,7 @@
 #define TOKS_TP_NL_CUT         0x400u /* a newline run's start ends the regex's input (kernels.md §3 A9: Laguna) */
 #define TOKS_TP_GB_SP          0x800u /* A6 gives back only a U+0020 (kernels.md §3 A10: bloom) */
 #define TOKS_TP_MARK_L         0x2000u /* cl100k (with LPREFIX_ANY): TOKS_C_MARK atoms join letters unless inside an A4 P run (K2-Horizon) */
+#define TOKS_TP_DIGITS_R3      0x4000u /* cl100k (sole bit, with TOKS_CLASSES_DIGITS | TOKS_CLASSES_ND): Digits(false) + right-aligned 3-digit \d (SuperBPE) */
 
 /* TOKS_TMPL_O200K only (the kimi variant, docs/templates/o200k.md §6) */
 #define TOKS_TP_HAN            0x80u /* rule O0 ([\p{Han}]+ first); TOKS_C_HAN atoms leave both case groups */

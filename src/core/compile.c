@@ -27,6 +27,9 @@ int64_t toks_compile_cls_flags(const toks_tables *t)
         uint8_t want = ascii_class(b);
         if (d && (want & TOKS_C_BASE_MASK) == TOKS_C_L) { want = TOKS_C_L; }
         if (d && (b < 9u || b - 14u < 18u || b == 127u)) { want = TOKS_C_X; }
+        if (t->tmpl == TOKS_TMPL_CL100K && t->tmpl_params == TOKS_TP_DIGITS_R3 && want == TOKS_C_N) {
+            want = (uint8_t)(want | TOKS_C_MARK);
+        }
         if (t->cls_ascii[b] != want) { return -1; }
     }
     for (uint32_t cp = 0x4E00u; d && cp < 0x9F00u; cp++) {  /* bound: 20736 code points */
@@ -432,11 +435,12 @@ const char *toks_tmpl_invalid(const toks_tables *t)
     if (t->tmpl == TOKS_TMPL_NONE) {
         return (p == 0u) ? NULL : "template parameters: TOKS_TMPL_NONE takes none";
     } else if (t->tmpl == TOKS_TMPL_CL100K) {
-        if ((p & ~(uint32_t)(0x7Fu | TOKS_TP_DIGIT_CUT | TOKS_TP_NL_CUT | TOKS_TP_GB_SP | TOKS_TP_MARK_L)) != 0u ||
-            (p & TOKS_TP_CONTR_MASK) == TOKS_TP_CONTR_MASK ||
-            ((p & TOKS_TP_DIGIT_CUT) != 0u && (p & TOKS_TP_DIGITS_MASK) != TOKS_TP_DIGITS_1 &&
-             (p & TOKS_TP_DIGITS_MASK) != TOKS_TP_DIGITS_1_3) ||
-            ((p & TOKS_TP_MARK_L) != 0u && (p & TOKS_TP_LPREFIX_ANY) == 0u)) {
+        if (p != TOKS_TP_DIGITS_R3 &&
+            ((p & ~(uint32_t)(0x7Fu | TOKS_TP_DIGIT_CUT | TOKS_TP_NL_CUT | TOKS_TP_GB_SP | TOKS_TP_MARK_L)) != 0u ||
+             (p & TOKS_TP_CONTR_MASK) == TOKS_TP_CONTR_MASK ||
+             ((p & TOKS_TP_DIGIT_CUT) != 0u && (p & TOKS_TP_DIGITS_MASK) != TOKS_TP_DIGITS_1 &&
+              (p & TOKS_TP_DIGITS_MASK) != TOKS_TP_DIGITS_1_3) ||
+             ((p & TOKS_TP_MARK_L) != 0u && (p & TOKS_TP_LPREFIX_ANY) == 0u))) {
             return "template parameters: undefined for cl100k (kernels.md §3)";
         }
     } else if (t->tmpl == TOKS_TMPL_O200K) {
@@ -479,6 +483,10 @@ const char *toks_tmpl_invalid(const toks_tables *t)
     if ((t->tmpl == TOKS_TMPL_O200K || (t->tmpl == TOKS_TMPL_CL100K && (p & TOKS_TP_MARK_L) != 0u)) &&
         (toks_cls_cp(t, 0x0301u) & TOKS_C_BASE_MASK) != TOKS_C_P) {
         return "class tables: marks folded into letters";
+    }
+    if (t->tmpl == TOKS_TMPL_CL100K && p == TOKS_TP_DIGITS_R3 &&
+        ((t->cls_ascii['0'] & TOKS_C_MARK) == 0u || (toks_cls_cp(t, 0x00B2u) & TOKS_C_MARK) != 0u)) {
+        return "class tables: TOKS_TP_DIGITS_R3 without TOKS_CLASSES_ND";
     }
     return NULL;
 }
