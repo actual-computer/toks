@@ -571,6 +571,13 @@ L(blk_cut):                                     /* rcx: the first atom the block
         tzcnt   rax, qword ptr [rsp + S_DX]
         cmp     rax, rcx
         cmovb   rcx, rax                        /* an ascii X atom (D7's gaps are the twin's) */
+#elif K3_O200K
+        test    byte ptr [rsp + S_PARAM + 1], (TOKS_TP_R2L_DIGITS >> 8)
+        jz      1f
+        tzcnt   rax, rdi                        /* first N atom: cut to twin for r2l \d{1,3}(?=(?:\d{3})*\b) */
+        cmp     rax, rcx
+        cmovb   rcx, rax
+1:
 #endif
         mov     rax, qword ptr [rsp + S_UNTIL]
         lea     rbp, [r13 + rcx + 1]

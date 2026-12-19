@@ -1,5 +1,22 @@
 /* k3_o200k_c.c: K3's c twin, template o200k (docs/templates/o200k.md §2-3), docs/notes/c-core.md §k3_o200k_c.c.1 */
 #include "kernels.h"
+#include "../gen/ucd_flags.h"
+
+static uint64_t toks_o2_nd_run(const uint8_t *text, uint64_t len, uint64_t pos, uint64_t *run_end)
+{
+    uint64_t e = pos, cnt = 0u;
+    uint32_t cp = 0u, k;
+    while (e < len) {                                   /* bound: len - e */
+        k = toks_utf8_len(text + e, len - e);
+        if (k == 0u) { cp = 0xFFFFFFFFu; break; }
+        cp = k == 1u ? text[e] : toks_cp_decode(text + e, k);
+        if ((toks_ucd_flags(cp) & TOKS_UCD_ND) == 0u) { break; }
+        e += k; cnt++;
+    }
+    if (cnt == 0u || (e < len && cp < 0x110000u && (toks_ucd_flags(cp) & TOKS_UCD_WORD) != 0u)) { return 0u; }
+    *run_end = e;
+    return cnt;
+}
 
 /* end of the maximal run of atoms whose class has the flag bit f (TOKS_C_LOWER, TOKS_C_HAN) from `from`. */
 static uint64_t toks_o2_flag_run(const toks_tables *t, const uint8_t *text, uint64_t len,
@@ -94,6 +111,7 @@ uint64_t toks_k3_scan_o200k_c(const toks_tables *t, toks_k3_args *a)
     int digits1 = (t->tmpl_params & TOKS_TP_DIGITS_MASK) == TOKS_TP_DIGITS_1;
     int han = (t->tmpl_params & TOKS_TP_HAN) != 0u;
     int punc = (t->tmpl_params & TOKS_TP_PUNC_CUT) != 0u;
+    int r2l = (t->tmpl_params & TOKS_TP_R2L_DIGITS) != 0u;
     uint8_t strip = (han || punc) ? (uint8_t)(TOKS_C_UPPER | TOKS_C_LOWER) : 0u;
     uint8_t slash = (t->tmpl_params & TOKS_TP_NO_SLASH) != 0u ? 0x0Du : 0x2Fu;   /* '/' or a repeat of CR */
     uint64_t n = 0;
@@ -143,9 +161,22 @@ uint64_t toks_k3_scan_o200k_c(const toks_tables *t, toks_k3_args *a)
             goto piece;
         }
 
-        /* O2 digits: \p{N}{1,3}, or \p{N} with DIGITS_1. */
+        /* O2 digits: \p{N}{1,3}, \p{N} with DIGITS_1, or r2l \d{1,3}(?=(?:\d{3})*\b) with R2L_DIGITS. */
         if (bb == TOKS_C_N) {
+            uint64_t re = 0u, cnt = r2l ? toks_o2_nd_run(text, len, pos, &re) : 0u;
+            if (cnt != 0u) {
+                for (uint64_t grp = (cnt - 1u) % 3u + 1u; pos < re && n < cap; grp = 3u) {
+                    uint64_t g = pos;
+                    for (uint64_t j = 0u; j < grp && g < re; j++) { g += toks_utf8_len(text + g, re - g); }
+                    ends[n++] = (uint32_t)g; pos = g;
+                }
+                continue;
+            }
             end = digits1 ? p1 : toks_k3_n13(t, text, len, p1, strip);
+            for (uint64_t d = p1; r2l && d < end;) {    /* stop before any isolated \d+ run (e.g. '³4') */
+                if (toks_o2_nd_run(text, len, d, &re) != 0u) { end = d; break; }
+                uint32_t dcp, dk; (void)toks_k3_atom(t, text + d, len - d, &dcp, &dk, strip); d += dk;
+            }
             goto piece;
         }
 
@@ -167,6 +198,15 @@ uint64_t toks_k3_scan_o200k_c(const toks_tables *t, toks_k3_args *a)
 
 ws:
         end = toks_k3_ws(t, text, len, pos, 1, strip, punc ? TOKS_TP_PUNC_CUT : 0u);   /* O4/O5/O6 */
+        if (r2l && end < len && end > pos && text[end - 1u] != 0x0Au && text[end - 1u] != 0x0Du) {
+            uint32_t wcp, wk;
+            uint64_t re = 0u;
+            uint8_t wc = toks_k3_atom(t, text + end, len - end, &wcp, &wk, strip);
+            if (((wc & TOKS_C_BASE_MASK) == TOKS_C_WS || (wc & TOKS_C_BASE_MASK) == TOKS_C_NL) &&
+                end + wk < len && toks_o2_nd_run(text, len, end + wk, &re) != 0u) {
+                end += wk;                              /* Step 1 isolated \d+ after WS: no O5 give-back */
+            }
+        }
 
 piece:
         /* unreachable while §3's rules hold (each ends past pos). It keeps the loop bound independent of them:
