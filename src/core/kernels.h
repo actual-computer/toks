@@ -64,6 +64,11 @@
 #define TOKS_HAVE_AVX512 (TOKS_HAVE_K1_AVX512 | TOKS_HAVE_K3_CL100K_AVX512 | TOKS_HAVE_K3_O200K_AVX512 | \
                           TOKS_HAVE_K3_DSV3_AVX512 | TOKS_HAVE_K5_AVX512)
 
+/* the portable configuration (docs/portable.md) is the build with no asm kernel: naming one contradicts it */
+#if defined(TOKS_PORTABLE) && (TOKS_HAVE_NEON | TOKS_HAVE_AVX2 | TOKS_HAVE_AVX512)
+#  error "toks: TOKS_PORTABLE builds no asm kernel; drop the TOKS_HAVE_<KERNEL> definitions (or TOKS_PORTABLE)"
+#endif
+
 /* rationale: docs/notes/c-core.md §kernels.h.2 */
 #define TOKS_RUN(K, tier)                                                                             \
     ((tier) == TOKS_TIER_NEON && TOKS_HAVE_##K##_NEON ? TOKS_TIER_NEON :                              \
@@ -186,7 +191,7 @@ static inline uint64_t toks_k3_ws(const toks_tables *t, const uint8_t *text, uin
 #define TOKS_K3_MIN_N(tw) 16u
 #endif
 typedef uint64_t (*toks_k3_fn)(const toks_tables *, toks_k3_args *);
-static inline __attribute__((always_inline)) int toks_k3_short(toks_k3_fn twin, const toks_tables *t, toks_k3_args *a,
+static TOKS_INLINE_ALWAYS int toks_k3_short(toks_k3_fn twin, const toks_tables *t, toks_k3_args *a,
                                                                uint64_t *n)
 {
     uint64_t r = a->len - a->pos;
@@ -207,7 +212,7 @@ static inline __attribute__((always_inline)) int toks_k3_short(toks_k3_fn twin, 
     return 1;
 }
 
-static inline __attribute__((always_inline))
+static TOKS_INLINE_ALWAYS
 uint64_t toks_k3_parts(toks_k3_fn part, toks_k3_fn twin, const toks_tables *t, toks_k3_args *a)
 {
     uint64_t rsv = a->rsv, n = part(t, a), m, cap;
@@ -239,7 +244,7 @@ uint64_t toks_k3_parts(toks_k3_fn part, toks_k3_fn twin, const toks_tables *t, t
     return n;
 }
 
-static inline __attribute__((always_inline))
+static TOKS_INLINE_ALWAYS
 uint64_t toks_k3_tier(toks_k3_fn part, toks_k3_fn twin, const toks_tables *t, toks_k3_args *a)
 {
     uint64_t n;

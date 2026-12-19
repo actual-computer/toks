@@ -8,7 +8,8 @@ Speed receipts come only from the benchmark machines (SPEC §11, docs/machines.m
 GitHub Actions on Blacksmith's hosted runners (2026-10-04; the Blacksmith GitHub app is installed for the
 organization). The workflows: `.github/workflows/test.yml` (linux), `macos.yml` (macOS), `windows.yml` (the Windows
 build and tests) and `nightly.yml` (hf parity, the differentials, the wheels); their scripts are in `tools/ci/`.
-Every action is pinned by commit, with its version in a comment.
+Every action is pinned by commit, with its version in a comment. `portable.yml` (the portable configuration, cl,
+clang-cl, gcc and the CMake build: The portable workflow, below) runs on GitHub's own runners.
 
 ## What runs where
 
@@ -84,6 +85,31 @@ K..._AVX2` means a kernel source is gone or renamed; `-- FAIL <suite> exit <code
 exits negative: -1073741819 is 0xC0000005); `-- FAIL <suite> killed after 240 s` is the per-suite limit. Reproduce on
 aimax395 with a `git archive` of the branch (docs/machines.md), then `tools\win\build.cmd` and `tools\win\test.cmd`
 from the source root.
+
+## The portable workflow
+
+portable.yml answers the same question for the builds the other workflows do not make: toks from its C alone
+(docs/portable.md), with Microsoft's compilers, with gcc, and through `CMakeLists.txt`. Every job runs the whole
+test suite with every pinned tokenizer file, and `tools/ci/suites.py` reads the logs as it does elsewhere.
+
+| job | runner | build | runs |
+|---|---|---|---|
+| msvc-x64 | `windows-2025` | CMake, cl, portable | `tools\win\test.cmd` on the CMake build (`TOKS_TESTS_DIR`), native |
+| clang-cl-x64-portable | `windows-2025` | CMake, clang-cl (`-T ClangCL`), `TOKS_PORTABLE=ON` | the same |
+| clang-cl-x64-asm | `windows-2025` | CMake, clang-cl, the avx2 kernels | the same, native and scalar |
+| msvc-x64-asm | `windows-2025` | CMake, cl; the kernels assembled by the image's clang-cl (`TOKS_ASM_COMPILER`) | the same, native and scalar |
+| msvc-arm64 | `windows-11-arm` | CMake, cl, portable | the same, native |
+| clang-cl-arm64-build | `windows-2025` | CMake, clang-cl targeting arm64 | the library builds; nothing runs |
+| linux | `ubuntu-24.04` | `make PORTABLE=1 test` (LLVM 21.1.8); `make cmake-sync`; CMake with the image's gcc; CMake with `TOKS_CC_ISO` | `make test`'s set; ctest |
+
+They are GitHub-hosted runners, not Blacksmith's: Blacksmith has no Windows arm64 runner, and a public repository's
+minutes on GitHub's standard runners are not billed. It runs on PRs that touch `src/**`, `include/**`, `tests/c/**`,
+`tests/common/**`, `CMakeLists.txt`, the Makefile, `tools/win/**`, `tools/ci/**` or the workflow, on master pushes
+that are not docs only, and by hand. Reported, not required. Reading a failure: `configure chose ..., not ...` means
+CMake picked another configuration than the job is for (a cl job that did not come out portable, an asm job that fell
+back); the rest reads as the Windows job's log does (`-- FAIL <suite> exit <code>`, `suites: FAIL ...`). cl builds
+with `/W3` and its warnings are counted in the build step, not gated. `make cmake-sync` fails when the Makefile and
+`CMakeLists.txt` disagree on a library source or on a flag of one (docs/portable.md §4).
 
 ## The nightly
 
@@ -250,7 +276,7 @@ night is ~64, a Sunday ~152 and a month ~2,300. The four parity jobs are 41 of a
 - Fuzz campaigns (docs/fuzz.md): hours of cpu on the benchmark machines; `make fuzz` (the build) could join later.
 - hf parity at scale, the norm and bpe differentials, the wheels: nightly.yml, not per push.
 - The avx2 tier forced: the x86_64 runners pick avx2 themselves (no avx-512 kernel is built).
-- Windows arm64: Blacksmith has no Windows arm64 runner, GitHub's windows-11-arm bills outside Blacksmith, and
-  tools/win builds x86_64 only; it is not a release target today.
+- Windows arm64 with the neon kernels: Blacksmith has no Windows arm64 runner and tools/win builds x86_64 only; it
+  is not a release target today. portable.yml runs the portable configuration there, on GitHub's windows-11-arm.
 - The hf differential over tests/k3/gen.py case files on Windows (`tools\win\test.cmd` takes them): hf parity runs
   nightly on linux.

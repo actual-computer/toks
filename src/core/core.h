@@ -6,6 +6,7 @@
 #include <stdint.h>
 
 #include "toks.h"
+#include "compiler.h"   /* src/platform: inlining, bit scans, prefetch, per compiler; the targets refused */
 #include "layout.h"
 
 /* rationale: docs/notes/c-core.md §core.h.2 */

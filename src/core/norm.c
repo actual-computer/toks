@@ -30,7 +30,7 @@ uint64_t toks_k2(const uint8_t *p, uint64_t i, uint64_t n, uint8_t hot)
     uint64_t a = 0x0101010101010101ull * (0x40u - (hot & 0x3Fu));
     if (n - i >= 8u) {                                       /* short cold gaps (a space between words) */
         uint64_t m = hot_bytes(load64(p + i), a);
-        if (m != 0) { return i + ((uint64_t)__builtin_ctzll(m) >> 3); }
+        if (m != 0) { return i + ((uint64_t)toks_ctz64(m) >> 3); }
         i += 8u;
     }
     while (n - i >= 64u) {                                   /* bound: (len - pos) / 64 blocks */
@@ -43,7 +43,7 @@ uint64_t toks_k2(const uint8_t *p, uint64_t i, uint64_t n, uint8_t hot)
     }
     while (n - i >= 8u) {                                    /* bound: 8 words (the block that failed), or the tail */
         uint64_t m = hot_bytes(load64(p + i), a);
-        if (m != 0) { return i + ((uint64_t)__builtin_ctzll(m) >> 3); }
+        if (m != 0) { return i + ((uint64_t)toks_ctz64(m) >> 3); }
         i += 8u;
     }
     while (i < n && p[i] < hot) { i++; }                     /* bound: 7 bytes */
@@ -256,7 +256,7 @@ static uint64_t nrun(uint32_t f, const uint8_t *s, uint64_t len, uint64_t a, uin
         }
         if (have) {
             for (uint64_t mm = mask; mm != 0; mm &= mm - 1u) {   /* bound: TOKS_NFC_N_CLS classes */
-                uint32_t k = (uint32_t)__builtin_ctzll(mm);
+                uint32_t k = (uint32_t)toks_ctz64(mm);
                 uint32_t y = first[k];
                 for (uint32_t t = 0; t < TOKS_NFC_MAX_DECOMP && y != 0; t++) {   /* bound: <= 3 absorptions */
                     uint32_t r = compose(f, C, y);
@@ -272,7 +272,7 @@ static uint64_t nrun(uint32_t f, const uint8_t *s, uint64_t len, uint64_t a, uin
         if (ab == m) { continue; }                           /* every mark absorbed: C stays open */
         if (have) { o += put(f, out + o, C); have = 0; }     /* blocked from here on: C is final */
         for (uint64_t mm = mask; mm != 0; mm &= mm - 1u) {   /* bound: TOKS_NFC_N_CLS classes */
-            uint32_t k = (uint32_t)__builtin_ctzll(mm);
+            uint32_t k = (uint32_t)toks_ctz64(mm);
             uint64_t nk = acc[k];
             acc[k] = o;
             o += nk;
@@ -375,7 +375,7 @@ static inline uint64_t clean_run(uint32_t f, const uint8_t *text, uint64_t len, 
             if (len - p < 8u) { break; }
             uint64_t m = hot_bytes(load64(text + p), a);
             if (m == 0u) { break; }
-            uint64_t h = p + ((uint64_t)__builtin_ctzll(m) >> 3);
+            uint64_t h = p + ((uint64_t)toks_ctz64(m) >> 3);
             last = last_atom(text, p, h);
             p = h;
             continue;
