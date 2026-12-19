@@ -46,18 +46,21 @@ static const variant VARIANTS[] = {
                 | TOKS_TP_WS_NL, TOKS_CLASSES_MARKS_ARE_LETTERS },
     { "bloom",  TOKS_TP_GB_SP, TOKS_CLASSES_BLOOM },
     { "viking", TOKS_TP_GB_SP | TOKS_TP_DIGITS_1, TOKS_CLASSES_BLOOM | TOKS_CLASSES_DIGITS },
+    { "axk2",   TOKS_TP_CONTR_CI | TOKS_TP_LPREFIX_ANY | TOKS_TP_DIGITS_1 | TOKS_TP_PUNCT_NL
+                | TOKS_TP_WS_NL | TOKS_TP_CJK_CUT, TOKS_CLASSES_CJK },
 };
 #define NVARIANTS (sizeof VARIANTS / sizeof VARIANTS[0])
 
-/* class tables: one build per distinct cls_flags (plain, marks-folded, bloom, bloom+digits) */
-static uint8_t cls_buf[4][128 + 2 * 0x1100 + 0x1100 * 256];
-static toks_class_tables CTAB[4];
+/* class tables: one build per distinct cls_flags (plain, marks-folded, bloom, bloom+digits, cjk) */
+static uint8_t cls_buf[5][128 + 2 * 0x1100 + 0x1100 * 256];
+static toks_class_tables CTAB[5];
 static toks_tables TT[NVARIANTS];
 static int ready;
 
 static int ctab_idx(uint32_t cf)
 {
     if ((cf & TOKS_CLASSES_BLOOM) != 0u) { return (cf & TOKS_CLASSES_DIGITS) != 0u ? 3 : 2; }
+    if ((cf & TOKS_CLASSES_CJK) != 0u) { return 4; }
     return (cf & TOKS_CLASSES_MARKS_ARE_LETTERS) != 0u ? 1 : 0;
 }
 
@@ -118,12 +121,15 @@ static uint64_t ref_scan(const variant *v, const toks_class_tables *ct,
     uint32_t digits = p & TOKS_TP_DIGITS_MASK;
     int punct_nl = (p & TOKS_TP_PUNCT_NL) != 0;
     int ws_nl = (p & TOKS_TP_WS_NL) != 0;
+    uint8_t cjk_bit = (p & TOKS_TP_CJK_CUT) != 0u ? (uint8_t)TOKS_C_CJK : 0u;
     uint64_t n = 0;
-    while (pos < len && n < cap) {                       /* bound: min(pieces, cap) */
+
+    while (pos < len && n < cap) {                        /* bound: min(pieces, cap) */
         atom c = ref_atom(ct, text + pos, len - pos);
+        uint8_t h0 = (uint8_t)(c.cls & cjk_bit);
         uint64_t p1 = pos + c.k;
-        atom c1 = { 0xFFu, 0, 0 };
-        if (p1 < len) { c1 = ref_atom(ct, text + p1, len - p1); }
+        atom c1 = (p1 < len) ? ref_atom(ct, text + p1, len - p1) : (atom){ 0x07u, 0, 0 };
+        if (p1 < len && (uint8_t)(c1.cls & cjk_bit) != h0) { c1.cls = 0x07u; }
         uint64_t end = pos;
 
         /* A1 contractions */
@@ -160,7 +166,7 @@ static uint64_t ref_scan(const variant *v, const toks_class_tables *ct,
                 end = p1;
                 while (end < len) {                       /* bound: len - end (maximal L run) */
                     atom x = ref_atom(ct, text + end, len - end);
-                    if (BASE(x.cls) != TOKS_CLS_L) { break; }
+                    if (BASE(x.cls) != TOKS_CLS_L || (uint8_t)(x.cls & cjk_bit) != h0) { break; }
                     end += x.k;
                 }
             } else if (BASE(c1.cls) == TOKS_CLS_L &&
@@ -169,7 +175,7 @@ static uint64_t ref_scan(const variant *v, const toks_class_tables *ct,
                 end = p1 + c1.k;
                 while (end < len) {                       /* bound: len - end (maximal L run) */
                     atom x = ref_atom(ct, text + end, len - end);
-                    if (BASE(x.cls) != TOKS_CLS_L) { break; }
+                    if (BASE(x.cls) != TOKS_CLS_L || (uint8_t)(x.cls & cjk_bit) != h0) { break; }
                     end += x.k;
                 }
             }
@@ -213,18 +219,18 @@ static uint64_t ref_scan(const variant *v, const toks_class_tables *ct,
                 end = p1;
                 while (end < len) {                       /* bound: len - end (maximal P run) */
                     atom x = ref_atom(ct, text + end, len - end);
-                    if (BASE(x.cls) != TOKS_CLS_P) { break; }
+                    if (BASE(x.cls) != TOKS_CLS_P || (uint8_t)(x.cls & cjk_bit) != h0) { break; }
                     end += x.k;
                 }
             } else if (c.cp == 0x20u && BASE(c1.cls) == TOKS_CLS_P) {
                 end = p1 + c1.k;
                 while (end < len) {                       /* bound: len - end (maximal P run) */
                     atom x = ref_atom(ct, text + end, len - end);
-                    if (BASE(x.cls) != TOKS_CLS_P) { break; }
+                    if (BASE(x.cls) != TOKS_CLS_P || (uint8_t)(x.cls & cjk_bit) != h0) { break; }
                     end += x.k;
                 }
             }
-            if (end != pos && punct_nl) {
+            if (end != pos && punct_nl && h0 == 0u) {
                 while (end < len) {                       /* bound: len - end (maximal NL run) */
                     atom x = ref_atom(ct, text + end, len - end);
                     if (BASE(x.cls) != TOKS_CLS_NL) { break; }
@@ -236,15 +242,17 @@ static uint64_t ref_scan(const variant *v, const toks_class_tables *ct,
         /* A5/A6/A7 whitespace */
         if (end == pos) {
             uint64_t e = pos, last_nl = 0, last_start = pos;
+            uint8_t stop_cls = 0u;
             while (e < len) {                             /* bound: len - e (maximal WS|NL run) */
                 atom x = ref_atom(ct, text + e, len - e);
+                stop_cls = x.cls;
                 if (BASE(x.cls) != TOKS_CLS_WS && BASE(x.cls) != TOKS_CLS_NL) { break; }
                 if (BASE(x.cls) == TOKS_CLS_NL) { last_nl = e + x.k; }
                 last_start = e;
                 e += x.k;
             }
             if (ws_nl && last_nl != 0u) { end = last_nl; }        /* A5 */
-            else if (e == len) { end = e; }                        /* A6, run ends segment */
+            else if (e == len || (stop_cls & cjk_bit) != 0u) { end = e; }  /* A6, run ends segment / CJK cut */
             else if (last_start > pos && ((p & TOKS_TP_GB_SP) == 0u || text[last_start] == 0x20u)) { end = last_start; }
             else { end = e; }                                     /* A7, one atom (or A10 non-space) */
         }
@@ -568,7 +576,7 @@ int main(void)
     {
         uint64_t seed = 0x544F4B53ull;
         static const uint8_t pool[] =
-            "ab'5 !(),.?|\t\r\n\xC3\xA9\xE4\xB8\xAD\xE2\x80\xA6\xE3\x80\x82\xCC\x81\xC2\xA0\xF0\x9F\x98\x80\x80\xFF";
+            "ab'5 !(),.?|\t\r\n\xC3\xA9\xE4\xB8\xAD\xE3\x81\x82\xE3\x82\xAB\xE3\x83\xBB\xE2\x80\xA6\xE3\x80\x82\xCC\x81\xC2\xA0\xF0\x9F\x98\x80\x80\xFF";
         uint8_t buf[256];
         for (uint64_t len = 0; len <= 255; len++) {            /* bound: 256 lengths */
             for (uint64_t i = 0; i < len; i++) {               /* bound: len */

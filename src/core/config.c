@@ -75,6 +75,12 @@ const toks_pattern TOKS_PATTERN_VIKING = {
     " ?[^(\\s|[.,!?\xE2\x80\xA6\xE3\x80\x82\xEF\xBC\x8C\xE3\x80\x81\xE0\xA5\xA4\xDB\x94\xD8\x8C])]+",
     TOKS_TP_GB_SP | TOKS_TP_DIGITS_1, TOKS_TMPL_CL100K, TOKS_CLASSES_BLOOM | TOKS_CLASSES_DIGITS };
 
+/* A.X-K2 (P28): [Split CJK+, Split qwen-2, ByteLevel]: CJK ranges isolated before qwen-2 */
+static const toks_pattern TOKS_PATTERN_P28 = {
+    "(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\\r\\n\\p{L}\\p{N}]?\\p{L}+|\\p{N}| ?[^\\s\\p{L}\\p{N}]+[\\r\\n]*|\\s*[\\r\\n]+|\\s+(?!\\S)|\\s+",
+    TOKS_TP_CONTR_CI | TOKS_TP_LPREFIX_ANY | TOKS_TP_DIGITS_1 | TOKS_TP_PUNCT_NL | TOKS_TP_WS_NL | TOKS_TP_CJK_CUT,
+    TOKS_TMPL_CL100K, TOKS_CLASSES_CJK };
+
 /* kimi: tokenization_kimi.py's pat_str (its eight lines joined by '|'; tiktoken.c checks the file holds them) */
 const toks_pattern TOKS_PATTERN_KIMI = {
     "[\\p{Han}]+"
@@ -1063,6 +1069,10 @@ static int64_t bl_pretok(const jv *root, toks_config *cfg, toks_arena *ar, toks_
         if (n == 4u) { cfg->pattern = &TOKS_PATTERN_DSV3; return 0; }
         if (n == 3u && toks_jstr(re[0], TOKS_DSV3_SPLITS[0]) && toks_jstr(re[1], TOKS_PATTERN_P16.regex)) {
             cfg->pattern = &TOKS_PATTERN_P16;
+            return 0;
+        }
+        if (n == 3u && toks_jstr(re[0], TOKS_DSV3_SPLITS[1]) && toks_jstr(re[1], TOKS_PATTERN_P28.regex)) {
+            cfg->pattern = &TOKS_PATTERN_P28;
             return 0;
         }
         for (uint32_t i = 0; n == 2u && i < TOKS_PATTERNS_N; i++) {   /* bound: TOKS_PATTERNS_N */

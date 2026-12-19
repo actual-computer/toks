@@ -1,6 +1,18 @@
 /* k3_c.c: K3's c twin, template cl100k (kernels.md §2-3), docs/notes/c-core.md §k3_c.c.1 */
 #include "kernels.h"
 
+/* maximal run of atoms whose class masked by m equals want (base class, plus bit 7 under CJK_CUT) */
+static uint64_t k3_run_m(const toks_tables *t, const uint8_t *text, uint64_t len, uint64_t from, uint8_t want, uint8_t m)
+{
+    uint64_t e = from;
+    while (e < len) {                                   /* bound: len - e (>= 1 byte per atom) */
+        uint32_t cp, k;
+        if ((toks_k3_atom(t, text + e, len - e, &cp, &k, 0u) & m) != want) { break; }
+        e += k;
+    }
+    return e;
+}
+
 uint64_t toks_k3_scan_cl100k_c(const toks_tables *t, toks_k3_args *a)
 {
     const uint8_t *text = a->text;
@@ -13,12 +25,15 @@ uint64_t toks_k3_scan_cl100k_c(const toks_tables *t, toks_k3_args *a)
     int punct_nl = (params & TOKS_TP_PUNCT_NL) != 0;
     int ws_nl = (params & TOKS_TP_WS_NL) != 0;
     int nl_cut = (params & TOKS_TP_NL_CUT) != 0;
+    uint8_t cjk_bit = (params & TOKS_TP_CJK_CUT) != 0u ? (uint8_t)TOKS_C_CJK : 0u;
+    uint8_t run_mask = (uint8_t)(TOKS_C_BASE_MASK | cjk_bit);
     uint64_t n = 0;
 
     while (pos < len && n < cap) {                      /* bound: min(pieces, cap) */
         uint32_t cp, k1;
         uint8_t bc = toks_k3_atom(t, text + pos, len - pos, &cp, &k1, 0u);
         uint8_t bb = (uint8_t)(bc & TOKS_C_BASE_MASK);
+        uint8_t h0 = (uint8_t)(bc & cjk_bit);
         uint64_t p1 = pos + k1;                /* start of the second atom */
         uint64_t end = pos;
         /* rationale: docs/notes/c-core.md §k3_c.c.2 */
@@ -28,7 +43,7 @@ uint64_t toks_k3_scan_cl100k_c(const toks_tables *t, toks_k3_args *a)
                          (lprefix_any && (bb == TOKS_C_P || bb == TOKS_C_WS)) ||
                          cp == 0x20u)) {
             bc1 = toks_k3_atom(t, text + p1, len - p1, &cp1, &l1, 0u);
-            bb1 = (uint8_t)(bc1 & TOKS_C_BASE_MASK);
+            if ((uint8_t)(bc1 & cjk_bit) == h0) { bb1 = (uint8_t)(bc1 & TOKS_C_BASE_MASK); }
         }
 
         /* A1 contractions: c is U+0027 and the next one or two atoms match (§3). */
@@ -72,12 +87,12 @@ uint64_t toks_k3_scan_cl100k_c(const toks_tables *t, toks_k3_args *a)
         /* A2 letters: c is L, or c is an admitted prefix and c1 is L. The prefix class is exactly
          * [^\r\n\p{L}\p{N}] = P ∪ WS (LPREFIX_ANY), or U+0020 only (gpt-2). */
         if (bb == TOKS_C_L) {
-            end = toks_k3_run(t, text, len, p1, TOKS_C_L, 0u);
+            end = k3_run_m(t, text, len, p1, (uint8_t)(TOKS_C_L | h0), run_mask);
             goto piece;
         }
         if (bb1 == TOKS_C_L &&
             (lprefix_any ? (bb == TOKS_C_P || bb == TOKS_C_WS) : cp == 0x20u)) {
-            end = toks_k3_run(t, text, len, p1 + l1, TOKS_C_L, 0u);
+            end = k3_run_m(t, text, len, p1 + l1, (uint8_t)(TOKS_C_L | h0), run_mask);
             goto piece;
         }
 
@@ -100,13 +115,13 @@ uint64_t toks_k3_scan_cl100k_c(const toks_tables *t, toks_k3_args *a)
         /* A4 punctuation: the maximal P run from c, or from c1 when c is U+0020 and c1 is P;
          * with PUNCT_NL the piece then extends over the NL run that follows. */
         if (bb == TOKS_C_P) {
-            end = toks_k3_run(t, text, len, p1, TOKS_C_P, 0u);
+            end = k3_run_m(t, text, len, p1, (uint8_t)(TOKS_C_P | h0), run_mask);
         } else if (cp == 0x20u && bb1 == TOKS_C_P) {
-            end = toks_k3_run(t, text, len, p1 + l1, TOKS_C_P, 0u);
+            end = k3_run_m(t, text, len, p1 + l1, (uint8_t)(TOKS_C_P | h0), run_mask);
         } else {
             goto ws;                                     /* c is WS or NL: A5/A6/A7 */
         }
-        if (punct_nl) {
+        if (punct_nl && h0 == 0u) {
             uint64_t q = end;
             end = toks_k3_run(t, text, len, end, TOKS_C_NL, 0u);
             while (nl_cut && q < end && !toks_k3_nlcut(text, len, q)) { q++; }   /* bound: the tail (A9 ends it) */
@@ -115,7 +130,7 @@ uint64_t toks_k3_scan_cl100k_c(const toks_tables *t, toks_k3_args *a)
         goto piece;
 
 ws:
-        end = toks_k3_ws(t, text, len, pos, ws_nl, 0u, params);   /* A5/A6/A7, A8-A10 */
+        end = toks_k3_ws(t, text, len, pos, ws_nl, 0u, params | cjk_bit);   /* A5/A6/A7, A8-A10, CJK_CUT */
 
 piece:
         if (end <= pos) { end = p1; }   /* safety: every rule advances >= 1 atom */

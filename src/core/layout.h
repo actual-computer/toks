@@ -60,6 +60,7 @@
                                          regex's input (kernels.md §3 A8) */
 #define TOKS_TP_NL_CUT         0x400u /* a newline run's start ends the regex's input (kernels.md §3 A9: Laguna) */
 #define TOKS_TP_GB_SP          0x800u /* A6 gives back only a U+0020 (kernels.md §3 A10: bloom) */
+#define TOKS_TP_CJK_CUT        0x2000u /* CJK ranges (U+3040..U+30FF, U+4E00..U+9FA5, bit 7) isolated before cl100k */
 
 /* TOKS_TMPL_O200K only (the kimi variant, docs/templates/o200k.md §6) */
 #define TOKS_TP_HAN            0x80u /* rule O0 ([\p{Han}]+ first); TOKS_C_HAN atoms leave both case groups */

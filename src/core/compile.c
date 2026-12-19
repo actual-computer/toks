@@ -41,12 +41,15 @@ int64_t toks_compile_cls_flags(const toks_tables *t)
         }
         return TOKS_TF_BLOOM | (bn ? TOKS_TF_BLOOM_N : 0u);
     }
-    for (uint32_t cp = 0x4E00u; d && cp < 0x9F00u; cp++) {  /* bound: 20736 code points */
-        if (toks_cls_cp(t, cp) != (uint8_t)(TOKS_C_L | TOKS_C_CJK)) { return 0; }
+    int cjk_cut = t->tmpl == TOKS_TMPL_CL100K && (t->tmpl_params & TOKS_TP_CJK_CUT) != 0u;
+    const uint8_t keep = (uint8_t)(TOKS_C_BASE_MASK | TOKS_C_FOLD_S | TOKS_C_HAN);
+    for (uint32_t cp = 0x4E00u; (d || cjk_cut) && cp < 0x9F00u; cp++) {  /* bound: 20736 code points */
+        uint8_t c = toks_cls_cp(t, cp);
+        if ((d ? c : (uint8_t)(c & keep)) != (uint8_t)(TOKS_C_L | TOKS_C_CJK)) { return 0; }
     }
-    if (d) { return TOKS_TF_CJK_D; }
+    if (d || cjk_cut) { return TOKS_TF_CJK_D; }
     static const uint32_t lo[2] = { 0x4E00u, 0xAC00u }, hi[2] = { 0xA400u, 0xD700u };
-    const uint8_t keep = (uint8_t)(TOKS_C_BASE_MASK | TOKS_C_FOLD_S), both = (uint8_t)(TOKS_C_L | TOKS_C_UPPER | TOKS_C_LOWER);
+    const uint8_t both = (uint8_t)(TOKS_C_L | TOKS_C_UPPER | TOKS_C_LOWER);
     int64_t f = TOKS_TF_CJK_L | TOKS_TF_CJK_B;
     for (uint32_t r = 0; r < 2u && f != 0; r++) {           /* bound: 2 ranges */
         for (uint32_t cp = lo[r]; cp < hi[r] && f != 0; cp++) {  /* bound: 22016 + 11008 code points */
@@ -441,11 +444,13 @@ const char *toks_tmpl_invalid(const toks_tables *t)
     if (t->tmpl == TOKS_TMPL_NONE) {
         return (p == 0u) ? NULL : "template parameters: TOKS_TMPL_NONE takes none";
     } else if (t->tmpl == TOKS_TMPL_CL100K) {
-        if ((p & ~(uint32_t)(0x7Fu | TOKS_TP_DIGIT_CUT | TOKS_TP_NL_CUT | TOKS_TP_GB_SP)) != 0u || (p & TOKS_TP_CONTR_MASK) == TOKS_TP_CONTR_MASK ||
+        if ((p & ~(uint32_t)(0x7Fu | TOKS_TP_DIGIT_CUT | TOKS_TP_NL_CUT | TOKS_TP_GB_SP | TOKS_TP_CJK_CUT)) != 0u ||
+            (p & TOKS_TP_CONTR_MASK) == TOKS_TP_CONTR_MASK ||
             ((p & TOKS_TP_DIGIT_CUT) != 0u && (p & TOKS_TP_DIGITS_MASK) != TOKS_TP_DIGITS_1 &&
              (p & TOKS_TP_DIGITS_MASK) != TOKS_TP_DIGITS_1_3)) {
             return "template parameters: undefined for cl100k (kernels.md §3)";
         }
+        han = (p & TOKS_TP_CJK_CUT) != 0u;
     } else if (t->tmpl == TOKS_TMPL_O200K) {
         if ((p & ~(uint32_t)(TOKS_TP_CONTR_CI | TOKS_TP_DIGITS_1 | TOKS_TP_HAN | TOKS_TP_NO_SLASH)) != 0u) {
             return "template parameters: undefined for o200k (docs/templates/o200k.md §1, §6)";

@@ -53,8 +53,9 @@ static int want_ok(uint32_t tmpl, uint32_t p, uint32_t cf)
     switch (tmpl) {
     case TOKS_TMPL_NONE:
         return p == 0u;
-    case TOKS_TMPL_CL100K:                  /* DIGIT_CUT (0x200) only with DIGITS_1 or 1_3 (kernels.md §3 A8); A9 A10 */
-        return (p & ~0xE00u) <= 0x7Fu && (p & 3u) != 3u && ((p & 0x200u) == 0u || (p & 0x18u) <= 0x08u) && !han_tables;
+    case TOKS_TMPL_CL100K:                  /* DIGIT_CUT (0x200) only with DIGITS_1 or 1_3 (kernels.md §3 A8); A9 A10 CJK_CUT */
+        return (p & ~0x2E00u) <= 0x7Fu && (p & 3u) != 3u && ((p & 0x200u) == 0u || (p & 0x18u) <= 0x08u) &&
+               ((p & TOKS_TP_CJK_CUT) != 0u) == han_tables;
     case TOKS_TMPL_O200K: {
         int contr_ok = (p & 3u) == 0u || (p & 3u) == 2u;
         int digits_ok = (p & 0x18u) == 0u || (p & 0x18u) == 0x08u;
@@ -78,10 +79,10 @@ int main(void)
     long accepted = 0;
 
     /* every combination; high bits on top */
-    static const uint32_t HIGH[] = { 0u, 0x200u, 0x400u, 0x800u, 0x1000u, 0x10000u, 0x80000000u };
+    static const uint32_t HIGH[] = { 0u, 0x200u, 0x400u, 0x800u, 0x1000u, 0x2000u, 0x10000u, 0x80000000u };
     for (uint32_t tmpl = 0; tmpl < 5u; tmpl++) {                                /* bound: 5 (4 = unknown) */
         uint32_t tm = tmpl == 4u ? 0xFFFFFFFFu : tmpl;
-        for (uint32_t h = 0; h < sizeof HIGH / sizeof HIGH[0]; h++) {             /* bound: 7 */
+        for (uint32_t h = 0; h < sizeof HIGH / sizeof HIGH[0]; h++) {             /* bound: 8 */
             for (uint32_t p = 0; p < 0x200u; p++) {                               /* bound: 0x200 */
                 for (int c = 0; c < 4; c++) {                                     /* bound: 4 builds */
                     uint32_t params = p | HIGH[h];
@@ -96,9 +97,8 @@ int main(void)
         }
     }
     /* the defined sets, counted: cl100k 96 params + 48 with DIGIT_CUT + 96 with NL_CUT + 96 with GB_SP x the 2 builds
-     * without the Han bit; o200k 16 params (8 with HAN on the Han build, 8 without on the plain one); none: params 0
-     * on any of the 4 builds */
-    CHECK(accepted == (96 + 48 + 96 + 96) * 2 + 16 + 4, "accepted %ld combinations", accepted);
+     * without bit 7, plus 96 with CJK_CUT x the 2 builds with bit 7; o200k 16 params; none: params 0 on any build */
+    CHECK(accepted == (96 + 48 + 96 + 96 + 96) * 2 + 16 + 4, "accepted %ld combinations", accepted);
 
     /* broken tables */
     use(&t, TOKS_TMPL_CL100K, 0x66u, NULL);
