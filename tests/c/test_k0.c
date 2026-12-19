@@ -8,6 +8,15 @@
 #include "../../src/platform/cpu.h"
 #include "../common/guard.h"
 
+#if defined(TOKS_PORTABLE)
+/* the selftest kernels are src/asm's: a portable build (docs/portable.md) has none, and says so */
+int main(void)
+{
+    printf("no asm in this build (TOKS_PORTABLE): no selftest kernel, nothing for the abi checker\n");
+    return 0;
+}
+#else
+
 #if defined(TOKS_ARCH_ARM64)
 uint64_t toks_k0_sum_neon(const uint8_t *p, uint64_t n);
 uint64_t toks_k0_frame_neon(const uint8_t *p, uint64_t n);
@@ -92,3 +101,5 @@ int main(void)
     printf("%zu cases, %d failures\n", cases, failures);
     return failures ? 1 : 0;
 }
+
+#endif /* !TOKS_PORTABLE */
