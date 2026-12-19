@@ -148,7 +148,7 @@ ifneq ($(IMG_SRC_C),)
   TEST_BINS += $(IMG_TEST_BIN) $(IMG_PNGF_BIN)
 endif
 
-.PHONY: all lib img test test-img test-guard guard-run asm asmcheck size fuzz proof clean
+.PHONY: all lib img test test-img test-guard guard-run asm asmcheck cmake-sync size fuzz proof clean
 all: lib $(TEST_BINS)
 lib: $(LIB) $(SHLIB) $(if $(IMG_SRC_C),$(IMG_LIB) $(IMG_SHLIB))
 img: $(IMG_LIB) $(IMG_SHLIB)
@@ -266,6 +266,11 @@ guard-run: $(TEST_RUNS)
 	$(TEST_SAYS)
 
 asm: $(OBJ_S)
+
+# cmake-sync: CMakeLists.txt (the reference for projects that embed toks with CMake) against this file: the same
+# library sources and the same flags a source, asm tier and portable (tools/ci/cmake_sync.py; needs cmake >= 3.21)
+cmake-sync:
+	python3 tools/ci/cmake_sync.py
 
 # fuzz: the libFuzzer harnesses (tests/fuzz/Makefile, docs/fuzz.md), build only; never part of test (clang with
 # libFuzzer: the lab hosts' LLVM). Campaigns: tests/fuzz/run.sh on a lab host.
