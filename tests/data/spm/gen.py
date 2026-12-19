@@ -158,7 +158,8 @@ REFUSE = {
         normalizer={"type": "Replace", "pattern": {"Regex": " +"}, "content": R})),
     "refuse_cutting_split": ("pre_tokenizer Split (one that can cut)", lambda t: t.update(
         normalizer=None, pre_tokenizer=SPLIT_NOOP)),
-    "refuse_bytelevel": ("normalizer Replace", lambda t: t.update(
+    # a ByteLevel component makes it byte-level bpe, whose Replace steps never grow the text (docs/breadth.md 8)
+    "refuse_bytelevel": ("normalizer Replace (byte-level bpe: at most 4, a String of 1..8 bytes for one no longer)", lambda t: t.update(
         pre_tokenizer={"type": "ByteLevel", "add_prefix_space": False, "trim_offsets": True, "use_regex": True})),
     "refuse_strip_stop": ("decoder Strip stop > 0", lambda t: t.update(
         decoder={"type": "Strip", "content": " ", "start": 0, "stop": 1})),
