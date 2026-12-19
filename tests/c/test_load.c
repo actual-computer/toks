@@ -10,7 +10,8 @@
  *  - info: cpu_features is the word the tier was picked from at load (toks_cpu_features, called here by
  *    the test; the library calls it once, at load).
  *  - regress: the load fuzzers' repros (tests/fuzz/regress/expect.txt: file, the code it loads with). Small
- *    files used to run the parse arena out (TOKS_E_NOMEM): the generic engine's compile memory was taken from it.
+ *    files used to run the parse arena out (TOKS_E_NOMEM): the generic engine's compile memory was taken from it (the
+ *    engine is gone; a chain no template compiles is refused by name).
  *  - diag: toks_diag.what is NUL-terminated within its 248 bytes (toks.h): a 600-byte path that does not open gives
  *    TOKS_E_OPEN with the first 247 bytes of the path, and nothing past the struct is written (it ends at a guard page).
  *  - hf's shape: what hf tokenizers 0.23.2 refuses before a model reads the file (a top-level key outside its nine, a

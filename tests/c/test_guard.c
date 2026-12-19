@@ -1,8 +1,8 @@
 /*
  * test_guard.c: the guard geometry's own check (docs/testing.md, "The guard geometry"). Under make test-guard every
  * table a context reads (core.h toks_tab) and every region of a scratch (toks_scr_at) is a mapping of its own,
- * placed by tests/common/guard.c; here each one is probed, for the fixtures of every family (byte-level, the generic
- * engine, sentencepiece-style bpe, unigram; gpt2, gemma4, t5 and a wordpiece model from the tokenizer cache when there):
+ * placed by tests/common/guard.c; here each one is probed, for the fixtures of every family (byte-level,
+ * sentencepiece-style bpe, unigram; gpt2, gemma4, t5 and a wordpiece model from the tokenizer cache when there):
  *  - nothing is missed: every table pointer a context holds is the first byte of a guard table, so none still points
  *    into its builder's block (which the guard build seals besides), and every table the builders took is one of
  *    those pointers or a bound-sized table a fit left behind, so a new pointer field nobody listed fails;

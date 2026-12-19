@@ -87,7 +87,7 @@ Definition: 11 "units: bytes, uint32_t ids, counts in ids".
 | E15b | TESTED | 61 | the same, for toks_load_mem_copy(data NULL, len > 0) | test_load.c:321 (data NULL, len 5: -10, *out NULL, diag.code -10). Mutant receipt: load.c:321 removed survives master 245cc5c's make test (gb10a: GB10, A725 cores) and dies here (SIGSEGV: the sniff reads NULL) |
 | E16 | TESTED | 61-62 | "unknown flag bits" | load opts.flags test_e2e.c:488, :490; scratch_init test_api.c:559 (bit 21); encode :487; pieces :490; split_points test_split.c:261; decode test_api.c:810; stream_init test_stream.c:744-745 (inited with flag 2: push and flush -10); par_encode test_par.c:362 |
 | E16b | TESTED | 61-62 | the same, for toks_par_create's scratch_flags and toks_par_encode_batch's flags | test_par.c:410, :412 (scratch_flags bit 21, bit 31: -10, *out NULL), :378 (batch flags 16, 64, 1 << 31 and mode 3: -10, the items untouched). Mutant receipts: par.c:916's mask taking bit 21 in, par.c:981's taking bit 4 in, each survives master 245cc5c's make test (gb10a: GB10, A725 cores) and dies here |
-| E17 | TESTED | 63 | TOKS_E_NOMEM "load-time allocation failed" | test_alloc.c:205 (every request of a load failing in turn: -11, diag.code -11, *out NULL, no block left live), :211 (a request with a fallback: the context encodes the probes as the clean one), :218 (any other code fails); gpt2style by toks_load and toks_load_mem_copy, nosplit (the generic engine), llamalike (1 of 8 requests has a fallback), bound_bf_meta (unigram), cached gpt2 and wp-minilm-l6 (12 of 18 requests are the optional tries, wp.c:473, :485). The program's own `toks_plat_*` win the link over mem.o. Mutant receipts: load.c:328 NOMEM made FORMAT, vocab.c:102 NOMEM made LIMIT, each survives master 245cc5c's make test (gb10a: GB10, A725 cores) and dies here |
+| E17 | TESTED | 63 | TOKS_E_NOMEM "load-time allocation failed" | test_alloc.c:205 (every request of a load failing in turn: -11, diag.code -11, *out NULL, no block left live), :211 (a request with a fallback: the context encodes the probes as the clean one), :218 (any other code fails); gpt2style by toks_load and toks_load_mem_copy, nosplit, llamalike (1 of 8 requests has a fallback), bound_bf_meta (unigram), cached gpt2 and wp-minilm-l6 (12 of 18 requests are the optional tries, wp.c:473, :485). The program's own `toks_plat_*` win the link over mem.o. Mutant receipts: load.c:328 NOMEM made FORMAT, vocab.c:102 NOMEM made LIMIT, each survives master 245cc5c's make test (gb10a: GB10, A725 cores) and dies here |
 
 ## L: limits (toks.h:65-71)
 
@@ -351,7 +351,7 @@ Caller obligation (not counted): 280-281 "A push's out[0, cap) and the hold must
 | IN4 | TESTED | 298 | tier "TOKS_TIER_* in use" | test_tier.c:241, :250, test_e2e.c:328 |
 | IN5 | TESTED | 299 | n_ids "every id is < n_ids" | test_e2e.c:206, test_api.c:894, :806 (n_ids itself: -7) |
 | IN6 | TESTED | 300 | n_added | test_e2e.c:206 |
-| IN7 | TESTED | 301, 327 | TOKS_PATH_SCAN "pre-tokenizer on a compiled template (else the generic engine)" | test_breadth.c:53 |
+| IN7 | TESTED | 301, 327 | TOKS_PATH_SCAN "pre-tokenizer on a compiled template (always: no other chain loads)" | test_breadth.c:53 |
 | IN7b | TESTED | 328 | TOKS_PATH_NORMALIZE "normalizer on the compiled path" | test_e2e.c:211 (every pinned file: TOKS_PATH_NORMALIZE set; pinned so a change is a decision). Mutant receipt: api.c:776 without the bit survives master 245cc5c's make test (gb10a: GB10, A725 cores) and dies here |
 | IN8 | TESTED | 302 | cpu_features "the platform layer's feature bits" | test_api.c:897 (the load-time word, no probe after load), test_load.c:166 |
 | IN9 | TESTED | 303 | max_text "TOKS_MAX_TEXT" | test_api.c:896 |
@@ -443,7 +443,8 @@ Definition (not counted): 375 TOKS_PAR_HAS_INFO.
   loads without them (wp.c:473, :485: the hash-probe path, the same ids): 12 of wp-minilm-l6's 18 load requests;
   1 of llamalike's 8 has a fallback too. test_alloc checks the ids; the speed of such a context is not checked.
 - Audit corrections (made while closing the gaps, each with a master receipt): config.c:234 was already reached by
-  test_load's regress repro nomem-generic-051fe215.json (L4b); test_targets.c parses and compiles the qwen1-72b
+  test_load's regress repro nomem-generic-051fe215.json (L4b; since the generic engine left that file is refused for
+  its chain first, -3, and test_load.c:445 alone reaches the line); test_targets.c parses and compiles the qwen1-72b
   files, but not through toks_load (LD2b).
 
 ## The gap tests, in order (tests/c and tests/data only)

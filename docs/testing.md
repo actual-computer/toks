@@ -76,7 +76,7 @@ What changes in that build (src/core/core.h; the hooks are tests/common/guard.c)
   regions    Every scratch region pointer is formed in its shipped form (base + off) and passed through
              toks_scr_p, which translates it.
              - In the guard build toks_scratch_init maps every region on its own pages: ends, the short cache, the
-               long cache's buckets and arena, the memo, work, extra (the generic engine's lists), the bounce and the
+               long cache's buckets and arena, the memo, work, extra, the bounce and the
                norm region. Wordpiece's work and extra are one region, as wp_api.c uses them; unigram's work, extra
                and bounce are one, as uni_api.c does.
              - Each region is exactly what its readers may touch: the bounce is the 4 (tmax + 4) bytes K5 may write,
@@ -127,7 +127,7 @@ The parity driver under the geometry, on the light sample tools/release/rc_host.
 Not covered here:
 
 - the generated tables compiled into the binary (src/gen), whose bounds ASan's global redzones see;
-- the generic engine's program and the context struct, which are malloc'd and so ASan's;
+- the context struct, which is malloc'd and so ASan's;
 - toks_par's own blocks: the pool (its struct, slots and threads) and its stage array are toks_plat_arena blocks
   (src/par/par.c), not carved through toks_tab and never sealed, so neither the guard nor ASan sees an overrun inside
   them;
@@ -206,7 +206,7 @@ extent, bound and overlap):
                load ("byte 1024 of a table of 1024 bytes"), run 2 passes.
 
   **scratch**  k5_run writes the byte after the work region before K5 runs, the bounce's first (contexts without the
-               generic engine's lists). Shipped passes, since K5 writes the bounce over it; run 1 faults on the first
+               extra region). Shipped passes, since K5 writes the bounce over it; run 1 faults on the first
                encode ("byte 24832 of a scratch region of 24832 bytes"); run 2 is - (it faulted on aimax395b's 4 KiB
                pages, where one context's work region is exactly 3 pages).
 

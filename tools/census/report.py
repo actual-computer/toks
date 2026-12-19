@@ -531,7 +531,7 @@ PACKAGES = [
     ("ByteLevel add_prefix_space", lambda f: f.startswith("pretok:")),
     ("other normalizers (NFKC, NFKD, StripAccents, Lowercase, Strip)", lambda f: f.startswith("norm:")),
     ("other algorithms (plain BPE with </w>, WordLevel)", lambda f: f.startswith(("model:", "bpe:", "dec:"))),
-    ("one-off patterns (each its own template, or the generic engine)", lambda f: f.startswith("tmpl:")),
+    ("one-off patterns (each its own template)", lambda f: f.startswith("tmpl:")),
 ]
 PID_EXAMPLE = {}     # pattern id -> its most downloaded model (set by report())
 
@@ -883,8 +883,8 @@ def code_today(st, rows, toks, chains):
 
 def code_shares(rows, slices):
     """per slice: the share that loads, the share SPEC 1.5's out-of-scope inputs take, the share that loads
-    once those leave the denominator, and the share that loads on compiled fast paths (SPEC 1.4's gate: not
-    the generic engine)."""
+    once those leave the denominator, and the share that loads on compiled fast paths (SPEC 1.4's gate; "generic":
+    a probe of a library that still had the generic engine, "ok generic", 0 since)."""
     out = {}
     for name, w in slices:
         tot = sum(w.values()) or 1
@@ -1459,8 +1459,7 @@ METHOD = [
     "text-generation downloads alone, and shows what each package unlocks alone.",
     "- **Caveats.** Downloads include CI traffic (testing repos are flagged; section 1 shows the order without "
     "them). Name-matched gguf / draft repos are inferences (gguf `n_tokens` recorded for checking). The `compile` "
-    "equivalences are argued from the regexes, not yet proven by enumeration (SPEC 5.3 style); the generic "
-    "engine counts as coverage (it is exact) but not as a fast path (SPEC 1.4; section 1 gives both). The census sees each file as hf does; transformers-only "
+    "equivalences are argued from the regexes, not yet proven by enumeration (SPEC 5.3 style). The census sees each file as hf does; transformers-only "
     "behaviour (tokenizer_config.json's add_bos_token, chat templates) is outside it.",
     "- **An earlier, unreviewed census, corrected here.** It used `Xenova/gpt-4o` (o200k) for cl100k, "
     "reported kimi k2 and glm 4 as missing (both exist: tiktoken + remote code, and `zai-org/glm-4-9b-chat-hf`), "
@@ -1610,10 +1609,13 @@ def write_md(d, path: Path, by_id, toks):
     w("")
     w(f"**On compiled fast paths (SPEC 1.4's gate: >= 99% of census downloads): {sh('b', 'fast')} of (b)** "
       f"({sh('b', 'fast_without_out_of_scope')} without SPEC 1.5's inputs; text-generation {sh('textgen', 'fast')}, "
-      f"embedding / reranker {sh('embed', 'fast')}). The rest of what loads, {sh('b', 'generic')} of (b), runs its "
-      "pre-tokenizer on the generic engine (docs/algorithms/generic.md: exact, onig's semantics for the census's "
-      "constructs, no compiled template)" + (": " + ", ".join(f"`{esc(r['id'])}`" for r in gm[:12]) +
-                                              (f" and {len(gm) - 12} more" if len(gm) > 12 else "") if gm else "") + ".")
+      f"embedding / reranker {sh('embed', 'fast')})." +
+      (f" The rest of what loaded at this census, {sh('b', 'generic')} of (b), ran its pre-tokenizer on a generic regex "
+       "engine. Each of those chains has a compiled template since (docs/kernels.md section 3) and the engine is gone, "
+       "so everything that loads is on a fast path and a chain no template compiles is refused by name; the figures "
+       "here are the census's and wait for its next run. The " + sh('b', 'generic') + ": " +
+       ", ".join(f"`{esc(r['id'])}`" for r in gm[:12]) + (f" and {len(gm) - 12} more" if len(gm) > 12 else "") + "."
+       if gm else " Everything that loads is on one: a chain no template compiles is refused by name."))
     w("")
     crit = any(x.get("critical") for x in pk)
     w(("Step 0 of every order below is the critical targets (section 0): everything their own tokenizers still "
@@ -1692,7 +1694,7 @@ def write_md(d, path: Path, by_id, toks):
       f"SPEC 0.3's input list today) the ceiling is {fmt_pct(T['ceiling_without_slow_inputs'])}, so **SPEC "
       f"1.1's >= 99% of (b) by downloads needs slow-file inputs in scope** (or those models out of the census). "
       "By count of distinct tokenizers (SPEC 1.1 asks for both) the tail is long: every one-off pattern is a "
-      "tokenizer, so 99% by count needs the generic engine for certification while the fast-path gate (SPEC "
+      "tokenizer, so 99% by count needs a template per pattern (there is no generic engine) while the fast-path gate (SPEC "
       "1.4) is by downloads.")
     w("")
     w("Feature names: `tmpl:*` a K3 scanner template (`tmpl:Pnn` a template for one pattern of section 3), `model:*` an "
@@ -1733,7 +1735,7 @@ def write_md(d, path: Path, by_id, toks):
     w("One row per distinct pre-tokenizer chain; the exact strings are in appendix A by id. status: `covered` = a "
       "kernels.md section 3 string in the spelling toks compiles; `compile` = covered semantics in another spelling "
       "the compiler must accept; `params` = the cl100k template's existing parameters express it; `new` = needs a new "
-      "template (or the generic engine, which SPEC 1.4 does not count as a fast path).")
+      "template.")
     w("")
     w("| id | template | variant | status | tokenizers | models (b) | share (b) | examples |")
     w("|---|---|---|---|---:|---:|---:|---|")

@@ -302,9 +302,9 @@ DROP_IM = {
 for _k, (_u, _s) in DROP_IM.items():
     TOKENIZERS[_k] = {"url": _u, "sha256": _s}
 
-# the census's chains no template compiles (the generic engine, docs/algorithms/generic.md §1): one file per distinct
+# the census's one-off chains, each on a compiled template (docs/kernels.md §3): one file per distinct
 # tokenizer (docs/coverage.md section 8)
-GENERIC = {
+CHAINS = {
     "gx-minicpm5": ("https://huggingface.co/openbmb/MiniCPM5-2B/resolve/f97400052a43d642bbc6e9975e2397e3ae6a6b52/tokenizer.json",
         "3e065a558a034185fe299917b398685c1facd0169a9eea1e629eb30c171fed81"),
     "gx-dscoder2-lite": ("https://huggingface.co/deepseek-ai/DeepSeek-Coder-V2-Lite-Instruct/resolve/e434a23f91ba5b4923cf6c9d9a238eb4a08e3a11/tokenizer.json",
@@ -340,7 +340,7 @@ GENERIC = {
     "gx-tiny-cohere2": ("https://huggingface.co/trl-internal-testing/tiny-Cohere2ForCausalLM/resolve/11632b48cc25820056f7cc5730b1a2f0a89ce47e/tokenizer.json",
         "2227ea9c52e8afb3f98bfed2679008b275f2664de69dfde174b374389eb0225d"),
 }
-for _k, (_u, _s) in GENERIC.items():
+for _k, (_u, _s) in CHAINS.items():
     TOKENIZERS[_k] = {"url": _u, "sha256": _s}
 
 # files toks refuses, each by the feature tests/data/targets/ledger.txt names: source repos of llama.cpp pre-tokenizer
@@ -370,7 +370,7 @@ TARGETS = ("glm53", "o200k", "qwen38", "gemma4", "kimik3.tiktoken", "kimik3_toke
            "kimik31_tokenization_kimi.py", "qwen1-72b.tiktoken", "qwen1-72b_tokenizer_config.json",
            "qwen1-72b_tokenization_qwen.py", "llama3", "llama31meta", "llama4", "nemotron3-4b", "nemo3nano30b",
            "nemotron3-omni", "nemonano2", "nemonano2vl", "minimaxt01", "minimaxm1", "minimaxm2", "minimaxm3",
-           "dsv3", "dsr1", "dsv31", "dsv32", "dsv4", "dsv41flash") + WORDPIECE + UNIGRAM + tuple(TRUNC) + tuple(DIGITS) + tuple(GENERIC)
+           "dsv3", "dsr1", "dsv31", "dsv32", "dsv4", "dsv41flash") + WORDPIECE + UNIGRAM + tuple(TRUNC) + tuple(DIGITS) + tuple(CHAINS)
 
 
 def sha256_file(path: str) -> str:

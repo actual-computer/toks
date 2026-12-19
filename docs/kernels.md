@@ -74,7 +74,7 @@ What tiers may assume about the class tables (the compiler checks them: toks_com
     0-9, WS for \t \v \f and U+0020, NL for \n \r, and P for every other ascii byte, with no other bit (the
     ascii members of \p{L}, \p{N}, \s and o200k's case groups are fixed by Unicode, and marks, folds and Han
     never touch ascii, so classes.c builds exactly this for every template but bloom's, TOKS_CLASSES_BLOOM). Tiers
-    hard-code these classes: the compiler marks a table that breaks them with TOKS_TF_TWIN, and run_text then
+    hard-code these classes: the compiler marks a table that breaks them with TOKS_TF_CLS_OFF, and the load then
     runs that tokenizer's K3 on the c twin on every tier.
   - TOKS_TF_CJK_L in toks_tables.flags: every code point in U+4E00..U+A3FF and U+AC00..U+D6FF (CJK ideographs,
     Yi, hangul) has base L and no FOLD_S. TOKS_TF_CJK_B: each has the class byte L | UPPER | LOWER exactly (a
@@ -178,8 +178,9 @@ end). LLaDA's spelling gives the same pieces: a possessive ?+ or ++ on a class o
 that the rest of its alternative never needs (the letter prefix is no letter; [\r\n]* follows the P run), \s*[\r\n]
 backtracks to R's last CR/LF exactly as \s*[\r\n]+ does, and '(?i:[sdmt]|ll|ve|re) reads the same contractions
 (no two of its branches share a first letter; (?i) folds U+017F onto s in both). A9 / A10 were checked by
-enumeration against hf's own pre-tokenizers of the pinned files (tests/generic/diff.py --enum: every string of up
-to 6 chars over each chain's class representatives) besides the breadth fixtures tmpl_p20..p25. Notes that bite:
+enumeration against hf's own pre-tokenizers of the pinned files (every string of up to 6 chars over each chain's
+class representatives; the script left the tree with the generic engine it was written for) besides the breadth
+fixtures tmpl_p20..p26. Notes that bite:
 ```
   - only U+0020 is the optional space of ' ?'; every other \s char is WS but not ' '.
   - [^\r\n\p{L}\p{N}] includes every WS char (tab, U+3000, ...) and every P char including invalid atoms.

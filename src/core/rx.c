@@ -1,34 +1,32 @@
-/* gen.c: the generic pre-tokenizer, every byte-level chain no template compiles (docs/algorithms/generic.md) */
+/* rx.c: one pre-tokenizer step as a regex program, for reach.c's piece test (SPEC §3.6, docs/algorithms/reach.md §3).
+ * Load-time only: nothing here runs in an encode (every loadable chain is a compiled template's, kernels.md §3). */
 #include "core.h"
 #include "config.h"
-#include "norm.h"
-#include "kernels.h"
-#include "bpe.h"
 #include "../gen/ucd_flags.h"
 
-enum { G_CHAR, G_SPLIT, G_JMP, G_ASSERT, G_LOOK, G_MATCH };          /* generic.md §2; x, y relative to the pc */
+enum { G_CHAR, G_SPLIT, G_JMP, G_ASSERT, G_LOOK, G_MATCH };          /* reach.md §5; x, y relative to the pc */
 enum { A_BOL, A_EOL, A_BOS, A_EOS, A_EOSNL, A_WB, A_NWB };           /* ^ $ \A \z \Z \b \B */
-enum { GS_RX = 8, GS_PRED = 9 };                                     /* a regex step, a char-predicate step */
-#define G_MAX_STEP 512u                  /* code per step: the VM's lists (toks_gen_scr) */
+enum { GS_RX = 8 };                                                  /* a regex step */
+#define G_MAX_STEP 512u                  /* code per step: toks_rx_piece's sets */
 #define G_INF      0xFFFFFFFFu
 #define RX_INS     4096u
 #define RX_CLS     512u
 #define RX_RNG     8192u
-#define MISS(what) ("pre_tokenizer Split regex: " what " (generic engine)")
+#define MISS(what) ("Split regex: " what)
 
 typedef struct gins { uint8_t op, a; uint16_t rsv; int32_t x, y; } gins;         /* G_CHAR: x = class */
 typedef struct gcls { uint32_t ascii[4], r0, nr; uint16_t mask, neg; } gcls;     /* ascii bitmap after neg */
 typedef struct gstep { uint8_t kind, beh, inv, bytes; uint32_t pmask, pc0, len; } gstep;
-struct toks_gen { uint32_t n_steps, n_ins, n_cls, n_rng, max_ins, rsv; gstep step[16]; };   /* then code, classes, ranges */
+struct toks_rx { uint32_t n_steps, n_ins, n_cls, n_rng, max_ins, rsv; gstep step[16]; };   /* then code, classes, ranges */
 /* the compiler's work: its own block for the call (a small file's parse arena never holds it), the program alone
- * goes to the arena, at most toks_gen_max_bytes (config.h's bound counts it) */
+ * goes to the arena, at most toks_rx_max_bytes (reach.c sizes its block by it) */
 typedef struct gwork { gins ins[RX_INS]; gcls cls[RX_CLS]; uint32_t rng[2u * RX_RNG]; uint32_t stk[2u * G_MAX_STEP + 2u];
                        uint8_t seen[G_MAX_STEP + 8u]; } gwork;
 #define G_INS(g) ((const gins *)(const void *)((g) + 1))
 #define G_CLS(g) ((const gcls *)(const void *)(G_INS(g) + (g)->n_ins))
 #define G_RNG(g) ((const uint32_t *)(const void *)(G_CLS(g) + (g)->n_cls))
 
-/* ---- the compiler: hf's regex strings (oniguruma's syntax), generic.md §3's constructs, else a named miss ---- */
+/* ---- the compiler: hf's regex strings (oniguruma's syntax), reach.md §5's constructs, else a named miss ------ */
 
 typedef struct rx {
     const uint8_t *s;
@@ -206,7 +204,7 @@ static int interval(rx *r, uint32_t *lo, uint32_t *hi)
     return 1;
 }
 
-/* the atom at [s, ni) repeated lo..hi times, greedy, lazy or possessive (generic.md §4) */
+/* the atom at [s, ni) repeated lo..hi times, greedy, lazy or possessive (reach.md §5) */
 static int quant(rx *r, uint32_t s, uint32_t lo, uint32_t hi, uint32_t lazy, uint32_t poss)
 {
     uint32_t L = r->ni - s;
@@ -334,7 +332,7 @@ static int parse_alt(rx *r)
 }
 
 /* 1 when code p[0, n) reaches its G_MATCH without a character (assertions passable): hf's empty matches, which the
- * engine does not model (generic.md §3) */
+ * program does not model (reach.md §5) */
 static int nullable(const gins *p, uint32_t n, uint8_t *seen, uint32_t *stk)
 {
     uint32_t sp = 1u;
@@ -353,18 +351,18 @@ static int nullable(const gins *p, uint32_t n, uint8_t *seen, uint32_t *stk)
     return 0;
 }
 
-uint64_t toks_gen_max_bytes(void) { return sizeof(struct toks_gen) + RX_INS * sizeof(gins) + RX_CLS * sizeof(gcls) + 8u * RX_RNG; }
+uint64_t toks_rx_max_bytes(void) { return sizeof(struct toks_rx) + RX_INS * sizeof(gins) + RX_CLS * sizeof(gcls) + 8u * RX_RNG; }
 
-int64_t toks_gen_compile(const toks_gen_spec *sp, uint32_t n, toks_arena *ar, const struct toks_gen **out, uint64_t *bytes,
+int64_t toks_rx_compile(const toks_step *sp, uint32_t n, toks_arena *ar, const struct toks_rx **out, uint64_t *bytes,
                          toks_err *err)
 {
     rx r;
-    struct toks_gen h;
+    struct toks_rx h;
     int64_t ret = 0;
     memset(&r, 0, sizeof r);
     memset(&h, 0, sizeof h);
     gwork *w = (gwork *)toks_plat_alloc(sizeof(gwork));
-    if (w == NULL) { return toks_fail(err, TOKS_E_NOMEM, "generic pre-tokenizer"); }
+    if (w == NULL) { return toks_fail(err, TOKS_E_NOMEM, "piece test program"); }
     r.ins = w->ins;
     r.cls = w->cls;
     r.rng = w->rng;
@@ -373,14 +371,9 @@ int64_t toks_gen_compile(const toks_gen_spec *sp, uint32_t n, toks_arena *ar, co
         uint32_t lit = sp[i].lit, pl = sp[i].n;
         const uint8_t *pat = sp[i].s;
         *q = (gstep){ GS_RX, (uint8_t)sp[i].beh, (uint8_t)sp[i].inv, (uint8_t)dom, 0u, r.ni, 0u };
-        if (sp[i].kind == TOKS_GS_DIGITS || sp[i].kind == TOKS_GS_PUNCT) {
-            q->kind = GS_PRED;
-            q->pmask = sp[i].kind == TOKS_GS_DIGITS ? TOKS_UCD_RNUM : TOKS_UCD_PUNC;
-            h.n_steps++;
-            continue;
-        }
+        if (sp[i].kind != TOKS_GS_SPLIT && sp[i].kind != TOKS_GS_BYTELEVEL) { ret = toks_fail(err, TOKS_E_UNSUPPORTED, MISS("no regex step")); break; }
         if (sp[i].kind == TOKS_GS_BYTELEVEL) {     /* use_regex: gpt-2's regex, Isolated, before its byte mapping */
-            if (dom) { ret = toks_fail(err, TOKS_E_UNSUPPORTED, "pre_tokenizer ByteLevel twice (generic engine)"); break; }
+            if (dom) { ret = toks_fail(err, TOKS_E_UNSUPPORTED, "pre_tokenizer ByteLevel twice"); break; }
             dom = 1u;
             if (!lit) { continue; }
             pat = (const uint8_t *)TOKS_PATTERNS[0].regex;
@@ -406,60 +399,21 @@ int64_t toks_gen_compile(const toks_gen_spec *sp, uint32_t n, toks_arena *ar, co
     h.n_rng = r.nr;
     uint64_t ci = sizeof h + (uint64_t)r.ni * sizeof(gins), cr = ci + (uint64_t)r.nc * sizeof(gcls), total = cr + 8u * (uint64_t)r.nr;
     uint8_t *b = (ret == 0) ? (uint8_t *)toks_ar_alloc(ar, total, 8u) : NULL;
-    if (ret == 0 && b == NULL) { ret = toks_fail(err, TOKS_E_NOMEM, "generic pre-tokenizer"); }   /* unreachable (config.h) */
+    if (ret == 0 && b == NULL) { ret = toks_fail(err, TOKS_E_NOMEM, "piece test program"); }   /* unreachable (reach.c's cap) */
     if (ret == 0) {
         memcpy(b, &h, sizeof h);
         memcpy(b + sizeof h, r.ins, (size_t)(ci - sizeof h));
         memcpy(b + ci, r.cls, (size_t)(cr - ci));
         memcpy(b + cr, r.rng, (size_t)(total - cr));
-        *out = (const struct toks_gen *)(const void *)b;
+        *out = (const struct toks_rx *)(const void *)b;
         *bytes = total;
     }
     toks_plat_free(w, sizeof(gwork));
     return ret;
 }
 
-/* ---- the matcher: a Pike VM (priority threads = onig's leftmost-first order); steps nest as hf's (generic.md §5) */
-
-/* the per-call memory in the scratch's extra region, words of M = the longest step's code: two mark arrays (M
- * each), the step's and the lookahead's thread lists (2M pairs each), two closure stacks (2M + 2 each) */
-uint64_t toks_gen_scr(const struct toks_gen *g) { return 64u + 4u * (14u * (uint64_t)g->max_ins + 4u); }
-
-typedef struct gvm {
-    const toks_ctx *ctx;
-    toks_scratch *h;
-    toks_emit *e;
-    const uint8_t *t;                  /* the text unit; the current step's piece is t[a, b) */
-    uint64_t len, base, a, b, pos, n;
-    int ids;
-    uint32_t bytes, pc0, stamp[2];
-    const struct toks_gen *g;
-    const gins *ins;
-    const gcls *cls;
-    const uint32_t *rng;
-    uint32_t *mark[2], *list[2][2], *stk, *ends;
-} gvm;
-
 /* the byte-level alphabet's char of byte b (gpt-2's bytes_to_unicode) */
 static uint32_t byte_char(uint32_t b) { return b <= 0x20u ? 256u + b : (b >= 0x7Fu && b <= 0xA0u) ? b + 162u : b == 0xADu ? 323u : b; }
-
-/* the code point at p (*k bytes): 0x110000 + byte for an ill-formed byte; in the byte domain a byte's char */
-static uint32_t atom(const gvm *v, uint64_t p, uint32_t *k)
-{
-    uint32_t c = v->t[p], n = v->bytes ? 1u : toks_utf8_len(v->t + p, v->b - p);
-    *k = (n != 0u) ? n : 1u;
-    return v->bytes ? byte_char(c) : n == 0u ? 0x110000u + c : n == 1u ? c : toks_cp_decode(v->t + p, n);
-}
-
-/* the code point that ends at p (> a): a lead or ascii byte starts an atom, so 3 bytes back decide it */
-static uint32_t atom_before(const gvm *v, uint64_t p)
-{
-    uint64_t s = p - 1u;
-    uint32_t k;
-    while (!v->bytes && s > v->a && s + 3u >= p && (v->t[s] & 0xC0u) == 0x80u) { s--; }   /* bound: 3 */
-    uint32_t c = atom(v, s, &k);
-    return (s + k == p) ? c : 0x110000u + v->t[p - 1u];
-}
 
 /* class k holds code point c; an ill-formed byte is \p{P} (SPEC §3.3: class P) and no literal */
 static int has_in(const uint32_t *rng, const gcls *k, uint32_t c)
@@ -472,187 +426,6 @@ static int has_in(const uint32_t *rng, const gcls *k, uint32_t c)
         if (r[2u * m + 1u] < c) { lo = m + 1u; } else if (r[2u * m] > c) { hi = m; } else { in = 1u; }
     }
     return (int)((in != 0u) ^ k->neg);
-}
-
-static int has(const gvm *v, const gcls *k, uint32_t c) { return has_in(v->rng, k, c); }
-
-static int word(uint32_t c) { return c < 0x110000u && (toks_ucd_flags(c) & TOKS_UCD_WORD) != 0u; }
-
-static int assert_ok(const gvm *v, uint32_t kind, uint64_t p)
-{
-    uint32_t k;
-    switch (kind) {
-    case A_BOL: return p == v->a || atom_before(v, p) == 0x0Au;
-    case A_EOL: return p == v->b || atom(v, p, &k) == 0x0Au;
-    case A_BOS: return p == v->a;
-    case A_EOS: return p == v->b;
-    case A_EOSNL: return p == v->b || (atom(v, p, &k) == 0x0Au && p + k == v->b);
-    default: return ((p > v->a && word(atom_before(v, p))) != (p < v->b && word(atom(v, p, &k)))) == (kind == A_WB);
-    }
-}
-
-static int search(gvm *v, uint32_t pc0, uint64_t p, uint32_t lk, uint64_t *ms, uint64_t *me);
-
-/* the threads pc reaches at p without a character, appended (pc, start) to L in priority order; lk: a lookahead's */
-static uint32_t add(gvm *v, uint32_t *L, uint32_t n, uint32_t pc, uint32_t st, uint64_t p, uint32_t lk)
-{
-    uint32_t sp = 0u, *mark = v->mark[lk], stamp = v->stamp[lk];
-    uint64_t d0, d1;
-    v->stk[sp++] = pc;
-    while (sp > 0u) {                                                   /* bound: 2 len pushes (each pc once) */
-        pc = v->stk[--sp];
-        const gins *in = &v->ins[pc];
-        if (mark[pc - v->pc0] == stamp) { continue; }
-        mark[pc - v->pc0] = stamp;
-        if (in->op == G_SPLIT) { v->stk[sp++] = (uint32_t)((int32_t)pc + in->y); }
-        if (in->op == G_SPLIT || in->op == G_JMP) {
-            v->stk[sp++] = (uint32_t)((int32_t)pc + in->x);             /* x after y: it pops first */
-        } else if (in->op == G_ASSERT) {
-            if (assert_ok(v, in->a, p)) { v->stk[sp++] = pc + 1u; }
-        } else if (in->op == G_LOOK) {
-            if ((uint32_t)search(v, pc + 1u, p, 1u, &d0, &d1) != in->a) { v->stk[sp++] = pc + 1u + (uint32_t)in->x; }
-        } else {
-            L[2u * n] = pc;
-            L[2u * n++ + 1u] = st;
-        }
-    }
-    return n;
-}
-
-static void next_stamp(gvm *v, uint32_t lk)
-{
-    if (++v->stamp[lk] == 0u) {
-        memset(v->mark[lk], 0, (size_t)v->g->max_ins * 4u);
-        v->stamp[lk] = 1u;
-    }
-}
-
-/* code pc0 over [p, b): a lookahead body (lk: anchored, 1 when a thread reaches its G_MATCH), else the leftmost-first
- * match [*ms, *me) of the step (1 when there is one) */
-static int search(gvm *v, uint32_t pc0, uint64_t p, uint32_t lk, uint64_t *ms, uint64_t *me)
-{
-    uint32_t *cl = v->list[lk][0], *nl = v->list[lk][1], *t, *stk = v->stk, nc = 0u, nn, k = 0u, cp = 0u, found = 0u;
-    v->stk += lk * (2u * v->g->max_ins + 2u);      /* a lookahead's closures above the one that asked */
-    next_stamp(v, lk);
-    for (uint32_t first = 1u;; first = 0u) {       /* bound: b - p + 1 positions */
-        if (!found && (first || !lk)) { nc = add(v, cl, nc, pc0, (uint32_t)p, p, lk); }   /* a start, lowest priority */
-        if (p < v->b) { cp = atom(v, p, &k); }
-        next_stamp(v, lk);
-        nn = 0u;
-        for (uint32_t i = 0; i < nc; i++) {        /* bound: nc <= the step's code */
-            const gins *in = &v->ins[cl[2u * i]];
-            if (in->op == G_MATCH) {               /* every thread after it has a lower priority: cut */
-                *ms = cl[2u * i + 1u];
-                *me = p;
-                found = 1u;
-                break;
-            }
-            if (p < v->b && has(v, &v->cls[in->x], cp)) { nn = add(v, nl, nn, cl[2u * i] + 1u, cl[2u * i + 1u], p + k, lk); }
-        }
-        if (p >= v->b || (found && (lk || nn == 0u)) || (lk && nn == 0u)) { break; }
-        t = cl;
-        cl = nl;
-        nl = t;
-        nc = nn;
-        p += k;
-    }
-    v->stk = stk;
-    return (int)found;
-}
-
-/* ---- the steps, nested as hf applies them; final pieces leave in rounds of TOKS_CHUNK_PIECES ------------- */
-
-static void flush(gvm *v)
-{
-    if (v->n != 0u) { toks_round(v->ctx, v->h, v->t, v->len, v->pos, v->ends, v->n, v->base, v->e, v->ids); }
-    v->n = 0u;
-}
-
-static void piece(gvm *v, uint32_t i, uint64_t s, uint64_t e);
-
-typedef struct gpend { uint64_t s, e; uint32_t on, m, prev; } gpend;
-
-static void pend_out(gvm *v, uint32_t i, gpend *q)
-{
-    if (q->on) { piece(v, i + 1u, q->s, q->e); }
-    q->on = 0u;
-}
-
-/* one element [s, e) of step i (m: a match, after invert) through hf's split behavior (generic.md §5) */
-static void elem(gvm *v, uint32_t i, gpend *q, uint64_t s, uint64_t e, uint32_t m)
-{
-    uint32_t beh = v->g->step[i].beh;
-    m ^= v->g->step[i].inv;
-    if (beh == TOKS_GB_ISOLATED || (beh == TOKS_GB_REMOVED && !m)) {
-        piece(v, i + 1u, s, e);
-    } else if (beh == TOKS_GB_PREV) {              /* a match joins the piece before it, unless that was a match */
-        if (m && !q->prev && q->on) { q->e = e; } else { pend_out(v, i, q); *q = (gpend){ s, e, 1u, m, 0u }; }
-        q->prev = m;
-    } else if (beh == TOKS_GB_NEXT) {              /* a match joins the element after it, unless that is a match */
-        if (q->on && !m) {
-            piece(v, i + 1u, q->s, e);
-            q->on = 0u;
-            return;
-        }
-        pend_out(v, i, q);
-        if (m) { *q = (gpend){ s, e, 1u, 1u, 0u }; } else { piece(v, i + 1u, s, e); }
-    } else if (beh == TOKS_GB_CONTIGUOUS) {        /* neighbours alike join (only matches can be neighbours) */
-        if (q->on && q->m == m) { q->e = e; } else { pend_out(v, i, q); *q = (gpend){ s, e, 1u, m, 0u }; }
-    }
-}
-
-/* piece [s, e) through steps i.. (a final piece past the last) */
-static void piece(gvm *v, uint32_t i, uint64_t s, uint64_t e)
-{
-    if (s >= e) { return; }
-    if (i == v->g->n_steps) {
-        if (v->n != 0u && s != v->ends[v->n - 1u]) { flush(v); }   /* a removed span: rounds are contiguous */
-        if (v->n == 0u) { v->pos = s; }
-        v->ends[v->n++] = (uint32_t)(v->ids ? e : toks_utf8_char_end(v->t, v->len, e));
-        if (v->n == TOKS_CHUNK_PIECES) { flush(v); }
-        return;
-    }
-    const gstep *st = &v->g->step[i];
-    gpend q = { 0u, 0u, 0u, 0u, 0u };
-    uint64_t p = s, g = s, ms = 0u, me = 0u;
-    uint32_t k = 0u, c;
-    for (;;) {                                     /* bound: e - s (every element takes >= 1 atom) */
-        v->a = s;
-        v->b = e;
-        v->bytes = st->bytes;
-        v->pc0 = st->pc0;
-        if (st->kind == GS_RX && (p >= e || !search(v, st->pc0, p, 0u, &ms, &me))) { break; }
-        while (st->kind == GS_PRED && p < e) {     /* bound: e - p: the next char of the predicate's set */
-            c = atom(v, p, &k);
-            if (c < 0x110000u ? (toks_ucd_flags(c) & st->pmask) != 0u : st->pmask == TOKS_UCD_PUNC) { break; }
-            p += k;
-        }
-        if (st->kind == GS_PRED && p >= e) { break; }
-        if (st->kind == GS_PRED) {
-            ms = p;
-            me = p + k;
-        }
-        p = me;
-        if (ms > g) { elem(v, i, &q, g, ms, 0u); }
-        elem(v, i, &q, ms, me, 1u);
-        g = me;
-    }
-    if (g < e) { elem(v, i, &q, g, e, 0u); }
-    pend_out(v, i, &q);
-}
-
-void toks_gen_run(const toks_ctx *ctx, toks_scratch *h, const uint8_t *seg, uint64_t len, uint64_t base, toks_emit *e,
-                  int ids)
-{
-    const struct toks_gen *g = ctx->gen;
-    uint32_t M = g->max_ins, *w = (uint32_t *)(uintptr_t)toks_align64((uint64_t)(uintptr_t)toks_scr_p(h,
-                                         (uint8_t *)(uintptr_t)(h->base + h->off_bounce - ctx->scr_extra)));
-    gvm v = { ctx, h, e, seg, len, base, 0u, 0u, 0u, 0u, ids, 0u, 0u, { 0u, 0u }, g, G_INS(g), G_CLS(g), G_RNG(g),
-              { w, w + M }, { { w + 2u * M, w + 4u * M }, { w + 6u * M, w + 8u * M } }, w + 10u * M,
-              (uint32_t *)(void *)toks_scr_p(h, (uint8_t *)h + TOKS_SCR_HDR) };
-    memset(w, 0, (size_t)M * 8u);                  /* the two mark arrays (stamps from 1) */
-    piece(&v, 0u, 0u, len);
-    flush(&v);
 }
 
 /* ---- reachability (SPEC §3.6, docs/algorithms/reach.md): can a string be a piece of a step? ------------------- */
@@ -675,11 +448,11 @@ static void reach_close(const gins *p, uint32_t n, uint8_t *set, uint32_t *stk, 
 }
 
 /* 1 unless b[0, n) is proven never to be a piece of program g's one step (an Isolated, uninverted regex split; any
- * other program: 1): a piece is a match or a gap between matches (generic.md §5). A match of exactly b's atoms needs
+ * other program: 1): a piece is a match or a gap between matches (reach.md §3). A match of exactly b's atoms needs
  * a path of the code through them with the assertions and lookaheads relaxed (none: no match); a gap holds no position
  * where a match starts, so an ascii atom (in the byte domain: any byte, whose char needs no context) from which the
  * code reaches its G_MATCH through that one char and no assertion makes b no gap. */
-int toks_gen_piece(const struct toks_gen *g, const uint8_t *b, uint64_t n)
+int toks_rx_piece(const struct toks_rx *g, const uint8_t *b, uint64_t n)
 {
     const gstep *st = &g->step[0];
     if (g->n_steps != 1u || st->kind != GS_RX || st->beh != TOKS_GB_ISOLATED || st->inv || n == 0u) { return 1; }
@@ -692,7 +465,7 @@ int toks_gen_piece(const struct toks_gen *g, const uint8_t *b, uint64_t n)
     memset(cur, 0, L);
     reach_close(p, L, cur, stk, 0u, 1);
     for (uint64_t i = 0u; i < n && live;) {                             /* bound: n (each atom >= 1 byte) */
-        uint32_t k = st->bytes ? 1u : toks_utf8_len(b + i, n - i), c;   /* the VM's atom (atom above) */
+        uint32_t k = st->bytes ? 1u : toks_utf8_len(b + i, n - i), c;   /* an atom: reach.md §5 */       
         c = st->bytes ? byte_char(b[i]) : k == 0u ? 0x110000u + b[i] : k == 1u ? b[i] : toks_cp_decode(b + i, k);
         memset(nxt, 0, L);
         live = 0;
@@ -722,186 +495,4 @@ int toks_gen_piece(const struct toks_gen *g, const uint8_t *b, uint64_t n)
         }
     }
     return gap;
-}
-
-/* ---- cold K3 round filters (dropped-byte compaction & post-ByteLevel Digits), out of line from api.c -------- */
-
-static int dropped(const toks_ctx *ctx, uint8_t c) { return (ctx->drop[c >> 3] >> (c & 7u)) & 1u; }
-
-static uint64_t find_dropped(const toks_ctx *ctx, const uint8_t *p, uint64_t n)
-{
-    uint64_t i = 0u, lo, hi;
-    memcpy(&lo, ctx->drop, 8);
-    memcpy(&hi, ctx->drop + 8, 8);
-    int mode = (lo | hi) == 0u ? 1 : ((lo >> 32) | hi) == 0u ? 2 : 0;
-    while (mode != 0 && i + 8u <= n) {                  /* bound: n / 8 */
-        uint64_t w;
-        memcpy(&w, p + i, 8);
-        int bad = mode == 1 ? (w & 0x8080808080808080ull) != 0u
-                            : ((((w & 0x7F7F7F7F7F7F7F7Full) + 0x6060606060606060ull) & ~w & 0x8080808080808080ull) !=
-                               0x8080808080808080ull);
-        if (bad) {
-            for (uint64_t j = 0u; j < 8u; j++) { if (dropped(ctx, p[i + j])) { return i + j; } }
-        }
-        i += 8u;
-    }
-    for (; i < n; i++) { if (dropped(ctx, p[i])) { return i; } }   /* bound: n */
-    return n;
-}
-
-/* the piece p[0, m) by its merges alone, whatever vhash and the words table hold: K6's c twin on the tables with the
- * whole-piece probes off (bpe_build.c certifies its entries the same way), ids into the bounce, then out */
-static void k6_merges(const toks_ctx *ctx, toks_scratch *h, const uint8_t *p, uint32_t m, toks_emit *e)
-{
-    uint8_t *s = (uint8_t *)(uintptr_t)h->base;
-    toks_tables t = ctx->t;
-    t.flags &= ~(uint32_t)(TOKS_TF_IGNORE_MERGES | TOKS_TF_PROBE_LONG | TOKS_TF_PROBE_ASCII);
-    uint32_t *bounce = (uint32_t *)(void *)toks_scr_p(h, s + h->off_bounce);
-    toks_k6_args k6 = { p, m, bounce, toks_scr_p(h, s + h->off_work), h->off_bounce - h->off_work - ctx->scr_extra, 0u, 0u, 0u };
-    uint64_t n = toks_k6_bpe_c(&t, &k6), left = (e->n < e->cap) ? e->cap - e->n : 0u;
-    if (left != 0u) { toks_cpy(e->out + e->n, bounce, (left < n ? left : n) * 4u); }
-    e->n += n;
-}
-
-/* Under the file's ignore_merges (ctx->drop_im; no unk then, config.c) hf looks a dirty piece up whole first, the
- * dropped bytes' chars in it (a vocab string may hold a char the vocab lacks alone), and only then drops them and
- * merges: the lookup is vhash's (every model token is there under ignore_merges), and the bytes left go through
- * their merges alone (k6_merges: K5 would answer a vocab string's bytes with its id, which hf gives only the piece
- * as it stood). So such a file takes the piece-by-piece loop, never the one-pass compaction of a whole round. */
-void toks_run_drop(const toks_ctx *ctx, toks_scratch *h, const uint8_t *seg, uint64_t len, uint64_t pos,
-                   const uint32_t *ends, uint64_t n, toks_emit *e)
-{
-    uint64_t first = find_dropped(ctx, seg + pos, ends[n - 1u] - pos);
-    if (first == ends[n - 1u] - pos) { toks_k5_run(ctx, h, seg, len, ends, n, pos, e); return; }
-    uint32_t x = ctx->nfc != 0u ? TOKS_NORM_X(ctx->nfc) : TOKS_NFC_X;
-    uint8_t *norm = toks_scr_p(h, (uint8_t *)(uintptr_t)h->base + h->off_bounce + toks_scr_bounce(toks_scr_tmax(h->max_len, x)));
-    int in_norm = seg >= norm && seg < norm + toks_scr_norm(h->max_len, x);
-    if (ctx->drop_unk == 0u && ctx->drop_im == 0u && n <= TOKS_CHUNK_PIECES) {
-        uint8_t *dst = in_norm ? (uint8_t *)(uintptr_t)(seg + pos) : norm;
-        uint32_t ce[TOKS_CHUNK_PIECES], d = 0u, m = 0u;
-        uint64_t lim = ends[n - 1u], p = pos + first, st = pos, i = 0u;
-        while (i < n) {                                 /* bound: n pieces */
-            uint64_t cs = st, i0 = i;
-            while (i < n && ends[i] <= p) { st = ends[i++]; }
-            if (i > i0) {
-                uint64_t k = st - cs;
-                if (!in_norm) { memcpy(dst + d, seg + cs, (size_t)k); }
-                else if (dst + d != seg + cs) { for (uint64_t q = 0u; q < k; q++) { dst[d + q] = seg[cs + q]; } }
-                uint32_t sh = (uint32_t)(cs - (uint64_t)d);
-                for (uint64_t j = i0; j < i; j++) { ce[m++] = ends[j] - sh; }
-                d += (uint32_t)k;
-            }
-            if (i == n) { break; }
-            uint32_t d0 = d;
-            for (uint64_t q = st; q < ends[i]; q++) { if (!dropped(ctx, seg[q])) { dst[d++] = seg[q]; } }
-            if (d > d0) { ce[m++] = d; }
-            st = ends[i++];
-            p = st < lim ? st + find_dropped(ctx, seg + st, lim - st) : lim;
-        }
-        if (m != 0u) { toks_k5_run(ctx, h, dst, d, ce, m, 0u, e); }
-        return;
-    }
-    uint64_t i = 0u, st = pos;
-    while (i < n) {                                     /* bound: n pieces, >= 1 per pass */
-        uint64_t j = i, a = st;
-        while (j < n && find_dropped(ctx, seg + a, ends[j] - a) == ends[j] - a) { a = ends[j]; j++; }   /* bound: n */
-        if (j > i) {
-            toks_k5_run(ctx, h, seg, ends[j - 1u], ends + i, j - i, st, e);
-            st = ends[j - 1u];
-        }
-        if (j == n) { break; }
-        uint8_t *dst = in_norm ? (uint8_t *)(uintptr_t)(seg + st) : norm;
-        uint32_t m = 0u, unk = 0u, whole = 0u;
-        if (ctx->drop_im != 0u && bpe_vhash_find(&ctx->t, seg + st, ends[j] - st, &whole)) {
-            if (e->n < e->cap) { toks_st32(e->out + e->n, whole); }
-            e->n++;
-            st = ends[j];
-            i = j + 1u;
-            continue;
-        }
-        for (uint64_t k = st; k < ends[j]; k++) {      /* bound: the piece */
-            if (!dropped(ctx, seg[k])) {
-                dst[m++] = seg[k];
-                unk = 0u;
-            } else if (ctx->drop_unk != 0u) {           /* hf's unk symbol: no merge crosses it (config.c) */
-                if (m != 0u) { toks_k5_run(ctx, h, dst, m, &m, 1u, 0u, e); }
-                if (unk == 0u || ctx->drop_fuse == 0u) {
-                    if (e->n < e->cap) { toks_st32(e->out + e->n, ctx->drop_unk - 1u); }
-                    e->n++;
-                }
-                m = 0u;
-                unk = 1u;
-            }
-        }
-        if (m != 0u && ctx->drop_im != 0u) { k6_merges(ctx, h, dst, m, e); }
-        else if (m != 0u) { toks_k5_run(ctx, h, dst, m, &m, 1u, 0u, e); }
-        st = ends[j];
-        i = j + 1u;
-    }
-}
-
-static int is_adig(uint8_t c) { return (uint32_t)(c - 0x30u) < 10u; }
-static int is_bdig(uint8_t c)
-{
-    return is_adig(c) || (c >= 0xB2u && c <= 0xBEu && ((0x1C83u >> (c - 0xB2u)) & 1u) != 0u);
-}
-
-static uint64_t find_bdig(const uint8_t *p, uint64_t n)
-{
-    uint64_t i = 0u;
-    for (; i + 8u <= n; i += 8u) {                      /* bound: n / 8 */
-        uint64_t w;
-        memcpy(&w, p + i, 8);
-        if (((w | ((w + 0x5050505050505050ull) ^ (w + 0x4646464646464646ull))) & 0x8080808080808080ull) != 0u) {
-            for (uint64_t j = 0u; j < 8u; j++) { if (is_bdig(p[i + j])) { return i + j; } }
-        }
-    }
-    for (; i < n; i++) { if (is_bdig(p[i])) { return i; } }   /* bound: n */
-    return n;
-}
-
-static void bdig_put(const toks_ctx *ctx, toks_scratch *h, const uint8_t *seg, uint64_t len, uint64_t base,
-                     toks_emit *e, int ids, uint32_t ce[TOKS_CHUNK_PIECES], uint64_t *m, uint64_t *cs, uint64_t end)
-{
-    if (ids == 0) {
-        if (e->n < e->cap) { toks_st32(e->out + e->n, (uint32_t)(base + toks_utf8_char_end(seg, len, end))); }
-        e->n++;
-        return;
-    }
-    ce[(*m)++] = (uint32_t)end;
-    if (*m == TOKS_CHUNK_PIECES) { toks_round(ctx, h, seg, len, *cs, ce, *m, base, e, 1); *cs = end; *m = 0u; }
-}
-
-void toks_run_bdig(const toks_ctx *ctx, toks_scratch *h, const uint8_t *seg, uint64_t len, uint64_t pos,
-                   const uint32_t *ends, uint64_t n, uint64_t base, toks_emit *e, int ids)
-{
-    uint64_t lim = ends[n - 1u], f = find_bdig(seg + pos, lim - pos);
-    if (f == lim - pos) { toks_round(ctx, h, seg, len, pos, ends, n, base, e, ids); return; }
-    uint32_t ce[TOKS_CHUNK_PIECES];
-    uint64_t m = 0u, cs = pos, st = pos, p = pos + f;
-    for (uint64_t i = 0u; i < n; i++) {                 /* bound: n pieces */
-        uint64_t en = ends[i];
-        if (en <= p) { bdig_put(ctx, h, seg, len, base, e, ids, ce, &m, &cs, en); st = en; continue; }
-        for (uint64_t q = st; q < en;) {                /* bound: en - st */
-            if (!is_bdig(seg[q])) { q += find_bdig(seg + q, en - q); bdig_put(ctx, h, seg, len, base, e, ids, ce, &m, &cs, q); }
-            else if (ctx->bdig == 1u) { bdig_put(ctx, h, seg, len, base, e, ids, ce, &m, &cs, ++q); }
-            else {
-                uint64_t r = q;
-                while (r < en && is_bdig(seg[r])) { r++; }   /* bound: en - q */
-                while (q < r) {                              /* bound: r - q */
-                    uint64_t d = q;
-                    while (d + 3u <= r && !(is_adig(seg[d]) && is_adig(seg[d + 1u]) && is_adig(seg[d + 2u]))) { d++; }
-                    if (d + 3u > r) { q = r; bdig_put(ctx, h, seg, len, base, e, ids, ce, &m, &cs, r); }
-                    else {
-                        if (d > q) { bdig_put(ctx, h, seg, len, base, e, ids, ce, &m, &cs, d); }
-                        q = d + 3u;
-                        bdig_put(ctx, h, seg, len, base, e, ids, ce, &m, &cs, q);
-                    }
-                }
-            }
-        }
-        st = en;
-        p = en < lim ? en + find_bdig(seg + en, lim - en) : lim;
-    }
-    if (m != 0u) { toks_round(ctx, h, seg, len, cs, ce, m, base, e, 1); }
 }

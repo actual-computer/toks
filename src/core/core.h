@@ -406,12 +406,6 @@ struct toks_ctx {
     uint8_t     *mem_uni;
     uint64_t     mem_uni_len;
 
-    /* ---- the generic pre-tokenizer (gen.c; docs/algorithms/generic.md): its program (toks_plat_alloc'd), else
-     * NULL; its per-call memory is the scratch's extra region (scr_extra) */
-    const struct toks_gen *gen;
-    uint8_t     *mem_gen;
-    uint64_t     mem_gen_len;
-
     /* ---- toks_encode_bound (compile.c toks_bound_terms, set by load.c): r = bound_num / bound_den ids per input
      * byte, bound_g ids; appended */
     uint32_t     bound_num, bound_den, bound_g, bound_rsv;
@@ -691,25 +685,22 @@ struct toks_config;
 int64_t toks_compile(const struct toks_config *cfg, struct toks_ctx *ctx, toks_arena *parse_ar);
 int64_t toks_vocab_build(struct toks_ctx *c, const struct toks_config *cfg);   /* vocab.c: the lookups' index */
 
-/* ---- the generic pre-tokenizer (gen.c, docs/algorithms/generic.md): a chain's steps as config.c reads them -------- */
+/* ---- a pre-tokenizer chain's steps as config.c reads them; rx.c compiles one for reach.c's piece test (SPEC §3.6) -- */
 enum { TOKS_GS_SPLIT, TOKS_GS_DIGITS, TOKS_GS_PUNCT, TOKS_GS_BYTELEVEL };
 enum { TOKS_GB_ISOLATED, TOKS_GB_REMOVED, TOKS_GB_PREV, TOKS_GB_NEXT, TOKS_GB_CONTIGUOUS };   /* hf's behaviors */
-typedef struct toks_gen_spec {
+typedef struct toks_step {
     uint32_t kind, beh, inv;      /* TOKS_GS_*, TOKS_GB_*, invert */
     uint32_t lit;                 /* Split: a String pattern; ByteLevel: use_regex */
     const uint8_t *s;             /* Split: the pattern */
     uint32_t n;
-} toks_gen_spec;
-struct toks_gen;
-int64_t  toks_gen_compile(const toks_gen_spec *sp, uint32_t n, toks_arena *ar, const struct toks_gen **out,
-                          uint64_t *bytes, toks_err *err);
-uint64_t toks_gen_scr(const struct toks_gen *g);
-int      toks_gen_piece(const struct toks_gen *g, const uint8_t *b, uint64_t n);   /* reach.c's piece test (SPEC §3.6) */
+} toks_step;
+struct toks_rx;
+int64_t  toks_rx_compile(const toks_step *sp, uint32_t n, toks_arena *ar, const struct toks_rx **out,
+                         uint64_t *bytes, toks_err *err);
+int      toks_rx_piece(const struct toks_rx *g, const uint8_t *b, uint64_t n);   /* reach.c's piece test (SPEC §3.6) */
 uint32_t toks_reach_certify(const struct toks_config *cfg);   /* reach.c: SPEC §3.6 for this file, 1 = certified */
-void     toks_gen_run(const struct toks_ctx *ctx, toks_scratch *h, const uint8_t *seg, uint64_t len, uint64_t base,
-                      toks_emit *e, int ids);
 /* one round of consecutive pieces seg[pos, ends[0]), [ends[0], ends[1]), .. (n >= 1): their ends (base + end) or
- * their ids (api.c: K5, or gen.c's dropped-byte / post-ByteLevel digit passes, kept out of line from api.c) */
+ * their ids (api.c: K5, or round.c's dropped-byte / post-ByteLevel digit passes, kept out of line from api.c) */
 void     toks_k5_run(const struct toks_ctx *ctx, toks_scratch *h, const uint8_t *text, uint64_t len,
                      const uint32_t *ends, uint64_t n, uint64_t start, toks_emit *e);
 void     toks_run_drop(const struct toks_ctx *ctx, toks_scratch *h, const uint8_t *seg, uint64_t len, uint64_t pos,

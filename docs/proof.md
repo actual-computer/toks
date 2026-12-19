@@ -15,7 +15,7 @@ what is open and how to run it. The fuzzing campaigns are docs/fuzz.md; the othe
   json-end       eva_json: toks_json_parse, toks_jv_get  src/core/json.c                         flush end   x lp64, llp64
   json-start     the same                                the same                                flush start x lp64, llp64
   config-end     eva_config: toks_config_parse           json.c config.c alloc.c precompiled.c   flush end   x lp64, llp64
-                                                         segment.c norm.c gen.c api.c and the
+                                                         segment.c norm.c api.c and the      
                                                          generated tables they read
   config-start   the same                                the same                                flush start x lp64, llp64
 ```
@@ -83,12 +83,14 @@ Every json job reaches 17 of the 69 functions its files define and 754 of those 
 quoted per job by eva.sh). Each json report's open properties include three
 of Frama-C's share (memcmp's preconditions in its string.h, N3).
 
-The config job reaches the generic regex compiler (gen.c), whose parse_alt calls itself once per group (depth <= 32
-by r->depth): Eva stops there ("Recursive call to parse_alt without assigns clause"). parse_alt is the first of the
-recursions cf_audit R4 allows (five: parse_alt, cls_items, add / search and elem / piece in gen.c, rx_node in
-compile.c), each a debt of the explicit-stack change R4's list names. Eva needs a specification for each one it
+The config job reached the generic regex compiler (gen.c, at the commits above), whose parse_alt calls itself once per
+group (depth <= 32 by r->depth): Eva stopped there ("Recursive call to parse_alt without assigns clause"). parse_alt is the first of the
+recursions cf_audit R4 allowed (five then: parse_alt, cls_items, add / search and elem / piece in gen.c, rx_node in
+compile.c; three now, the compiler's two in rx.c and rx_node), each a debt of the explicit-stack change R4's list names. Eva needs a specification for each one it
 reaches (an assigns clause at least) or -eva-unroll-recursive-calls past every depth the code allows; the
-explicit-stack change removes the question. Until one of the two lands the config jobs stay out of the gate. (Frama-C 33.0's C parser also refused config.c's one universal character name, a \u2581 in
+explicit-stack change removes the question. Since the generic engine left, config.c calls no regex compiler (rx.c
+serves reach.c only, from load.c), so that stop is gone; the config jobs have not been re-run and stay out of the gate
+until they are. (Frama-C 33.0's C parser also refused config.c's one universal character name, a \u2581 in
 a diag string, which is C17; the diag now says U+2581.)
 
 The json reader's open properties fall in three groups, none of them a defect found: the source's end (Eva cannot

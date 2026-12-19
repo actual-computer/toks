@@ -382,7 +382,7 @@ void toks_guard_release(const void *block, uint64_t n)
 
 /* the regions toks_scratch_init carved (api.c, core.h's layout), each as its readers use it: wordpiece's work holds its
  * pieces and copies after toks_scr_work (wp_api.c: one region), unigram's runs through extra and the bounce
- * (uni_api.c: one region), the generic engine's lists are extra (gen.c); the bounce is the ids K5 may write
+ * (uni_api.c: one region); the bounce is the ids K5 may write
  * (tmax + 4), the norm region x max_len bytes */
 static uint32_t gscr_regions(const toks_ctx *ctx, const toks_scratch *h, uint32_t x, uint64_t *off, uint64_t *len,
                              uint64_t *al)

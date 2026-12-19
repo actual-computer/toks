@@ -16,7 +16,6 @@ static void ctx_free(toks_ctx *c)
     toks_tab_free(c->mem_wp, c->mem_wp_len);
     toks_tab_free(c->mem_uni, c->mem_uni_len);
     toks_tab_free(c->mem_voc, c->mem_voc_len);
-    if (c->mem_gen != NULL) { toks_plat_free(c->mem_gen, c->mem_gen_len); }
     toks_plat_free(c, sizeof *c);
 }
 
@@ -129,14 +128,6 @@ static int64_t build_cfg(toks_ctx *c, const toks_config *cfg, toks_arena *par, c
         r = toks_bpe_build(&c->t, &bar, cfg);
         if (r != 0) { return r; }
         toks_tab_seal(c->mem_bpe, c->mem_bpe_len);
-        if (cfg->gen != NULL) {                             /* the generic pre-tokenizer's program (gen.c) */
-            c->mem_gen = (uint8_t *)toks_plat_alloc(cfg->gen_bytes);
-            if (c->mem_gen == NULL) { return TOKS_E_NOMEM; }
-            c->mem_gen_len = cfg->gen_bytes;
-            memcpy(c->mem_gen, cfg->gen, (size_t)cfg->gen_bytes);
-            c->gen = (const struct toks_gen *)(const void *)c->mem_gen;
-            c->scr_extra = toks_gen_scr(c->gen);
-        }
     }
 
     *why = "decode tables";

@@ -104,8 +104,6 @@ typedef struct toks_config {
     uint32_t  n_rep;
 
     const toks_pattern *pattern;   /* NULL: no split (ByteLevel use_regex=false: one piece per segment) */
-    const struct toks_gen *gen;    /* else, a chain no template compiles: gen.c's program (parse memory), its size */
-    uint64_t gen_bytes;
 
     /* SPEC §3.6 (reach.c, docs/algorithms/reach.md): the chain's last splitting step, which makes every final piece:
      * TOKS_REACH_NONE (no proof about pieces), _WHOLE (no step splits: every text is a piece), _SPLIT (an Isolated,
@@ -164,8 +162,8 @@ int64_t toks_config_parse(const uint8_t *data, uint64_t len, toks_arena *ar, tok
                           toks_err *err);
 
 /* rationale: docs/notes/c-core.md §config.h.8 */
-uint64_t toks_gen_max_bytes(void);                         /* gen.c: its largest program, in the parse arena */
-static inline uint64_t toks_config_arena_bound(uint64_t len) { return 32u * len + 65536u + toks_gen_max_bytes(); }
+uint64_t toks_rx_max_bytes(void);                          /* rx.c: its largest program (reach.c's block) */
+static inline uint64_t toks_config_arena_bound(uint64_t len) { return 32u * len + 65536u; }
 
 /* rationale: docs/notes/c-core.md §config.h.9 */
 int64_t toks_alpha_bytes(const uint8_t *s, uint32_t n, uint8_t *out);

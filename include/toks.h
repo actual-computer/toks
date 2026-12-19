@@ -328,7 +328,7 @@ typedef struct toks_info {
     uint32_t rsv2;
 } toks_info;
 
-#define TOKS_PATH_SCAN       1u     /* pre-tokenizer on a compiled template (else the generic engine) */
+#define TOKS_PATH_SCAN       1u     /* pre-tokenizer on a compiled template (always: no other chain loads) */
 #define TOKS_PATH_NORMALIZE  2u     /* normalizer on the compiled path */
 
 TOKS_API int64_t toks_get_info(const toks_ctx *ctx, toks_info *out);

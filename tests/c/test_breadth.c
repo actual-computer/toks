@@ -49,8 +49,7 @@ static int fx_open(fx *f, const char *name)
     toks_info inf;
     memset(&inf, 0, sizeof inf);
     inf.size = (uint32_t)sizeof inf;
-    int generic = strncmp(name, "gen_", 4) == 0 && strcmp(name, "gen_falcon") != 0; /* gen_falcon compiles on cl100k */
-    CHECK(toks_get_info(f->ctx, &inf) == 0 && ((inf.paths & TOKS_PATH_SCAN) == 0u) == generic,   /* other on a template */
+    CHECK(toks_get_info(f->ctx, &inf) == 0 && (inf.paths & TOKS_PATH_SCAN) != 0u,   /* every fixture on a template */
           "%s: paths 0x%x", name, inf.paths);
     uint64_t sb = toks_scratch_bytes(f->ctx, 1u << 16, 0u);
     f->scr = malloc((size_t)sb);

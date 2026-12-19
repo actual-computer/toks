@@ -147,7 +147,7 @@ void toks_k5_run(const toks_ctx *ctx, toks_scratch *h, const uint8_t *text, uint
     k.cache = toks_scr_p(h, s + h->off_cache);
     k.cache_mask = TOKS_TEST_DEGEN((warm ? toks_scr_short(h->cache_mib) : TOKS_CACHE_BYTES) / TOKS_BUCKET - 1u);
     k.work = toks_scr_p(h, s + h->off_work);
-    k.work_bytes = h->off_bounce - h->off_work - ctx->scr_extra;   /* the generic engine's lists follow (gen.c) */
+    k.work_bytes = h->off_bounce - h->off_work - ctx->scr_extra;
     k.hits_static = h->hits_static;             /* in-out: K5 adds this round's counts */
     k.hits_cache = h->hits_cache;
     k.misses = h->misses;
@@ -174,14 +174,14 @@ void toks_round(const toks_ctx *ctx, toks_scratch *h, const uint8_t *seg, uint64
     if (ids == 0) {
         for (uint64_t i = 0u; i < n; i++) { emit1(e, (uint32_t)(base + ends[i])); }      /* bound: n */
     } else if (ctx->has_drop != 0u) {
-        toks_run_drop(ctx, h, seg, len, pos, ends, n, e);   /* out of line in gen.c so toks_round stays small */
+        toks_run_drop(ctx, h, seg, len, pos, ends, n, e);   /* out of line in round.c so toks_round stays small */
     } else {
         toks_k5_run(ctx, h, seg, len, ends, n, pos, e);
     }
 }
 
 /* one text segment seg[0, len) at text offset base: K3 rounds of <= TOKS_CHUNK_PIECES pieces, each followed by K5
- * (ids, k5_run) or by the round's piece ends (pieces) (kernels.md §7 step 3); a chain no template compiles: gen.c */
+ * (ids, k5_run) or by the round's piece ends (pieces) (kernels.md §7 step 3) */
 static void run_text(const toks_ctx *ctx, toks_scratch *h, const uint8_t *seg, uint64_t len,
                      uint64_t base, emit *e, int ids, int at_start)
 {
@@ -197,12 +197,8 @@ static void run_text(const toks_ctx *ctx, toks_scratch *h, const uint8_t *seg, u
         }
         return;
     }
-    if (ctx->gen != NULL) {
-        toks_gen_run(ctx, h, seg, len, base, e, ids);
-        return;
-    }
     uint64_t pos = 0u;
-    uint32_t tier = (ctx->t.flags & TOKS_TF_TWIN) != 0u ? TOKS_TIER_SCALAR : ctx->tier;   /* layout.h TOKS_TF_TWIN */
+    uint32_t tier = ctx->tier;
     while (pos < len) {                     /* bound: len; every round covers >= 1 byte (K3 contract) */
         uint64_t n, end;
         if (ctx->t.tmpl != TOKS_TMPL_NONE) {   /* cl100k, o200k or dsv3: the template's K3 */
@@ -307,8 +303,8 @@ static int64_t run_gap(const toks_ctx *ctx, toks_scratch *h, const uint8_t *g, u
     }
     uint8_t *buf = toks_scr_p(h, (uint8_t *)(uintptr_t)h->base + h->off_bounce + toks_scr_bounce(toks_scr_tmax(h->max_len, scr_x(ctx))));
     int64_t m;
-    if ((mode != TOKS_ADDED_NONE && (ctx->t.add_phases & 2u) != 0u) || ctx->gen != NULL) {
-        m = toks_norm(ctx->nfc, g, n, buf, TOKS_NORM_BOUND(ctx->nfc, n));   /* phase-1 tokens or a generic chain: all */
+    if (mode != TOKS_ADDED_NONE && (ctx->t.add_phases & 2u) != 0u) {
+        m = toks_norm(ctx->nfc, g, n, buf, TOKS_NORM_BOUND(ctx->nfc, n));   /* phase-1 tokens: all */
         if (m < 0) { return m; }                        /* unreachable: the call meets toks_norm's preconditions */
         run_units(ctx, h, buf, (uint64_t)m, nb, mode, e, ids, at_start);
         return m;
@@ -818,7 +814,7 @@ int64_t toks_get_info(const toks_ctx *ctx, toks_info *o)
     i.tier = ctx->tier;
     i.n_ids = ctx->t.n_ids;
     i.n_added = (uint32_t)ctx->t.add_n;
-    i.paths = (ctx->gen != NULL ? 0u : TOKS_PATH_SCAN) | TOKS_PATH_NORMALIZE;   /* the generic engine is no fast path */
+    i.paths = TOKS_PATH_SCAN | TOKS_PATH_NORMALIZE;      /* every loaded pre-tokenizer is a compiled template's */
     i.cpu_features = ctx->cpu_features;                 /* read at load: no syscall here (SPEC §4.1) */
     i.max_text = TOKS_MAX_TEXT;
     i.control_isolation = ctx->ctrl_iso;                /* SPEC §3.6, proven at load (reach.c) */

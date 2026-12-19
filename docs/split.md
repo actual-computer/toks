@@ -28,7 +28,7 @@ A cut is certified by a predicate over a window of atoms around c (§5.4), never
 
 `toks_cuts_of` refuses (no cut, inputs encode serially, exactly) tokenizers with truncation or padding (whole-document
 steps), a tiktoken wrapper's 400,000-code-point / 25,000-whitespace cuts (kimi: they count from the call's start),
-the generic engine, the cl100k template's cut-first parameters (TOKS_TP_DIGIT_CUT / NL_CUT / GB_SP: no rules
+the cl100k template's cut-first parameters (TOKS_TP_DIGIT_CUT / NL_CUT / GB_SP: no rules
 derived yet), o200k with TOKS_TP_HAN (kimi again), sentencepiece-style bpe under a Prepend normalizer, and the
 unigram chains of §7 that keep a segment in one piece.
 

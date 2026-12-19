@@ -45,8 +45,8 @@ package is docs/proof.md.
 Every admitted input encodes exactly and there is no work budget; what bounds the time is the code. Three tools:
 
   - tools/bench/stall.c: the audit. Adversarial classes per path (K1 added tokens, K3 templates, K5 / K6 incl. the
-    long-piece heap, whole-segment spm bpe, K7, unigram's Viterbi, wordpiece's greedy match, the normalizers, the
-    generic engine), each at 4 KiB / 64 KiB / 1 MiB in a child with a timeout, against the en text.
+    long-piece heap, whole-segment spm bpe, K7, unigram's Viterbi, wordpiece's greedy match, the
+    normalizers), each at 4 KiB / 64 KiB / 1 MiB in a child with a timeout, against the en text.
   - tests/c/test_stall.c: the regression in make test. 16 classes. A screen times each at 8 / 32 / 128 KiB, best of
     3 cold calls. A class whose last screen step grows x8 or more per 4x the bytes is a growth suspect; one that
     costs more than its path's bound x the pseudo-en text's ns per byte at 128 KiB is a bound suspect (byte-level bpe
@@ -203,9 +203,10 @@ not failed):
   **R2**  thr_main (src/par): the thread entry toks_par hands pthread_create / CreateThread; toks_par is outside the proof
           boundary (§2.4) and the os calls it.
 
-  **R4**  rx_node (compile.c, depth <= 255), parse_alt (gen.c, <= 32), cls_items (gen.c, <= 8), add <-> search (gen.c,
-          2: no lookahead inside a lookahead), elem <-> piece (gen.c, <= 16 steps): bounded, and still violations of §9's
-          letter (maintainers' ruling, 2026-10-05): the explicit-stack PR removes all five; until then each is a dated debt.
+  **R4**  rx_node (compile.c, depth <= 255), parse_alt (rx.c, <= 32), cls_items (rx.c, <= 8): bounded, load time only,
+          and still violations of §9's letter (maintainers' ruling, 2026-10-05): the explicit-stack PR removes all
+          three; until then each is a dated debt. (The two after-load recursions, the Pike VM's add <-> search and
+          elem <-> piece, left with the generic engine.)
 
   **R6**  toks_scratch_init -> toks_plat_hint_huge (madvise): the first init of a scratch only, only when
           TOKS_SCRATCH_CACHE_MIB(n) != 0, never on the default scratch; a syscall after load, tied to decision 8.
@@ -260,7 +261,7 @@ rewrites each guarded file with CRLF ends and checks that its test fails in abou
 --------------------------------
 
 Every load-time arena goes through one allocator, toks_ar_alloc (core.h): the parse arena (toks_plat_alloc'd;
-toks_config_arena_bound(len) = 32 B a source byte + 65536 + toks_gen_max_bytes(), or toks_tiktoken_arena_bound for
+toks_config_arena_bound(len) = 32 B a source byte + 65536, or toks_tiktoken_arena_bound for
 a tiktoken model) and the table arenas (toks_plat_arena'd; each sized by its builder's *_bytes function). Since
 2026-10-05 it refuses a request whose aligned start lies past the arena's end (p > len) before it takes len - p, so
 every request lies inside its arena or returns NULL; before, such a start would have passed the size test through

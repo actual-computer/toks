@@ -1,6 +1,6 @@
 /* tools/bench/stall.c: the worst-case (stall) audit of SPEC §7.3 (docs/hardening.md). Adversarial input
  * classes, each aimed at one path (K1 added tokens, K3 templates, K5 / K6 incl. the long-piece and heap paths,
- * whole-segment spm bpe, K7, unigram's Viterbi, wordpiece's greedy match, the normalizers, the generic engine),
+ * whole-segment spm bpe, K7, unigram's Viterbi, wordpiece's greedy match, the normalizers),
  * timed through toks.h against the en text of the same tokenizer at the same size.
  *
  *   stall [-s sizes] [-r reps] [-c class,...] [-e en.txt] [-t auto|scalar] [-o encode|pieces] [-T secs] tok...

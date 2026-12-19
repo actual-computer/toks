@@ -339,41 +339,14 @@ def fx_digits_p16():
         split(r"\p{N}{1,3}"), split(p16), bytelevel()]})
 
 
-def fx_gen_falcon():
-    """the generic engine (docs/algorithms/generic.md), falcon's chain: Punctuation(Contiguous), ByteLevel's gpt-2
+def fx_tmpl_p26():
+    """falcon's chain (P26) on the cl100k template with the post-ByteLevel Digits pass (config.h bdig):
+    Punctuation(Contiguous), ByteLevel's gpt-2
     regex, then Digits(contiguous) and a Split in the byte-level alphabet ("\u00bd" = C2 BD: BD's char is a number, so
     the cut falls inside the char; pieces end at the char's end, as hf's offsets do)."""
     return tokenizer(bpe_model(), [added("<|endoftext|>")], {"type": "Sequence", "pretokenizers": [
         {"type": "Punctuation", "behavior": "Contiguous"}, bytelevel(ur=True), {"type": "Digits", "individual_digits": False},
         split("[0-9][0-9][0-9]")]})
-
-
-def fx_gen_behaviors():
-    """the generic engine: Laguna's newline runs MergedWithNext (a lookahead), P19's \\s+$, a String pattern
-    MergedWithPrevious, Removed, MergedWithPrevious with invert, Contiguous, then LLaDA's possessive quantifiers with
-    (?i:) and \\p{..}, \\p{N}{1,3}."""
-    lit = {"type": "Split", "pattern": {"String": "--"}, "behavior": "MergedWithPrevious", "invert": False}
-    return tokenizer(bpe_model(), [added("<|endoftext|>")], {"type": "Sequence", "pretokenizers": [
-        split(r"(?:\r?\n)+(?!\r?\n)", "MergedWithNext"), split(r"\s+$"), lit, split(r"\t", "Removed"),
-        split("q", "MergedWithPrevious", invert=True), split("zz?", "Contiguous"),
-        split(r"'(?i:[sdmt]|ll|ve|re)|[^\r\n\p{L}\p{N}]?+\p{L}+|\p{N}{1,3}| ?[^\s\p{L}\p{N}]++[\r\n]*|\s*[\r\n]|"
-              r"\s+(?!\S)|\s+"), bytelevel()]})
-
-
-def fx_gen_groups():
-    """the generic engine: tiny-Cohere2's digit groups (a lookahead with a repeat and \\b), bloom's nested class
-    (it excludes neither '[' nor ']'), DeepSeek-Coder-V2's CJK / letter ranges, Digits(individual)."""
-    return tokenizer(bpe_model(), [added("<|endoftext|>")], {"type": "Sequence", "pretokenizers": [
-        split(r"\d{1,3}(?=(?:\d{3})*\b)"), split("[\u4e00-\u9fa5\u0800-\u4e00\uac00-\ud7ff]+"),
-        split(" ?[^(\\s|[.,!?\u2026\u3002\uff0c\u3001\u0964\u06d4\u060c])]+"), {"type": "Digits", "individual_digits": True},
-        bytelevel()]})
-
-
-def fx_gen_bytes():
-    """the generic engine in the byte domain (a Split after ByteLevel): the alphabet's chars of bytes 7F..A0 are
-    U+0121..U+0142 (0x96's is U+0138, a lowercase letter), so a class over that range and \\p{Lu} cut where hf cuts."""
-    return tokenizer(bpe_model(), [added("<|endoftext|>")], {"type": "Sequence", "pretokenizers": [
-        bytelevel(), split("[\u0121-\u0142]+"), split(r"\p{Lu}+")]})
 
 
 QWEN2 = CL100K.replace(r"\p{N}{1,3}", r"\p{N}")
@@ -398,8 +371,8 @@ FIXTURES = {"added_opts": fx_added_opts, "spell_removed": fx_spell_removed, "spe
             "pp_shapes": fx_pp_shapes, "pp_notype": fx_pp_notype, "dup_added": fx_dup_added,
             "drop_gpt2": fx_drop_gpt2, "drop_nfc": fx_drop_nfc, "drop_unk": lambda: fx_drop_unk(False),
             "drop_unk_fuse": lambda: fx_drop_unk(True), "drop_im": fx_drop_im, "trunc_pad": fx_trunc_pad,
-            "trunc_left": fx_trunc_left, "replace": fx_replace, "digits_gpt2": fx_digits_gpt2, "digits_p16": fx_digits_p16, "gen_falcon": fx_gen_falcon,
-            "gen_behaviors": fx_gen_behaviors, "gen_groups": fx_gen_groups, "gen_bytes": fx_gen_bytes, "holes": fx_holes}
+            "trunc_left": fx_trunc_left, "replace": fx_replace, "digits_gpt2": fx_digits_gpt2, "digits_p16": fx_digits_p16, "tmpl_p26": fx_tmpl_p26,
+            "holes": fx_holes}
 FIXTURES.update({k: (lambda k=k: fx_tmpl_chains()[k]) for k in ("tmpl_p20", "tmpl_p21", "tmpl_p22", "tmpl_p25")})
 
 HAND = [
@@ -434,7 +407,7 @@ HAND = [
     "12345678", "call(1, 2)", "v1.2.3", "price: $1,234.56", "a\n\n1", "\u0663\u0663 \u0663", "\u00b2\u00b3 x",
     "\u3000\u3000 9", "1'2", "'1s", "don't 1't", "\u216b x  \u00bd", "a \n 7 \r\n8", "  1  ", "1\u0301",
     "hello world 2024 \U0001d7ce", " \U00011de9 \U00011de9  ",
-    # the generic engine's chains (gen_*): newline runs, lookaheads, folds, possessives, digit groups, CJK ranges
+    # edge texts of the census's one-off chains: newline runs, lookaheads, folds, possessives, digit groups, CJK ranges
     "x\r\n\r\ny", "a\n\n\nb\n", "1234567 89", "12,345,678.9x", "IT'S 'Ll 'Re", "a'\u017f \u212a", "\u00bd \u00be1",
     "\u4e00\u9fa5\u9fa6\uac00\u0800", "a.b,c!d?e\u2026f\u3002 [x] (y)", "  x  \n", "tail \n  ", "a--b--", "aqqbq q",
     "zzzz zz z", "a\tb\t\tc", "x\u00a0\u3000y\u2028", "--\t--", "\u0663\u0664\u0665 123", "a----b", "------ x--", "I\n\n 1234", "a \n 1", "x\r\n 5", "\n  12 \n\n7",
@@ -445,7 +418,7 @@ HAND = [
     "a  b", "x..y", "x. .y", " (x)", "a|b", "1.5 x", "hello, world!", "a\u2026 b", "\u0964\u06d4\u060c x",
     "\u3001\u3002\uff0c\u4e2d\u6587", "  ,  x", "a ,b", "? ?x", "a\u00a0 b", "x\u3000 y", "x\t y", "(a) [b] {c}",
     "it's 'S 'll", "a\u0301 b\u0301", "x  \n  y", "IT'S 'LL", "f(x) = y;\n",
-    # bytes 7F..A0 in the byte domain (gen_bytes): DEL, C1 controls' leads and continuations, 0x96 (U+2016 = E2 80 96)
+    # bytes 7F..A0 in the byte domain: DEL, C1 controls' leads and continuations, 0x96 (U+2016 = E2 80 96)
     "a\u2016b", "\u2016\u2016 x", "AB\u2016CD", "\x7f\u0080\u00a0", "\u20ac\u2014\u2026 x", "Q\u0096q",
 ]
 

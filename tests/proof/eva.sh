@@ -24,20 +24,21 @@ MODELS=${MODELS:-"lp64 llp64"}
 
 # what toks_config_parse reaches (llvm-nm -u of config.o, closed over its callees)
 CONFIG_FILES="src/core/json.c src/core/config.c src/core/alloc.c src/core/precompiled.c src/core/segment.c \
-src/core/norm.c src/core/gen.c src/core/api.c src/gen/ucd_flags.c src/gen/norm_nfc.c src/gen/bert_tables.c"
+src/core/norm.c src/core/api.c src/gen/ucd_flags.c src/gen/norm_nfc.c src/gen/bert_tables.c"
 
 # job -> main|defines|precision|files (src/ paths; entries.c and plat.c are always added)
 job_def() {
   case $1 in
-    json-end)     echo "eva_json|-DEVA_PLACE=0|5|src/core/json.c src/core/gen.c" ;;
-    json-start)   echo "eva_json|-DEVA_PLACE=1|5|src/core/json.c src/core/gen.c" ;;
+    json-end)     echo "eva_json|-DEVA_PLACE=0|5|src/core/json.c" ;;
+    json-start)   echo "eva_json|-DEVA_PLACE=1|5|src/core/json.c" ;;
     config-end)   echo "eva_config|-DEVA_PLACE=0|3|$CONFIG_FILES" ;;
     config-start) echo "eva_config|-DEVA_PLACE=1|3|$CONFIG_FILES" ;;
     *) echo "eva.sh: unknown job $1" >&2; exit 2 ;;
   esac
 }
 # the gate (make proof): every job whose report the ledger closes. config-end / config-start run by name and are not
-# yet in it (docs/proof.md 3: Eva stops at gen.c's recursion, cf_audit R4's debt)
+# yet in it (docs/proof.md 3: Eva stopped at the generic regex compiler's recursion; config.c no longer reaches a
+# regex compiler, and the jobs have not been re-run since)
 ALL="json-end json-start"
 
 machdep() { case $1 in lp64) echo gcc_x86_64 ;; llp64) echo msvc_x86_64 ;; esac; }

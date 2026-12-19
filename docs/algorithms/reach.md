@@ -8,7 +8,7 @@ recognition and puts the template's tokens in by id, as DeepSeek's API encoder d
 certificate, plain text could still spell a control id through the model itself.
 
 ```
-  §1  the claim                §3  the piece test (gen.c toks_gen_piece)
+  §1  the claim                §3  the piece test (rx.c toks_rx_piece)   §5  the step program (rx.c)
   §2  the proof, per added id  §4  the census
 ```
 
@@ -53,14 +53,14 @@ config.c records the chain's last splitting step (config.h `reach_*`). Every fin
 run over some text. Steps after it are ByteLevel without a regex, which splits nothing. If no step splits, every text
 is one piece and the answer is yes. If the last split is anything other than an Isolated, uninverted Split
 (Regex or String) or ByteLevel's gpt-2 regex, there is no proof and the answer is yes. Otherwise reach.c compiles that
-one step with gen.c's compiler, the template patterns included: their regex is the exact string. A ByteLevel before
-the step puts it in the byte domain. gen.c's toks_gen_piece then answers for b:
+one step with rx.c's compiler (§5), the template patterns included: their regex is the exact string. A ByteLevel
+before the step puts it in the byte domain. rx.c's toks_rx_piece then answers for b:
 
-  - a match: a piece equal to b needs a path of the step's program through exactly b's atoms (the VM's own atoms, an
+  - a match: a piece equal to b needs a path of the step's program through exactly b's atoms (§5's atoms, an
     ill-formed byte as 0x110000 + byte). Assertions and lookaheads are relaxed: they may pass, since the text around
     the piece is anyone's. If no G_MATCH is reachable at b's end, b is no match in any context.
-  - a gap: a gap holds no position where a match starts (the Pike VM adds a start thread at every position until it
-    finds one, generic.md §5). Take a strict path from the start (no assertion, no lookahead) through one char c to
+  - a gap: a gap holds no position where a match starts (hf's find_matches tries every position until one matches;
+    the regex is leftmost-first). Take a strict path from the start (no assertion, no lookahead) through one char c to
     G_MATCH. A match then starts at any position whose atom is c, whatever surrounds it. If b holds such an atom that
     needs no context (an ascii byte, or any byte in the byte domain), b is no gap.
 
@@ -78,7 +78,7 @@ the Kimi K3 / K3.1 directories):
 
   **certified (1)**   every byte-level bpe file but one: gpt-2, llama 3 / 3.1 / 3.2 / 4, GLM-5.3, Qwen 3 / 3.8,
                       DeepSeek v3 / r1 / v3.1 / v3.2 / v4 / v4.1, o200k / gpt-oss, Mistral-Nemo, Nemotron 3 (4b, nano,
-                      omni), MiniMax text-01 / m1 / m2 / m3, ModernBERT, bloom, falcon, the generic-engine rows, and the
+                      omni), MiniMax text-01 / m1 / m2 / m3, ModernBERT, bloom, falcon, the one-off chain rows, and the
                       tiktoken readers' Kimi K3 / K3.1 and Qwen-1 (no special is a rank: every added id >= n_vocab).
                       0.3.3 reported 0 for the tiktoken files: their reader left the config's algorithm unset, and
                       §1's byte-level test refused them before any id was looked at (fixed 2026-11-05).
@@ -88,8 +88,54 @@ the Kimi K3 / K3.1 directories):
                       Yi, codellama), unigram, wordpiece.
 
 The red proofs (tests/c/test_reach.c) are synthetic files where an added id is reachable: a merge's product, a
-one-byte token, a whole gpt-2 match under ignore_merges, any text under a ByteLevel without a regex, a gap of a
-letters-only split, and a dropped byte's unk. Each must be uncertified, and a concrete text's NONE encode must give
+one-byte token, a whole gpt-2 match under ignore_merges, any text under a ByteLevel without a regex, a gap of
+bloom's split (P21: "!?" between two words), and a dropped byte's unk. Each must be uncertified, and a concrete text's NONE encode must give
 the id. Mutants of each branch above (the drop unk, the byte and merge test, the match test, the gap test, the piece
 test as a whole) each fail at least one of them. Every certified file is also searched: each added token spelled in 15
 contexts, plus 2000 random byte strings, with no added id in a NONE encode.
+
+
+5\. the step program (rx.c)
+---------------------------
+
+rx.c compiles the one step of §3 and nothing else uses it: no encode runs a regex (every chain toks loads is a compiled
+template's, kernels.md §3; any other is refused at load, "pre_tokenizer chain without a compiled template"). It is the
+compiler of the generic pre-tokenizer toks carried through 0.4.0, without that engine's matcher. A step that does not
+compile leaves the tokenizer uncertified (§3's "no proof"), never refused.
+
+The program is one blob of indices: the step, its code, the classes and their sorted code-point range pairs. An
+instruction is G_CHAR (one atom in a class), G_SPLIT x y (x first), G_JMP, G_ASSERT (^ $ \A \z \Z \b \B), G_LOOK (a
+lookahead: its body follows inline and ends in G_MATCH; the main program jumps over it) or G_MATCH; targets are
+relative, so the compiler inserts in front of a sub-expression's code (alternation, quantifiers) without relocating
+anything inside it. A class is a 128-bit ascii bitmap (computed after negation) plus, for the rest, a mask of
+src/gen/ucd_flags.h properties (onig's own data, probed through hf) and the ranges, then the negation.
+
+Atoms are kernels.md §2's: a well-formed utf-8 sequence is its code point, every byte of an ill-formed one an atom
+of its own that is \p{P} (SPEC §3.3's class P for pattern pre-tokenizers) and equals no literal or range. In the
+byte domain (after a ByteLevel) an atom is one byte whose code point is its alphabet char.
+
+Compiled, with oniguruma's semantics (ONIG_SYNTAX_ONIGURUMA, ONIG_OPTION_NONE, utf-8: what hf's SysRegex::new
+builds):
+
+```
+  - literals (utf-8), escapes \t \n \r \f \v \a \e and any escaped non-alphanumeric char
+  - classes [...]: ranges, negation, escapes, nested classes (a union: bloom's [^(\s|[.,!?…])] excludes neither '['
+    nor ']'), \s \d \w \p{L Lu Ll Lt Lm Lo M N P S Nd} and their negations \S \D \W \P{..} outside a class
+  - . (every char but LF), alternation, (?:..), (..), (?i:..) on ascii letters (their other case; s also folds
+    U+017F, k U+212A: the only non-ascii folds onto ascii letters)
+  - quantifiers ? * + {n} {n,} {n,m} {,m}, lazy ?? *? +? {..}?, possessive ?+ *+ ++ on one class
+  - (?=..) and (?!..) (not nested), ^ $ (line anchors: $ also matches before every LF), \A \z \Z, \b \B (onig's
+    \w: L M Nd Pc ..., src/gen/ucd_flags.h TOKS_UCD_WORD)
+```
+
+Anything else does not compile: lookbehind, atomic groups, backreferences, named groups, inline flags other than
+(?i:..), (?i) on non-ascii letters or on a class escape, class intersection, POSIX brackets, \x \u \h escapes, a
+quantifier on a quantifier or on an assertion, a pattern that can match the empty string, more than 512 instructions.
+No template's regex needs one of these.
+
+Quantifiers: x? x* x+ are one G_SPLIT (+ a G_JMP for x*) around x's code; {n,m} copies x's code n times, then m - n
+optional copies whose skip jumps past all of them; {n,} is n copies and x*. Lazy swaps the split's targets. A
+possessive quantifier on one class C is rewritten with a one-class negative lookahead: C?+ = (?:C|(?!C)),
+C*+ = C*(?!C), C++ = C+(?!C), exactly onig's (C never gives back a char it can take); on anything longer, or inside a
+lookahead, it does not compile. §3 relaxes every lookahead, so a possessive step is tested as its greedy form: a
+superset of its matches, which keeps the proof sound.

@@ -90,7 +90,7 @@
                                         shortcut (set by the compiler, docs/templates/o200k.md §2) */
 #define TOKS_TF_CJK_D          0x10u /* dsv3 tables: every code point in U+4E00..U+9EFF has the class byte L | CJK
                                         exactly: the dsv3 K3 tiers' Han shortcut (set by the compiler, dsv3.md §4) */
-#define TOKS_TF_TWIN           0x20u /* K3 runs the c twin on every tier (the compiler: kernels.md §2, §3.1) */
+#define TOKS_TF_CLS_OFF        0x20u /* the class tables break the K3 tiers' preconditions: refused at load (kernels.md §2) */
 #define TOKS_TF_ASM_MERGE      0x40u /* spm on an asm tier: the model's merge loop is K6's asm (load.c, spm_c.c) */
 #define TOKS_TF_PROBE_LONG     0x80u /* bpe: K6's whole-piece probe only for a piece over TOKS_KEY_MAXLEN bytes: K5's
                                      * words hold every shorter token the probe would be needed for (kernels.md §5) */

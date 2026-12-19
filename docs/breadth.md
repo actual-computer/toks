@@ -285,7 +285,8 @@ NFC + cl100k split) against hf 0.23.2 over 180 texts x 4 flags each, the byte-in
 the split planner over them; the real files pythia-160m / -14m, OLMoE-1B-7B-0125-Instruct, granite-embedding-small-
 english-r2 and ModernBERT-base (pinned in fetch_tokenizers.py; ModernBERT in test_e2e) now load and match hf on the
 light check. The census files with reachable missing bytes (SmolLM, falcon, bloom, Hy3, PowerMoE, tiny_starcoder)
-load too, with their pre-tokenizers (census/coverage.json; falcon on the generic engine).
+load too, with their pre-tokenizers (census/coverage.json; falcon on the cl100k template with the post-ByteLevel
+Digits pass).
 
 Under ignore_merges: test_breadth fixture drop_im (drop_gpt2's missing bytes; a vocab string holding A9's char, one
 of two EOT chars, and one whose bytes are what "hello\u00e9world" leaves, which no merge makes; both mutants, no

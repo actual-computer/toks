@@ -3,25 +3,25 @@
 #include "core.h"
 #include "config.h"
 
-/* the last splitting step alone as a generic program (docs/algorithms/reach.md §3), compiled into mem[0, cap); NULL
+/* the last splitting step alone as a regex program (rx.c, docs/algorithms/reach.md §3), compiled into mem[0, cap); NULL
  * when there is no such step to test pieces against (every text a piece, a step without a proof, no memory) */
-static const struct toks_gen *piece_prog(const toks_config *cfg, uint8_t *mem, uint64_t cap)
+static const struct toks_rx *piece_prog(const toks_config *cfg, uint8_t *mem, uint64_t cap)
 {
     if ((cfg->reach_kind != TOKS_REACH_SPLIT && cfg->reach_kind != TOKS_REACH_GPT2) || mem == NULL) { return NULL; }
-    toks_gen_spec sp[2];
+    toks_step sp[2];
     uint32_t k = 0u;
     memset(sp, 0, sizeof sp);
     if (cfg->reach_bytes) { sp[k++].kind = TOKS_GS_BYTELEVEL; }         /* the split runs on the byte domain */
     if (cfg->reach_kind == TOKS_REACH_GPT2) {
-        sp[k++] = (toks_gen_spec){ TOKS_GS_BYTELEVEL, TOKS_GB_ISOLATED, 0u, 1u, NULL, 0u };
+        sp[k++] = (toks_step){ TOKS_GS_BYTELEVEL, TOKS_GB_ISOLATED, 0u, 1u, NULL, 0u };
     } else {
-        sp[k++] = (toks_gen_spec){ TOKS_GS_SPLIT, TOKS_GB_ISOLATED, 0u, cfg->reach_lit, cfg->reach_s, cfg->reach_len };
+        sp[k++] = (toks_step){ TOKS_GS_SPLIT, TOKS_GB_ISOLATED, 0u, cfg->reach_lit, cfg->reach_s, cfg->reach_len };
     }
     toks_arena ar = { mem, cap, 0u };
-    const struct toks_gen *g = NULL;
+    const struct toks_rx *g = NULL;
     uint64_t bytes = 0u;
     toks_err err = { 0, NULL };
-    return toks_gen_compile(sp, k, &ar, &g, &bytes, &err) == 0 ? g : NULL;
+    return toks_rx_compile(sp, k, &ar, &g, &bytes, &err) == 0 ? g : NULL;
 }
 
 /* rationale: docs/algorithms/reach.md §2. 1 when every added token's id is proven never to come out of
@@ -41,9 +41,9 @@ uint32_t toks_reach_certify(const toks_config *cfg)
                                                                                        its id (hf ignore_merges,
                                                                                        tiktoken's ranks) */
     uint8_t buf[TOKS_MAX_ADDED_BYTES * 4u + 4u];
-    uint64_t cap = toks_gen_max_bytes() + 64u;
+    uint64_t cap = toks_rx_max_bytes() + 64u;
     uint8_t *mem = NULL;                                                /* the piece test's program, once */
-    const struct toks_gen *g = NULL;
+    const struct toks_rx *g = NULL;
     for (uint32_t i = 0u; ok && i < cfg->n_added; i++) {                /* bound: n_added */
         uint32_t id = cfg->added[i].id;
         if (cfg->drop_unk != 0u && cfg->drop_unk - 1u == id) { ok = 0u; break; }   /* the unk of a dropped byte */
@@ -58,7 +58,7 @@ uint32_t toks_reach_certify(const toks_config *cfg)
             g = piece_prog(cfg, mem, cap);
         }
         (void)toks_alpha_bytes(cfg->vocab[id], cfg->vocab_len[id], buf);
-        if (g == NULL || toks_gen_piece(g, buf, (uint64_t)m)) { ok = 0u; }   /* the piece's own lookup (§3) */
+        if (g == NULL || toks_rx_piece(g, buf, (uint64_t)m)) { ok = 0u; }   /* the piece's own lookup (§3) */
     }
     if (mem != NULL) { toks_plat_free(mem, cap); }
     toks_plat_free(made, 8u * words);

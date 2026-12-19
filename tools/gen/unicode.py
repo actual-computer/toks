@@ -56,7 +56,7 @@ M, N, WS, FOLD_S = 0x0020, 0x0040, 0x0080, 0x0100
 P_, S_ = 0x0200, 0x0400           # \\p{P}, \\p{S} (the dsv3 template's punctuation; docs/templates/dsv3.md)
 # hf's other pre-tokenizer sets (not oniguruma's): Digits' rust char::is_numeric (the compiler's unicode, newer
 # than onig's: a superset of \\p{N}) and Punctuation's is_punc (ascii punctuation + the unicode_categories
-# crate's old P tables); then \\d and \\w of the regex engine (the generic engine's \\d and \\b)
+# crate's old P tables); then \\d and \\w of the regex engine (rx.c's \\d and \\b, for reach.c's piece test)
 RNUM, ND, WORD, PUNC = 0x0800, 0x1000, 0x2000, 0x4000
 LETTERS = LU | LL | LT | LM | LO
 

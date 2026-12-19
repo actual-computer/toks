@@ -152,7 +152,7 @@ model means loading its file.
 
 | algorithm | families |
 |---|---|
-| byte-level BPE | **GLM 5.3**, **Kimi K3** (tiktoken file), **gpt-oss** (o200k), **Qwen 3.8**, Llama 3.x and 4 (Llama 1 and 2 too), DeepSeek V3, R1, V3.1, V3.2, V4, V4.1, DeepSeek-Coder / DeepSeek-LLM / DeepSeek-V2-Lite, Nemotron 3 and Nano 2, MiniMax Text-01, M1, M2, M3, GPT-2, SmolLM2, StarCoder-style digit splitters, bloom / GPT-3-Finnish / Poro / Viking, Falcon / Falcon-3 / Falcon-H1, Cohere 2, Flint, Spark 2.5, MiniCPM5, StableLM-2, Kolibri-1, Ufakzeka, A.X-K2, Qwen-1 tiktoken directories, and rarer chains on the generic engine |
+| byte-level BPE | **GLM 5.3**, **Kimi K3** (tiktoken file), **gpt-oss** (o200k), **Qwen 3.8**, Llama 3.x and 4 (Llama 1 and 2 too), DeepSeek V3, R1, V3.1, V3.2, V4, V4.1, DeepSeek-Coder / DeepSeek-LLM / DeepSeek-V2-Lite, Nemotron 3 and Nano 2, MiniMax Text-01, M1, M2, M3, GPT-2, SmolLM2, StarCoder-style digit splitters, bloom / GPT-3-Finnish / Poro / Viking, Falcon / Falcon-3 / Falcon-H1, Cohere 2, Flint, Spark 2.5, MiniCPM5, StableLM-2, Kolibri-1, Ufakzeka, A.X-K2, Qwen-1 tiktoken directories |
 | SentencePiece-style BPE | **Gemma 4** (and Gemma 1-3, Mistral v0.1-v0.3, CodeLlama, TinyLlama on the same path) |
 | Unigram | T5 / Flan-T5, XLM-R family embedders (BGE-M3, multilingual E5), ALBERT, XLNet, BGE reranker, Arctic Embed 2, ruri, llm-jp |
 | WordPiece | BERT, MiniLM, MPNet, BGE (zh), GTE, LaBSE, Arctic Embed, Jina v2, SPECTER2, PubMedBERT, ... |
@@ -311,8 +311,8 @@ A tokenizer turns bytes into ids in five stages, and toks runs each one the way 
 2. **Normalizer.** Unicode rewriting (NFC, NFKC, lowercase, ...). Where a step only substitutes or prepends, it's
    compiled into the tables, so the text is never rewritten.
 3. **Pre-tokenizer.** Each segment is cut into pieces. Instead of running a regex engine, toks maps the model's
-   pattern onto a SIMD scanner template ([`docs/kernels.md`](docs/kernels.md)), falling back to an exact generic
-   engine for rare patterns.
+   pattern onto a SIMD scanner template ([`docs/kernels.md`](docs/kernels.md)). A chain no template covers is
+   refused at load, by name: there is no regex engine to fall back on.
 4. **Model.** Each piece becomes ids (byte-level BPE, SentencePiece BPE, Unigram or WordPiece). Common pieces
    are answered from caches whose every entry is computed by the real algorithm.
 5. **Post-processor.** BOS/EOS and templates.

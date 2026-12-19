@@ -10,7 +10,7 @@
 #   arena    bpe_build reads byte2id[256], one u32 past an arena table (toks_tab_ar). Shipped passes; run 1 faults at
 #            load; run 2 passes.
 #   scratch  k5_run writes the byte after the work region, the bounce's first, before K5 runs (api.c; byte-level
-#            contexts without the generic engine's lists). Shipped passes, K5 writes the bounce over it; run 1 faults
+#            contexts, which have no extra region). Shipped passes, K5 writes the bounce over it; run 1 faults
 #            on the first encode.
 #   bound    decode's block one byte short of its two tables (stream.c dec_block_bytes): dec_len's last byte lies past
 #            the block, in the page's slack. The shipped build cannot see it; the seal's placement check stops both runs

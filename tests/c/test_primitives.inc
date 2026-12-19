@@ -107,18 +107,6 @@ static const uint32_t PR_R7_5[] = { 204u };
 static const uint32_t PR_R7_6[] = { 150u, 182u, 163u, 198u, 230u };
 static const uint32_t PR_R7_7[] = { 226u, 270u, 295u, 291u, 79u, 149u, 160u };
 static const pr_raw PR_RAW7[] = {{ PR_R7_0, 4u, 2u, 4u, 0xa716091eb08b5ebfull }, { PR_R7_1, 12u, 2u, 18u, 0x178fe666515afb0aull }, { PR_R7_2, 6u, 2u, 6u, 0xe1ad2906b6857864ull }, { PR_R7_3, 9u, 2u, 15u, 0xb809f30c066e2dd7ull }, { PR_R7_4, 4u, 2u, 4u, 0xd948e2a3c8f4f911ull }, { PR_R7_5, 1u, 2u, 1u, 0xaf64814c860304ebull }, { PR_R7_6, 5u, 2u, 5u, 0xf460a24440a26666ull }, { PR_R7_7, 7u, 2u, 12u, 0xc838ca920adcc8d3ull },};
-static const uint32_t PR_TI8[] = { 0u };
-static const uint32_t PR_TT8[] = { 0u };
-static const pr_enc PR_E8[] = { { 0u, 0u, 0u, 0ull } };
-static const uint32_t PR_R8_0[] = { 210u, 226u, 147u, 141u, 250u, 179u, 161u };
-static const uint32_t PR_R8_1[] = { 156u, 148u, 3u, 208u, 144u, 149u, 72u, 236u, 214u, 133u };
-static const uint32_t PR_R8_2[] = { 211u, 133u, 171u, 123u, 288u, 145u, 201u, 25u, 12u };
-static const uint32_t PR_R8_3[] = { 145u, 242u, 206u, 110u, 220u };
-static const uint32_t PR_R8_4[] = { 248u, 185u, 126u, 216u, 226u, 44u, 204u, 133u };
-static const uint32_t PR_R8_5[] = { 134u, 255u };
-static const uint32_t PR_R8_6[] = { 215u, 195u, 74u, 157u, 224u, 230u, 239u };
-static const uint32_t PR_R8_7[] = { 192u, 155u, 293u, 176u, 177u, 205u, 1u, 133u, 199u };
-static const pr_raw PR_RAW8[] = {{ PR_R8_0, 7u, 2u, 7u, 0x50750f5adefec389ull }, { PR_R8_1, 10u, 2u, 10u, 0xe624dc1cf4229578ull }, { PR_R8_2, 9u, 2u, 13u, 0xde6c7a03d770c716ull }, { PR_R8_3, 5u, 2u, 5u, 0x87c7bcee1b5fb40eull }, { PR_R8_4, 8u, 2u, 8u, 0x3a2f3abad0c6e63dull }, { PR_R8_5, 2u, 2u, 2u, 0x09ddc907b655a132ull }, { PR_R8_6, 7u, 2u, 7u, 0xd462a9cd2b948a29ull }, { PR_R8_7, 9u, 2u, 10u, 0xc72a6578cd158745ull },};
 static const uint32_t PR_TI9[] = { 0u };
 static const uint32_t PR_TT9[] = { 0u };
 static const pr_enc PR_E9[] = { { 0u, 0u, 0u, 0ull } };
@@ -131,18 +119,6 @@ static const uint32_t PR_R9_5[] = { 85u, 97u, 254u };
 static const uint32_t PR_R9_6[] = { 231u, 96u, 212u, 113u };
 static const uint32_t PR_R9_7[] = { 135u, 261u, 226u, 225u, 145u, 273u, 158u, 62u, 25u };
 static const pr_raw PR_RAW9[] = {{ PR_R9_0, 5u, 2u, 6u, 0xc135f15bd5ead1a9ull }, { PR_R9_1, 2u, 2u, 2u, 0x083f7907b4f5e0ccull }, { PR_R9_2, 1u, 2u, 1u, 0xaf643d4c8602915full }, { PR_R9_3, 6u, 2u, 6u, 0xe75b9c0018f034c6ull }, { PR_R9_4, 3u, 2u, 3u, 0xccce7a1aa86dbbacull }, { PR_R9_5, 3u, 2u, 3u, 0x628b3b19dbae1927ull }, { PR_R9_6, 4u, 2u, 4u, 0x7fc1609d1a593c39ull }, { PR_R9_7, 9u, 2u, 16u, 0xc6b229a8ed497f71ull },};
-static const uint32_t PR_TI10[] = { 0u };
-static const uint32_t PR_TT10[] = { 0u };
-static const pr_enc PR_E10[] = { { 0u, 0u, 0u, 0ull } };
-static const uint32_t PR_R10_0[] = { 44u, 102u, 120u, 265u };
-static const uint32_t PR_R10_1[] = { 147u };
-static const uint32_t PR_R10_2[] = { 173u, 57u, 169u, 142u, 6u, 70u, 132u, 204u, 253u, 34u, 180u };
-static const uint32_t PR_R10_3[] = { 107u, 168u, 220u, 249u };
-static const uint32_t PR_R10_4[] = { 233u, 142u, 252u, 199u, 261u, 232u, 92u, 4u, 143u, 186u, 208u };
-static const uint32_t PR_R10_5[] = { 188u, 250u, 214u, 77u, 250u, 276u };
-static const uint32_t PR_R10_6[] = { 190u, 134u, 74u, 182u, 172u, 246u, 243u, 157u, 159u, 10u };
-static const uint32_t PR_R10_7[] = { 218u, 231u, 266u, 23u, 18u, 228u, 133u, 238u, 265u };
-static const pr_raw PR_RAW10[] = {{ PR_R10_0, 4u, 2u, 8u, 0xf0e476aa221206fbull }, { PR_R10_1, 1u, 2u, 1u, 0xaf644e4c8602ae42ull }, { PR_R10_2, 11u, 2u, 11u, 0xae731c14f17adc05ull }, { PR_R10_3, 4u, 2u, 4u, 0x65292cd36c3a5155ull }, { PR_R10_4, 11u, 2u, 16u, 0xa8ab5e18d5206564ull }, { PR_R10_5, 6u, 2u, 7u, 0xb6b1f7b92875e153ull }, { PR_R10_6, 10u, 2u, 10u, 0x2009f93105b57296ull }, { PR_R10_7, 9u, 2u, 18u, 0xf6138c2fc48a4b76ull },};
 static const uint32_t PR_TI11[] = { 298u };
 static const uint32_t PR_TT11[] = { 0u };
 static const pr_enc PR_E11[] = { { 0u, 0u, 0u, 0ull } };
@@ -2432,21 +2408,11 @@ static const pr_file PR_FILE[] = {
       { 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u },
       6u, 0x0b2393daecb9c71dull, "a <a> x <b> b", 0u, 0xcbf29ce484222325ull,
       PR_E7, 0u, PR_RAW7, 8u },
-    { "tests/data/breadth/gen_behaviors.json", 1, "6e82d77880b1a41cb50674aa634e8dc143905de8aeb9ecdcbeaefb46e57e47b2",
-      0u, 0u, 0u, PR_TI8, PR_TT8,
-      { 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u },
-      1u, 0x1ec2f57ed15a50dcull, "a <|endoftext|> b", 0u, 0xcbf29ce484222325ull,
-      PR_E8, 0u, PR_RAW8, 8u },
-    { "tests/data/breadth/gen_falcon.json", 1, "dc171b852c24260d5f62b7959ccb1a334e324052003156bfba79ebb371475022",
+    { "tests/data/breadth/tmpl_p26.json", 1, "dc171b852c24260d5f62b7959ccb1a334e324052003156bfba79ebb371475022",
       0u, 0u, 0u, PR_TI9, PR_TT9,
       { 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u },
       1u, 0x1ec2f57ed15a50dcull, "a <|endoftext|> b", 0u, 0xcbf29ce484222325ull,
       PR_E9, 0u, PR_RAW9, 8u },
-    { "tests/data/breadth/gen_groups.json", 1, "2aafba3f0966d7bd4c49d668fa5cce4bb26f69a528d8d5d94bfb029d61093f50",
-      0u, 0u, 0u, PR_TI10, PR_TT10,
-      { 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u },
-      1u, 0x1ec2f57ed15a50dcull, "a <|endoftext|> b", 0u, 0xcbf29ce484222325ull,
-      PR_E10, 0u, PR_RAW10, 8u },
     { "tests/data/breadth/nonalpha.json", 1, "16ebff45b518d7a20d7bf9d2a3355175e25c0395812fab93d1037814bc12ee22",
       1u, 1u, 0u, PR_TI11, PR_TT11,
       { 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u },
@@ -3364,4 +3330,4 @@ static const pr_file PR_FILE[] = {
       256u, 0xe200703ba6f20a36ull, "[BOS] hi <|open|>x[EOS]", 0u, 0xcbf29ce484222325ull,
       PR_E191, 0u, PR_RAW191, 35u },
 };
-#define PR_N_FILES 192u
+#define PR_N_FILES 190u

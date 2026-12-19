@@ -730,6 +730,12 @@ static void cls_flags(void)
             CHECK(toks_compile_cls_flags(&m) == C[i].want, "cls_flags case %u (marks %u): got %lld want %lld", i, k,
                   (long long)toks_compile_cls_flags(&m), (long long)C[i].want);
         }
+        /* a table off the preconditions has no kernel: the compiler marks it and the load refuses it by name */
+        toks_tables off = t;
+        CHECK(toks_tmpl_invalid(&off) == NULL, "cls_flags: built tables are valid (marks %u)", k);
+        off.flags |= TOKS_TF_CLS_OFF;
+        CHECK(toks_tmpl_invalid(&off) != NULL && strstr(toks_tmpl_invalid(&off), "class tables off") != NULL,
+              "cls_flags: TOKS_TF_CLS_OFF is not refused (marks %u)", k);
     }
 }
 

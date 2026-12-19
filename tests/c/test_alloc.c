@@ -4,7 +4,7 @@
  * so they win the link over mem.o (test_api.c's toks_cpu_features stand-in wins over cpu.o the same way). They
  * count every request, can fail the k-th one (or every arena request), and keep a table of the live blocks: an
  * arena is zeroed, page-aligned memory as mem.c's is, and freeing one with another length than it was given fails.
- *  - TOKS_E_NOMEM, "load-time allocation failed" (E17): each fixture (byte-level, the generic engine, spm, unigram;
+ *  - TOKS_E_NOMEM, "load-time allocation failed" (E17): each fixture (byte-level, spm, unigram;
  *    gpt2 and a wordpiece model from the tokenizer cache when there) loaded with its k-th request failing, for every k up to the requests a
  *    clean load makes, through toks_load_mem_copy and (the first fixture) toks_load: TOKS_E_NOMEM with diag.code
  *    the same and *out NULL, and no block left live (nothing leaked, nothing half-built); or 0, when the request

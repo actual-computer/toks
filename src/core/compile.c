@@ -390,8 +390,8 @@ int64_t toks_compile(const struct toks_config *cfg, struct toks_ctx *ctx, toks_a
         t->cls_stage2 = c2;
         t->cls_nblocks = ct.n_blocks;
         toks_plat_free(ctmp, ctmp_len);
-        int64_t cf = toks_compile_cls_flags(t);            /* kernels.md §2: the K3 tiers' preconditions, else the twin */
-        t->flags |= cf < 0 ? TOKS_TF_TWIN : (uint32_t)cf;
+        int64_t cf = toks_compile_cls_flags(t);            /* kernels.md §2: the K3 tiers' preconditions, else refused */
+        t->flags |= cf < 0 ? TOKS_TF_CLS_OFF : (uint32_t)cf;
     }
 
     uint64_t spec_bytes = ((uint64_t)n_ids + 63u) / 64u * 8u;
@@ -467,6 +467,7 @@ const char *toks_tmpl_invalid(const toks_tables *t)
 {
     uint32_t p = t->tmpl_params;
     int han = 0, punc = 0, dsv3 = 0, dsc = 0;
+    if ((t->flags & TOKS_TF_CLS_OFF) != 0u) { return "class tables off the K3 kernels' preconditions (kernels.md §2)"; }
     if (t->tmpl == TOKS_TMPL_NONE) {
         return (p == 0u) ? NULL : "template parameters: TOKS_TMPL_NONE takes none";
     } else if (t->tmpl == TOKS_TMPL_CL100K) {
@@ -555,7 +556,7 @@ const char *toks_tmpl_invalid(const toks_tables *t)
  * match.
  *
  * (d) per family: x normalized units per input byte, f ids per unit.
- *   byte-level bpe (gpt2, llama3, o200k, qwen, kimi; the generic engine; a tiktoken wrapper's cuts): a unit is a
+ *   byte-level bpe (gpt2, llama3, o200k, qwen, kimi; a tiktoken wrapper's cuts): a unit is a
  *     normalized byte, f = 1: a token is >= 1 byte and merges only join; a byte the vocab lacks gives one unk or none
  *     (has_drop). x = 1 without a normalizer; with c->nfc, TOKS_NORM_X: 3 for NFC (U+1D160: 4 bytes become 12), 11
  *     for NFKC (U+FDFA: 3 become 33), the generator's scan of these tables (TOKS_NFC_EXPANSION, static-asserted in

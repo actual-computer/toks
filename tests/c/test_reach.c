@@ -3,8 +3,8 @@
  *  - red: a byte-level bpe file where an added token IS reachable from plain text is not certified
  *    (toks_info.control_isolation 0), and a text whose TOKS_ADDED_NONE encode gives that id proves the reach real:
  *    the id a merge makes ("a" + "b"), a one-byte token, a whole piece under ignore_merges (gpt-2's regex takes "<|>"
- *    whole; ByteLevel without a regex takes any text whole), a gap between matches under ignore_merges (a letters-only
- *    split leaves "<>" as a gap), the unk a dropped byte gives (an added "<unk>", a vocab without byte 0xFF).
+ *    whole; ByteLevel without a regex takes any text whole), a gap between matches under ignore_merges (bloom's
+ *    split leaves "!?" as a gap), the unk a dropped byte gives (an added "<unk>", a vocab without byte 0xFF).
  *  - green: certified files where no added id can come out: an added id outside the model's vocabulary; Nemotron's
  *    shape, ids in the vocabulary under ignore_merges, behind the o200k nemo regex, which can neither match "<s>" or
  *    "[INST]" whole nor leave them as a gap. Each certified file is also searched (every added token spelled in 15
@@ -91,6 +91,8 @@ static const char *mk(int skip, const char *const *extra, int n_extra, const cha
 #define NEMO "[^\\\\r\\\\n\\\\p{L}\\\\p{N}]?[\\\\p{Lu}\\\\p{Lt}\\\\p{Lm}\\\\p{Lo}\\\\p{M}]*[\\\\p{Ll}\\\\p{Lm}\\\\p{Lo}\\\\p{M}]+" \
     "|[^\\\\r\\\\n\\\\p{L}\\\\p{N}]?[\\\\p{Lu}\\\\p{Lt}\\\\p{Lm}\\\\p{Lo}\\\\p{M}]+[\\\\p{Ll}\\\\p{Lm}\\\\p{Lo}\\\\p{M}]*" \
     "|\\\\p{N}| ?[^\\\\s\\\\p{L}\\\\p{N}]+[\\\\r\\\\n/]*|\\\\s*[\\\\r\\\\n]+|\\\\s+(?!\\\\S)|\\\\s+"
+
+#define BLOOM " ?[^(\\\\s|[.,!?\u2026\u3002\uFF0C\u3001\u0964\u06D4\u060C])]+"   /* gx-bloom's split (P21), on the cl100k template */
 
 static toks_ctx *load_json(const char *what, const char *json)
 {
@@ -263,13 +265,13 @@ static void real(void)
 
 int main(void)
 {
-    static const char *const AB[] = { "ab" }, *const PIPE[] = { "<|>" }, *const S[] = { "<s>" }, *const LT[] = { "<>" },
+    static const char *const AB[] = { "ab" }, *const PIPE[] = { "<|>" }, *const S[] = { "<s>" }, *const LT[] = { "!?" },
                              *const UNK[] = { "<unk>" }, *const NM[] = { "<s>", "[INST]", "<SPECIAL_12>" };
     red("merge", mk(0, AB, 1, "\"a b\"", ADD(256, "ab"), 0, "null", BL_RX), "ab", 2u);
     red("one byte", mk(0, NULL, 0, "", ADD(120, "x"), 0, "null", BL_RX), "x", 1u);
     red("ignore_merges, gpt-2's match", mk(0, PIPE, 1, "", ADD(256, "<|>"), 1, "null", BL_RX), "a<|>", 4u);
     red("ignore_merges, whole text", mk(0, S, 1, "", ADD(256, "<s>"), 1, "null", BL_RAW), "<s>", 3u);
-    red("ignore_merges, a gap", mk(0, LT, 1, "", ADD(256, "<>"), 1, "null", SPLIT("\\\\p{L}+")), "ab<>cd", 6u);
+    red("ignore_merges, a gap", mk(0, LT, 1, "", ADD(256, "!?"), 1, "null", SPLIT(BLOOM)), "ab!?cd", 6u);
     red("dropped byte's unk", mk(1, UNK, 1, "", ADD(255, "<unk>"), 0, "\"<unk>\"", BL_RX), "a\xFF", 2u);
     green("added id outside the vocabulary", mk(0, NULL, 0, "", ADD(256, "<|end|>"), 1, "null", BL_RX));
     green("nemo shape: in the vocabulary, ignore_merges",

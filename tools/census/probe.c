@@ -7,9 +7,8 @@
  * tier. For a file, toks_config_parse alone names the config stage, and toks_load_mem_copy on the same bytes must
  * agree with toks_load. One line per input:
  *
- *   <path> TAB <stage> TAB <code> TAB <what>      stage 0 = loads (what = "ok", or "ok generic" when the
- *                                                 pre-tokenizer runs on the generic engine: no compiled fast path,
- *                                                 SPEC 1.4), 1 = the config parse refused it (what = its
+ *   <path> TAB <stage> TAB <code> TAB <what>      stage 0 = loads (what = "ok": every loaded pre-tokenizer is a
+ *                                                 compiled template's), 1 = the config parse refused it (what = its
  *                                                 reason), 2 = a later load step refused it, or a model directory
  *                                                 was refused (what = toks_load's diag), 8 = toks_load,
  *                                                 toks_load_mem_copy and the config stage disagree, 9 = unreadable
@@ -37,12 +36,8 @@ static int64_t load(const char *path, const uint8_t *data, uint64_t len, char *w
     o.diag = &dg;
     toks_ctx *c = NULL;
     int64_t r = (data != NULL) ? toks_load_mem_copy(&c, data, len, &o) : toks_load(&c, path, &o);
-    toks_info inf;
-    memset(&inf, 0, sizeof(inf));
-    inf.size = (uint32_t)sizeof(inf);
-    int generic = (r == 0 && toks_get_info(c, &inf) == 0 && (inf.paths & TOKS_PATH_SCAN) == 0u);
     toks_unload(c);
-    memcpy(what, r != 0 ? dg.what : generic ? "ok generic" : "ok", r != 0 ? sizeof dg.what : generic ? 11u : 3u);
+    memcpy(what, r != 0 ? dg.what : "ok", r != 0 ? sizeof dg.what : 3u);
     what[sizeof dg.what - 1u] = 0;
     for (char *p = what; *p != 0; p++) {                 /* one line per input */
         if (*p == '\t' || *p == '\n' || *p == '\r') { *p = ' '; }

@@ -287,22 +287,17 @@ REFUSE = [
     (-3, "add_prefix_space=true", mut(A, set_(["pre_tokenizer", "add_prefix_space"], True))),
     (-3, "add_prefix_space=true", mut(B, set_(["pre_tokenizer", "pretokenizers", 1, "add_prefix_space"], True))),
     (-3, "pre_tokenizer absent", mut(A, set_(["pre_tokenizer"], None))),
-    # a chain without a template now runs on the generic engine (docs/algorithms/generic.md): an unknown Split regex,
-    # a String pattern, any behavior, ByteLevel before or after Splits; only a chain without ByteLevel stays refused
     (-3, "without ByteLevel", mut(B, set_(["pre_tokenizer"], split(CL100K)))),
-    # the generic engine's named misses (docs/algorithms/generic.md §3)
-    (-3, "ByteLevel twice", mut(A, set_(["pre_tokenizer"], {"type": "Sequence", "pretokenizers": [bytelevel(), bytelevel()]}))),
-    (-3, "Split regex: a group other than", mut(B, set_(RX0, "(?<=a)b"))),
-    (-3, "Split regex: an escape or property outside", mut(B, set_(RX0, "(a)\\1"))),
-    (-3, "Split regex: an escape or property outside", mut(B, set_(RX0, "\\p{Greek}+"))),
-    (-3, "Split regex: one that matches the empty string", mut(B, set_(RX0, "a*|b"))),
-    (-3, "Split regex: a possessive quantifier beyond one class", mut(B, set_(RX0, "(?:ab)++"))),
-    (-3, "Split regex: a lookahead inside a lookahead", mut(B, set_(RX0, "a(?=b(?!c))"))),
-    # a possessive quantifier compiles to a lookahead of its own: inside a lookahead it is refused like one
-    (-3, "Split regex: a lookahead inside a lookahead", mut(B, set_(RX0, "x(?=y++z)"))),
-    (-3, "Split regex: class intersection", mut(B, set_(RX0, "[a-z&&[^aeiou]]+"))),
-    (-3, "Split regex: (?i) beyond ascii letters", mut(B, set_(RX0, "(?i:\u00e9)"))),
-    (-3, "Split regex: a quantifier on an assertion or on a quantifier", mut(B, set_(RX0, "a{2}{3}"))),
+    # a chain no template compiles (kernels.md §3) is refused by one name (hf loads each): a Split regex that is no
+    # template's string (plain, with a lookbehind, with a possessive in a lookahead), a String pattern, another
+    # behavior, ByteLevel twice, a ByteLevel before the Split
+    (-3, "chain without a compiled template", mut(B, set_(RX0, "[a-z]+|\\s+"))),
+    (-3, "chain without a compiled template", mut(B, set_(RX0, "(?<=a)b"))),
+    (-3, "chain without a compiled template", mut(B, set_(RX0, "x(?=y++z)"))),
+    (-3, "chain without a compiled template", mut(B, set_(["pre_tokenizer", "pretokenizers", 0, "pattern"], {"String": "--"}))),
+    (-3, "chain without a compiled template", mut(B, set_(["pre_tokenizer", "pretokenizers", 0, "behavior"], "MergedWithPrevious"))),
+    (-3, "chain without a compiled template", mut(A, set_(["pre_tokenizer"], {"type": "Sequence", "pretokenizers": [bytelevel(), bytelevel()]}))),
+    (-3, "chain without a compiled template", mut(B, lambda j: j["pre_tokenizer"]["pretokenizers"].reverse())),
     (-3, "truncation direction Left", mut(B, set_(["truncation"], {"direction": "Left", "max_length": 8, "strategy": "LongestFirst", "stride": 0}))),
     (-3, "decoder absent", mut(A, set_(["decoder"], None))),
     (-3, "decoder Strip", mut(B, set_(["decoder"], {"type": "Sequence", "decoders": [bytelevel(), {"type": "Strip", "content": " ", "start": 1, "stop": 0}]}))),

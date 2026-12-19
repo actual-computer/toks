@@ -1012,7 +1012,7 @@ static uint32_t beh_of(const jv *b)
 }
 
 /* a Split step: hf's behavior, invert, its Regex (*re) or String pattern */
-static int64_t bl_split(const jv *s, toks_gen_spec *g, const jv **re, toks_err *err)
+static int64_t bl_split(const jv *s, toks_step *g, const jv **re, toks_err *err)
 {
     const jv *inv = toks_jv_get(s, "invert"), *pat = toks_jv_get(s, "pattern");
     const jv *str = (pat != NULL && pat->type == JV_OBJ) ? toks_jv_get(pat, "String") : NULL, *p;
@@ -1030,10 +1030,10 @@ static int64_t bl_split(const jv *s, toks_gen_spec *g, const jv **re, toks_err *
 }
 
 /* rationale: docs/notes/c-core.md §config.c.6 */
-static int64_t bl_pretok(const jv *root, toks_config *cfg, toks_arena *ar, toks_err *err)
+static int64_t bl_pretok(const jv *root, toks_config *cfg, toks_err *err)
 {
     steps s;
-    toks_gen_spec g[16];
+    toks_step g[16];
     const jv *re[16];
     int v = 0, bl = 0;
     int64_t r = read_steps(root, C_PRE, BIT(P_BYTELEVEL) | BIT(P_SPLIT) | BIT(P_DIGITS) | BIT(P_PUNCT), &s, err);
@@ -1075,8 +1075,8 @@ static int64_t bl_pretok(const jv *root, toks_config *cfg, toks_arena *ar, toks_
         cfg->reach_bytes = dom;
         dom |= (uint32_t)(g[i].kind == TOKS_GS_BYTELEVEL);
     }
-    /* the compiled templates first (kernels.md §3); else the generic engine */
-    const toks_gen_spec *z = &g[n - 1u];
+    /* the compiled templates (kernels.md §3); any other chain is refused by name */
+    const toks_step *z = &g[n - 1u];
     int bl_plain = z->kind == TOKS_GS_BYTELEVEL && !z->lit;
     while (k < n && re[k] != NULL && g[k].beh == TOKS_GB_ISOLATED) { k++; }   /* leading Isolated splits (inv is a no-op) */
     if (n == 1u && z->kind == TOKS_GS_BYTELEVEL) { cfg->pattern = z->lit ? &TOKS_PATTERNS[0] : NULL; return 0; }
@@ -1141,7 +1141,7 @@ static int64_t bl_pretok(const jv *root, toks_config *cfg, toks_arena *ar, toks_
             }
         }
     }
-    return toks_gen_compile(g, n, ar, &cfg->gen, &cfg->gen_bytes, err);   /* the generic engine (gen.c) */
+    return toks_fail(err, TOKS_E_UNSUPPORTED, "pre_tokenizer chain without a compiled template (byte-level bpe)");
 }
 
 /* ByteLevel once. An absent decoder makes hf join the alphabet strings with spaces, which the raw token bytes
@@ -1196,7 +1196,7 @@ static int64_t parse_bytelevel(const jv *root, const jv *model, toks_arena *ar, 
     uint32_t fl = 0;
     int64_t r = read_bpe(model, &fl, err);
     if (r == 0) { r = bl_normalizer(root, cfg, err); }
-    if (r == 0) { r = bl_pretok(root, cfg, ar, err); }
+    if (r == 0) { r = bl_pretok(root, cfg, err); }
     if (r == 0) { r = bl_decoder(root, cfg, err); }
     if (r != 0) { return r; }
     cfg->ignore_merges = (uint8_t)((fl & TOKS_SPM_IGNORE_MERGES) != 0u);

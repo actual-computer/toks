@@ -209,7 +209,7 @@ int toks_cuts_of(const toks_ctx *ctx, uint32_t flags, toks_cuts *k)
 {
     memset(k, 0, sizeof *k);
     if ((ctx->o.trunc_on && (flags & TOKS_NO_TRUNCATE) == 0u) || (ctx->o.pad_on && (flags & TOKS_NO_PAD) == 0u) ||
-        ctx->cut_run != 0u || ctx->gen != NULL) {        /* whole-document steps the call applies; kimi's cuts */
+        ctx->cut_run != 0u) {                            /* whole-document steps the call applies; kimi's cuts */
         return 0;
     }
     const toks_tables *t = &ctx->t;
