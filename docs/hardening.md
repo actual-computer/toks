@@ -261,7 +261,7 @@ rewrites each guarded file with CRLF ends and checks that its test fails in abou
 --------------------------------
 
 Every load-time arena goes through one allocator, toks_ar_alloc (core.h): the parse arena (toks_plat_alloc'd;
-toks_config_arena_bound(len) = 32 B a source byte + 65536, or toks_tiktoken_arena_bound for
+toks_config_arena_bound(len) = 32 B a source byte + 65536 + toks_rx_max_bytes(), or toks_tiktoken_arena_bound for
 a tiktoken model) and the table arenas (toks_plat_arena'd; each sized by its builder's *_bytes function). Since
 2026-10-05 it refuses a request whose aligned start lies past the arena's end (p > len) before it takes len - p, so
 every request lies inside its arena or returns NULL; before, such a start would have passed the size test through

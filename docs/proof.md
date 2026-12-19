@@ -15,7 +15,7 @@ what is open and how to run it. The fuzzing campaigns are docs/fuzz.md; the othe
   json-end       eva_json: toks_json_parse, toks_jv_get  src/core/json.c                         flush end   x lp64, llp64
   json-start     the same                                the same                                flush start x lp64, llp64
   config-end     eva_config: toks_config_parse           json.c config.c alloc.c precompiled.c   flush end   x lp64, llp64
-                                                         segment.c norm.c api.c and the      
+                                                         segment.c norm.c rx.c api.c and the 
                                                          generated tables they read
   config-start   the same                                the same                                flush start x lp64, llp64
 ```

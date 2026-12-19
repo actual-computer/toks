@@ -158,6 +158,10 @@ load_json 0.45M execs: UBSan alignment reports only in wordpiece (F2: wp_api.c:5
           files through the parse arena ("generic pre-tokenizer" ~130 KiB of compile arrays; "model.vocab arrays" /
           "added_tokens arrays" on tiny files); hf loads 9 of the 19 repros. Fixed (the compiler's work leaves the
           arena; toks_config_arena_bound covers the program). Repros: `regress/load*/nomem-generic-*`, `nomem-vocab-*`.
+          Since the generic engine left the tree: the ten repros whose fault was its compile memory or its own
+          refusal are deleted (regress/expect.txt names them), and the five `nomem-vocab-*` / `nomem-added-arrays` /
+          `nomem-small-vocab` files, which carried chains only that engine ran, spell a compiled template's chain
+          so that they reach "model.vocab arrays" / "added_tokens arrays" again; 19 regress files in all.
 
   **F4**  unigram.c:571 uni_resolve, found by campaign 4 (the T6 hours, below): the load_json harness on tr9970x,
           2026-10-05 08:16Z, UBSan 'index 32 out of bounds for type uint32_t[32]' (uni_resolve <- piece_close <-

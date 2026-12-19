@@ -163,7 +163,7 @@ int64_t toks_config_parse(const uint8_t *data, uint64_t len, toks_arena *ar, tok
 
 /* rationale: docs/notes/c-core.md §config.h.8 */
 uint64_t toks_rx_max_bytes(void);                          /* rx.c: its largest program (reach.c's block) */
-static inline uint64_t toks_config_arena_bound(uint64_t len) { return 32u * len + 65536u; }
+static inline uint64_t toks_config_arena_bound(uint64_t len) { return 32u * len + 65536u + toks_rx_max_bytes(); }
 
 /* rationale: docs/notes/c-core.md §config.h.9 */
 int64_t toks_alpha_bytes(const uint8_t *s, uint32_t n, uint8_t *out);

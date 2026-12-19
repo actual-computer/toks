@@ -443,8 +443,8 @@ Definition (not counted): 375 TOKS_PAR_HAS_INFO.
   loads without them (wp.c:473, :485: the hash-probe path, the same ids): 12 of wp-minilm-l6's 18 load requests;
   1 of llamalike's 8 has a fallback too. test_alloc checks the ids; the speed of such a context is not checked.
 - Audit corrections (made while closing the gaps, each with a master receipt): config.c:234 was already reached by
-  test_load's regress repro nomem-generic-051fe215.json (L4b; since the generic engine left that file is refused for
-  its chain first, -3, and test_load.c:445 alone reaches the line); test_targets.c parses and compiles the qwen1-72b
+  test_load's regress repro nomem-generic-051fe215.json (L4b; that repro left with the generic engine it was found
+  through, and test_load.c:445 alone reaches the line); test_targets.c parses and compiles the qwen1-72b
   files, but not through toks_load (LD2b).
 
 ## The gap tests, in order (tests/c and tests/data only)

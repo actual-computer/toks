@@ -19,7 +19,7 @@ typedef struct gcls { uint32_t ascii[4], r0, nr; uint16_t mask, neg; } gcls;    
 typedef struct gstep { uint8_t kind, beh, inv, bytes; uint32_t pmask, pc0, len; } gstep;
 struct toks_rx { uint32_t n_steps, n_ins, n_cls, n_rng, max_ins, rsv; gstep step[16]; };   /* then code, classes, ranges */
 /* the compiler's work: its own block for the call (a small file's parse arena never holds it), the program alone
- * goes to the arena, at most toks_rx_max_bytes (reach.c sizes its block by it) */
+ * goes to the arena, at most toks_rx_max_bytes (reach.c sizes its block by it; config.h keeps it as slack) */
 typedef struct gwork { gins ins[RX_INS]; gcls cls[RX_CLS]; uint32_t rng[2u * RX_RNG]; uint32_t stk[2u * G_MAX_STEP + 2u];
                        uint8_t seen[G_MAX_STEP + 8u]; } gwork;
 #define G_INS(g) ((const gins *)(const void *)((g) + 1))

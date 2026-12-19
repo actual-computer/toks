@@ -604,16 +604,18 @@ TOKS_E_LIMIT (SPEC §8.3) or TOKS_E_NOMEM; err->what names the reason (a static 
 
 ### §config.h.8
 
-Before `static inline uint64_t toks_config_arena_bound(uint64_t len) { return 32u * len + 65536u; }`:
+Before `static inline uint64_t toks_config_arena_bound(uint64_t len) { return 32u * len + 65536u + toks_rx_max_bytes(); }`:
 
 ```text
 a parse arena of this many bytes always suffices for toks_config_parse over len bytes: json.c spends at
 most 20 bytes per source byte (a 40-byte node per value, values >= 2 bytes apart, strings decoded in
 place of their quotes), config.c at most 5 more (vocab: pointer, length and two index slots per entry of
 >= 6 source bytes; merges: 3 ids per >= 6 bytes), plus small fixed parts (the 64 KiB). Measured on the pinned
-files: gpt2 6.4x, llama3 3.3x. Nothing else is taken from it: reach.c's piece-test program (rx.c, at most
-toks_rx_max_bytes) and its compiler's work (~130 KiB) are blocks of their own (in the arena the generic
-engine's ran small files out of memory: fuzz finding 3, tests/fuzz/regress/expect.txt).
+files: gpt2 6.4x, llama3 3.3x. The last term (129,304 B) was the generic engine's program, which lived in the
+arena; no program does now (reach.c's piece-test program and its compiler's work are blocks of their own). The
+term stays as slack: config.c's id-hole limit is what the arena holds (read_vocab), so dropping it would refuse
+small files with id holes that load (tests/fuzz/regress/load/nomem-vocab-holes-dup-keys.json passes that limit
+with the term and not without).
 ```
 
 ### §config.h.9
