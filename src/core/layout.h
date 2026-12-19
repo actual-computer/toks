@@ -66,8 +66,8 @@
 /* TOKS_TMPL_O200K only (the kimi variant, docs/templates/o200k.md §6) */
 #define TOKS_TP_HAN            0x80u /* rule O0 ([\p{Han}]+ first); TOKS_C_HAN atoms leave both case groups */
 #define TOKS_TP_NO_SLASH       0x100u /* the punctuation tail is [\r\n]*, not [\r\n/]* */
-#define TOKS_TP_YOUTU          0x2000u /* Youtu-LLM Step-1 CJK/Hangul/punct/Bopomofo Split(Isolated) before o200k */
-#define TOKS_TP_RAON           0x4000u /* Raon (sole bit on o200k): CJK + space-joined words + right-aligned 3-digit \p{N} */
+#define TOKS_TP_YOUTU          0x8000u /* Youtu-LLM Step-1 CJK/Hangul/punct/Bopomofo Split(Isolated) before o200k */
+#define TOKS_TP_RAON          0x10000u /* Raon (sole bit on o200k): CJK + space-joined words + right-aligned 3-digit \p{N} */
 
 /* TOKS_TMPL_DSV3 only */
 #define TOKS_TP_AFMOE          0x2000u /* Trinity / AFMoE: Digits(false) + right-aligned 3-digit \p{Nd} + 6 scripts + dsv3 */

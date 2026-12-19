@@ -647,7 +647,7 @@ L(blk_cut):                                     /* rcx: the first atom the block
         or      rcx, r8
         andn    rdx, rcx, rax                   /* P */
 #if !K3_DSV3
-        test    byte ptr [rsp + S_PARAM + 1], TOKS_TP_RAON >> 8
+        test    byte ptr [rsp + S_PARAM + 2], TOKS_TP_RAON >> 16
         jnz     L(o2_raon)
 #endif
         test    byte ptr [rsp + S_PARAM + 1], TOKS_TP_NO_SLASH >> 8
@@ -1308,7 +1308,7 @@ L(c_part):
         cmp     rcx, rax
         cmova   rcx, rax                        /* not past a deferred suffix's ' */
 #if !K3_DSV3
-        test    byte ptr [rsp + S_PARAM + 1], TOKS_TP_RAON >> 8
+        test    byte ptr [rsp + S_PARAM + 2], TOKS_TP_RAON >> 16
         jz      1f
         mov     rax, qword ptr [rsp + S_AH2]
         cmp     rcx, rax
