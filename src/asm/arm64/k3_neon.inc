@@ -349,16 +349,14 @@
   .endif
 .endm
 #elif !K3_O200K
-/* CODE_BLOOM b, dn: bloom (P21) ascii code table (\s + !(),.?| -> WS/NL, ' ' -> SP, 0-9 -> N if dn, else P) */
-.macro CODE_BLOOM b, dn
+/* CODE_BLOOM b: bloom (P21) ascii code table (\s + !(),.?| -> WS/NL, ' ' -> SP, else P) */
+.macro CODE_BLOOM b
   .if ((\b) == 0x0A || (\b) == 0x0D)
         .byte   0x60
   .elseif ((\b) == 0x20)
         .byte   0xC0
   .elseif ((\b) == 0x09 || (\b) == 0x0B || (\b) == 0x0C || (\b) == 0x21 || (\b) == 0x28 || (\b) == 0x29 || (\b) == 0x2C || (\b) == 0x2E || (\b) == 0x3F || (\b) == 0x7C)
         .byte   0x40
-  .elseif ((\dn) && (\b) >= 0x30 && (\b) <= 0x39)
-        .byte   0x20
   .else
         .byte   0
   .endif
@@ -419,16 +417,10 @@ DATA k3n2_code                                  /* [b]: the class code of ascii 
         .set    k3n2_b, k3n2_b + 1
         .endr
 #if !K3_O200K && !K3_DSC
-DATA k3n2_code_bloom                            /* TOKS_TF_BLOOM without digits */
+DATA k3n2_code_bloom                            /* TOKS_TF_BLOOM */
         .set    k3n2_b, 0
         .rept   128
-        CODE_BLOOM k3n2_b, 0
-        .set    k3n2_b, k3n2_b + 1
-        .endr
-DATA k3n2_code_bloom_n                          /* TOKS_TF_BLOOM | TOKS_TF_BLOOM_N (0-9 are N) */
-        .set    k3n2_b, 0
-        .rept   128
-        CODE_BLOOM k3n2_b, 1
+        CODE_BLOOM k3n2_b
         .set    k3n2_b, k3n2_b + 1
         .endr
 #endif
@@ -772,8 +764,6 @@ DATA k3dsc_slot_p19                             /* [class]: slot in the atom pas
 #if !K3_O200K && !K3_DSC
         tbz     x28, #41, 82f                   /* TOKS_TF_BLOOM (bit 9 of flags) */
         ADRP_ADD x10, SYM(k3n2_code_bloom)
-        tbz     x28, #42, 82f                   /* TOKS_TF_BLOOM_N (bit 10 of flags) */
-        ADRP_ADD x10, SYM(k3n2_code_bloom_n)
 82:
 #endif
         ld1     {v16.16b, v17.16b, v18.16b, v19.16b}, [x10], #64

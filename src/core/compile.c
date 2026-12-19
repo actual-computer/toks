@@ -55,17 +55,17 @@ int64_t toks_compile_cls_flags(const toks_tables *t)
     }
     if (!std_ok) {
         if (t->tmpl != TOKS_TMPL_CL100K) { return -1; }
-        int bn = t->cls_ascii['0'] == TOKS_C_N;             /* bloom (P21) or bloom + Digits */
         for (uint32_t b = 0; b < 128u; b++) {               /* bound: 128 ascii bytes */
             uint8_t w = ascii_class(b);
-            uint8_t want = (w == TOKS_C_WS || w == TOKS_C_NL || (bn && w == TOKS_C_N)) ? w :
+            uint8_t want = (w == TOKS_C_WS || w == TOKS_C_NL) ? w :
                            (b == '!' || b == '(' || b == ')' || b == ',' || b == '.' || b == '?' || b == '|') ? TOKS_C_WS : TOKS_C_P;
             if (t->cls_ascii[b] != want) { return -1; }
         }
-        return TOKS_TF_BLOOM | (bn ? TOKS_TF_BLOOM_N : 0u);
+        return TOKS_TF_BLOOM;
     }
     int cjk_cut = t->tmpl == TOKS_TMPL_CL100K && (t->tmpl_params & TOKS_TP_CJK_CUT) != 0u;
-    const uint8_t keep = (uint8_t)(TOKS_C_BASE_MASK | TOKS_C_FOLD_S | TOKS_C_HAN);
+    int punc_cut = t->tmpl == TOKS_TMPL_CL100K && (t->tmpl_params & TOKS_TP_PUNC_CUT) != 0u;
+    const uint8_t keep = (uint8_t)(TOKS_C_BASE_MASK | TOKS_C_FOLD_S | ((cjk_cut || punc_cut) ? TOKS_C_HAN : 0u));
     for (uint32_t cp = 0x4E00u; (d || cjk_cut) && cp < 0x9F00u; cp++) {  /* bound: 20736 code points */
         uint8_t c = toks_cls_cp(t, cp);
         if ((d ? c : (uint8_t)(c & keep)) != (uint8_t)(TOKS_C_L | TOKS_C_CJK)) { return 0; }

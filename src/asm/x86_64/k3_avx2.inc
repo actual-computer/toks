@@ -585,10 +585,8 @@ L(classify):
         jz      3f
         xor     esi, esi                        /* bloom: no ascii letters */
         xor     r11d, r11d                      /* no ' */
-        test    byte ptr [rsp + S_PARAM + 5], (TOKS_TF_BLOOM_N >> 8)
-        jnz     4f
-        xor     edi, edi                        /* without BLOOM_N: 0-9 are P */
-4:      vmovdqa ymm4, ymmword ptr [rip + SYM(k3a2_blo_lo)]
+        xor     edi, edi                        /* bloom: 0-9 are P */
+        vmovdqa ymm4, ymmword ptr [rip + SYM(k3a2_blo_lo)]
         vmovdqa ymm5, ymmword ptr [rip + SYM(k3a2_blo_hi)]
         vpshufb ymm2, ymm4, ymm0
         vpshufb ymm4, ymm4, ymm1

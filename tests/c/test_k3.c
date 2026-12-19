@@ -45,24 +45,23 @@ static const variant VARIANTS[] = {
     { "qwen35", TOKS_TP_CONTR_CI | TOKS_TP_LPREFIX_ANY | TOKS_TP_DIGITS_1 | TOKS_TP_PUNCT_NL
                 | TOKS_TP_WS_NL, TOKS_CLASSES_MARKS_ARE_LETTERS },
     { "bloom",  TOKS_TP_GB_SP, TOKS_CLASSES_BLOOM },
-    { "viking", TOKS_TP_GB_SP | TOKS_TP_DIGITS_1, TOKS_CLASSES_BLOOM | TOKS_CLASSES_DIGITS },
     { "axk2",   TOKS_TP_CONTR_CI | TOKS_TP_LPREFIX_ANY | TOKS_TP_DIGITS_1 | TOKS_TP_PUNCT_NL
                 | TOKS_TP_WS_NL | TOKS_TP_CJK_CUT, TOKS_CLASSES_CJK },
     { "falcon", TOKS_TP_CONTR_NONE | TOKS_TP_DIGITS_SP_RUN | TOKS_TP_PUNC_CUT, TOKS_CLASSES_PUNC },
 };
 #define NVARIANTS (sizeof VARIANTS / sizeof VARIANTS[0])
 
-/* class tables: one build per distinct cls_flags (plain, marks-folded, bloom, bloom+digits, cjk, punc) */
-static uint8_t cls_buf[6][128 + 2 * 0x1100 + 0x1100 * 256];
-static toks_class_tables CTAB[6];
+/* class tables: one build per distinct cls_flags (plain, marks-folded, bloom, cjk, punc) */
+static uint8_t cls_buf[5][128 + 2 * 0x1100 + 0x1100 * 256];
+static toks_class_tables CTAB[5];
 static toks_tables TT[NVARIANTS];
 static int ready;
 
 static int ctab_idx(uint32_t cf)
 {
-    if ((cf & TOKS_CLASSES_BLOOM) != 0u) { return (cf & TOKS_CLASSES_DIGITS) != 0u ? 3 : 2; }
-    if ((cf & TOKS_CLASSES_CJK) != 0u) { return 4; }
-    if ((cf & TOKS_CLASSES_PUNC) != 0u) { return 5; }
+    if ((cf & TOKS_CLASSES_BLOOM) != 0u) { return 2; }
+    if ((cf & TOKS_CLASSES_CJK) != 0u) { return 3; }
+    if ((cf & TOKS_CLASSES_PUNC) != 0u) { return 4; }
     return (cf & TOKS_CLASSES_MARKS_ARE_LETTERS) != 0u ? 1 : 0;
 }
 

@@ -35,18 +35,13 @@ static const uint32_t TOKS_P19_P[6][2] = {
 
 static uint8_t toks_class_dsc(uint16_t f, uint32_t cp, int p19, uint32_t *lr)
 {
-    uint8_t b = 0u;
-    if (cp == 0x0Au || cp == 0x0Du) { b |= 0x01u; }
-    else if ((f & TOKS_UCD_WS) != 0u) { b |= 0x02u; }
+    uint8_t b = (cp == 0x0Au || cp == 0x0Du) ? 0x01u : (f & TOKS_UCD_WS) != 0u ? 0x02u : 0u;
     if (p19 != 0) {
         while (*lr < 84u && cp > TOKS_P19_L[*lr][1]) { (*lr)++; }
         if (*lr < 84u && cp >= TOKS_P19_L[*lr][0]) { b |= 0x04u; }
-        for (uint32_t i = 0u; i < 6u; i++) {
-            if (cp >= TOKS_P19_P[i][0] && cp <= TOKS_P19_P[i][1]) { b |= 0x08u; break; }
-        }
+        for (uint32_t i = 0u; i < 6u; i++) { if (cp >= TOKS_P19_P[i][0] && cp <= TOKS_P19_P[i][1]) { b |= 0x08u; break; } }
     } else {
-        if ((f & TOKS_UCD_LETTERS) != 0u) { b |= 0x04u; }
-        if ((f & TOKS_UCD_P) != 0u) { b |= 0x08u; }
+        b |= (uint8_t)(((f & TOKS_UCD_LETTERS) != 0u ? 0x04u : 0u) | ((f & TOKS_UCD_P) != 0u ? 0x08u : 0u));
     }
     if ((cp >= 0x0800u && cp <= 0x9FA5u) || (cp >= 0xAC00u && cp <= 0xD7FFu)) { b |= 0x10u; }
     if ((f & TOKS_UCD_RNUM) != 0u) { b |= 0x20u; }
@@ -188,9 +183,9 @@ int toks_classes_build(uint32_t class_flags, uint8_t *buf, uint64_t buf_len,
             }
             f = (uint16_t)((f & rnum) != 0u ? f | TOKS_UCD_N : f);   /* the 13 beyond \p{N} have no other flag */
             row[j] = dsv3 != 0 ? toks_class_dsv3(f, cp) : toks_class_from_flags(f, cp, marks_are_letters);
-            if (bloom != 0) {                                    /* \s and the literals stay WS / NL, all else P (N with DIGITS) */
+            if (bloom != 0) {                                    /* \s and the literals stay WS / NL, all else P */
                 uint8_t b = (uint8_t)(row[j] & 7u);
-                row[j] = (b == TOKS_CLS_WS || b == TOKS_CLS_NL || (rnum != 0u && b == TOKS_CLS_N)) ? b : TOKS_CLS_P;
+                row[j] = (b == TOKS_CLS_WS || b == TOKS_CLS_NL) ? b : TOKS_CLS_P;
                 for (uint32_t e = 0; cp < 0x10000u && e < 14u; e++) { row[j] = cp == TOKS_BLOOM_E[e] ? TOKS_CLS_WS : row[j]; }
             }
             if (han != 0) {
