@@ -85,6 +85,9 @@ def fixtures():
     # gemma 4 shape: Replace only, the no-op Split, decoder without Strip, all byte tokens
     F["gemma4like"] = tok(base, WORDS_MERGES + [("he", "llo")],
                           norm=REPL, pre=SPLIT_NOOP, dec=D_GEMMA)
+    # sarvam's spelling of the no-op Split: a Regex of the one char the normalizer replaces
+    F["regex_noop_split"] = tok(base, WORDS_MERGES + [("he", "llo")], norm=REPL,
+                                pre=dict(SPLIT_NOOP, pattern={"Regex": " "}), dec=D_GEMMA)
     # llama 2 legacy: Prepend + Replace, no pre-tokenizer, Strip decoder
     F["llamalike"] = tok(base, WORDS_MERGES, norm={"type": "Sequence", "normalizers": [PREP, REPL]}, dec=D_LLAMA)
     # mistral: Metaspace first, no split
@@ -158,6 +161,11 @@ REFUSE = {
         normalizer={"type": "Replace", "pattern": {"Regex": " +"}, "content": R})),
     "refuse_cutting_split": ("pre_tokenizer Split (one that can cut)", lambda t: t.update(
         normalizer=None, pre_tokenizer=SPLIT_NOOP)),
+    "refuse_regex_split": ("pre_tokenizer Split (one that can cut)", lambda t: t.update(
+        pre_tokenizer=dict(SPLIT_NOOP, pattern={"Regex": " +"}))),
+    "refuse_regex_split_meta": ("pre_tokenizer Split (one that can cut)", lambda t: t.update(
+        normalizer={"type": "Replace", "pattern": {"String": "."}, "content": R},
+        pre_tokenizer=dict(SPLIT_NOOP, pattern={"Regex": "."}))),
     "refuse_bytelevel": ("normalizer Replace", lambda t: t.update(
         pre_tokenizer={"type": "ByteLevel", "add_prefix_space": False, "trim_offsets": True, "use_regex": True})),
     "refuse_strip_stop": ("decoder Strip stop > 0", lambda t: t.update(
