@@ -64,6 +64,14 @@ const toks_pattern TOKS_PATTERN_P20 = {
     TOKS_TP_CONTR_CI | TOKS_TP_LPREFIX_ANY | TOKS_TP_DIGITS_1 | TOKS_TP_PUNCT_NL | TOKS_TP_WS_NL | TOKS_TP_NL_CUT,
     TOKS_TMPL_CL100K, 0u };
 
+/* flint: [Split \p{N}{1,3}, Split dsv3-CJK+, Split o200k-with-[\p{P}\p{S}], ByteLevel] */
+const toks_pattern TOKS_PATTERN_FLINT = {
+    "[^\\r\\n\\p{L}\\p{N}]?[\\p{Lu}\\p{Lt}\\p{Lm}\\p{Lo}\\p{M}]*[\\p{Ll}\\p{Lm}\\p{Lo}\\p{M}]+(?i:'s|'t|'re|'ve|'m|'ll|'d)?"
+    "|[^\\r\\n\\p{L}\\p{N}]?[\\p{Lu}\\p{Lt}\\p{Lm}\\p{Lo}\\p{M}]+[\\p{Ll}\\p{Lm}\\p{Lo}\\p{M}]*(?i:'s|'t|'re|'ve|'m|'ll|'d)?"
+    "| ?[\\p{P}\\p{S}]+[\\r\\n]*|\\s*[\\r\\n]+|\\s+(?!\\S)|\\s+",
+    TOKS_TP_CONTR_CI | TOKS_TP_DIGITS_1_3 | TOKS_TP_HAN | TOKS_TP_NO_SLASH | TOKS_TP_FLINT,
+    TOKS_TMPL_O200K, TOKS_CLASSES_FLINT };
+
 /* kimi: tokenization_kimi.py's pat_str (its eight lines joined by '|'; tiktoken.c checks the file holds them) */
 const toks_pattern TOKS_PATTERN_KIMI = {
     "[\\p{Han}]+"
@@ -1036,6 +1044,14 @@ static int64_t bl_pretok(const jv *root, toks_config *cfg, toks_arena *ar, toks_
     }
     if (n == 2u && g[0].kind == TOKS_GS_DIGITS && g[0].beh == TOKS_GB_ISOLATED && z->kind == TOKS_GS_BYTELEVEL && z->lit) {
         cfg->pattern = &TOKS_PATTERN_DIGITS;
+        return 0;
+    }
+    if (n == 4u && re[0] != NULL && re[1] != NULL && re[2] != NULL &&
+        g[0].beh == TOKS_GB_ISOLATED && !g[0].inv && g[1].beh == TOKS_GB_ISOLATED && !g[1].inv &&
+        g[2].beh == TOKS_GB_ISOLATED && !g[2].inv && z->kind == TOKS_GS_BYTELEVEL && !z->lit &&
+        toks_jstr(re[0], TOKS_DSV3_SPLITS[0]) && toks_jstr(re[1], TOKS_DSV3_SPLITS[1]) &&
+        toks_jstr(re[2], TOKS_PATTERN_FLINT.regex)) {
+        cfg->pattern = &TOKS_PATTERN_FLINT;
         return 0;
     }
     while (k + 1u < n && re[k] != NULL && (g[k].beh == TOKS_GB_ISOLATED || (n == 2u && g[k].beh == TOKS_GB_REMOVED && g[k].inv)) &&

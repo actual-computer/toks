@@ -166,6 +166,15 @@
         orr     x10, x10, x6
         mvn     x10, x10
         str     x10, SLOT(S_DX)                 /* the ascii X bytes */
+#else
+        tst     x28, #TOKS_TP_FLINT
+        b.eq    96f
+        RANGE   x10, 0x20, 0x5F                 /* 20-7E */
+        orr     x10, x10, x0
+        orr     x10, x10, x6
+        mvn     x10, x10
+        str     x10, SLOT(S_TAILS)              /* flint: ascii X bytes (S_TAILS unused before marks) */
+96:
 #endif
 #else
         mov     x4, x11                         /* L */
@@ -694,6 +703,12 @@ L(classify):
         ldr     x1, SLOT(S_DX)
         lsr     x1, x1, x3
         str     x1, SLOT(S_DX)
+#elif K3_O200K
+        tst     x28, #TOKS_TP_FLINT
+        b.eq    2f
+        ldr     x1, SLOT(S_TAILS)
+        lsr     x1, x1, x3
+        str     x1, SLOT(S_TAILS)
 #elif !K3_O200K
         ldr     x1, SLOT(S_LF)
         lsr     x1, x1, x3
@@ -713,6 +728,14 @@ L(blk_cut):                                     /* x1: the first atom the blocks
         TZ      x0, x0
         cmp     x0, x1
         csel    x1, x0, x1, lo                  /* an ascii X atom (D7's gaps are the twin's) */
+#elif K3_O200K
+        tst     x28, #TOKS_TP_FLINT
+        b.eq    1f
+        ldr     x0, SLOT(S_TAILS)
+        TZ      x0, x0
+        cmp     x0, x1
+        csel    x1, x0, x1, lo                  /* flint: an ascii X atom cuts to twin */
+1:
 #endif
         ldr     x0, SLOT(S_UNTIL)
         add     x3, x22, x1
@@ -731,6 +754,13 @@ L(blk_cut):                                     /* x1: the first atom the blocks
         bic     x1, x1, x5
         ldr     x10, SLOT(S_AH)
         bic     x1, x1, x10                     /* D5: an N or CJK atom ends the region, no give-back before it */
+#elif K3_O200K
+        tst     x28, #TOKS_TP_FLINT
+        b.eq    1f
+        bic     x1, x1, x5
+        ldr     x10, SLOT(S_AH)
+        bic     x1, x1, x10                     /* flint: N and CJK split before Step 2, no O5 give-back */
+1:
 #elif !K3_O200K
         tst     x28, #TOKS_TP_DIGIT_CUT
         csel    x10, x5, xzr, ne
@@ -772,7 +802,17 @@ L(blk_cut):                                     /* x1: the first atom the blocks
         orr     x4, x4, x7                      /* X: the tail's bytes, CR LF / (NO_SLASH: CR LF) */
         ldr     x1, SLOT(S_AM)
         ands    x1, x1, x0                      /* marks */
+#if !K3_DSV3
+        tst     x28, #TOKS_TP_FLINT
+        b.eq    1f
+        orr     x3, x3, x1                      /* flint: [\p{P}\p{S}] excludes \p{M}, so marks always join C */
+        bic     x2, x2, x1
+        b       2f
+1:      cbnz    x1, L(o2_marks)
+2:
+#else
         b.ne    L(o2_marks)
+#endif
         lsl     x1, x2, #1
         and     x1, x1, x7                      /* no marks: a P run that a CR or LF follows is O3's */
 L(o2_tail):                                     /* x1: the tails' first bytes; x2 P, x3 C (every case atom) */

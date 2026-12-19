@@ -505,7 +505,7 @@ int main(void)
             memset(&a, 0, sizeof a);
             a.text = (const uint8_t *)soup; a.len = len; a.ends = e0; a.cap = MAXCASE;
             uint64_t n0 = k3_scan(&TT[vi], &a);
-            t2.tmpl_params |= TOKS_TP_LPREFIX_ANY | TOKS_TP_PUNCT_NL | TOKS_TP_WS_NL | 0xFFFFFE00u;
+            t2.tmpl_params |= TOKS_TP_LPREFIX_ANY | TOKS_TP_PUNCT_NL | TOKS_TP_WS_NL | 0xFFFFBE00u;
             memset(&a, 0, sizeof a);
             a.text = (const uint8_t *)soup; a.len = len; a.ends = e1; a.cap = MAXCASE;
             uint64_t n1 = k3_scan(&t2, &a);
@@ -513,6 +513,46 @@ int main(void)
             if (n0 != n1 || memcmp(e0, e1, (size_t)n0 * 4u) != 0) {
                 fprintf(stderr, "FAIL %s: ignored parameter bits change the pieces\n", VARIANTS[vi].name);
                 failures++;
+            }
+        }
+    }
+
+    /* TOKS_TP_FLINT: tier vs c twin across dsv3 CJK, ascii/non-ascii X, digits, marks, guard pages */
+    {
+        static uint8_t fbuf[128 + 2 * 0x1100 + 0x1100 * 256];
+        toks_class_tables fct;
+        toks_tables ft;
+        if (toks_classes_build(TOKS_CLASSES_FLINT, fbuf, sizeof fbuf, &fct) <= 0) {
+            fprintf(stderr, "classes build (flint) failed\n"); return 2;
+        }
+        memset(&ft, 0, sizeof ft);
+        ft.magic = TOKS_TABLES_MAGIC; ft.version = TOKS_TABLES_VERSION;
+        ft.tmpl = TOKS_TMPL_O200K;
+        ft.tmpl_params = TOKS_TP_CONTR_CI | TOKS_TP_DIGITS_1_3 | TOKS_TP_HAN | TOKS_TP_NO_SLASH | TOKS_TP_FLINT;
+        ft.cls_ascii = fct.ascii; ft.cls_stage1 = fct.stage1; ft.cls_stage2 = fct.stage2; ft.cls_nblocks = fct.n_blocks;
+        ft.flags = (uint32_t)toks_compile_cls_flags(&ft);
+        uint64_t seed = 0x464C4E54ull;
+        static const uint8_t fpool[] =
+            "aAs'5!/ \t\r\n\x00\x01\x7f\xC2\xAD\xC3\xA9\xCC\x81\xE4\xB8\xAD\xE3\x81\x82\xE3\x82\xA2\xE3\x82\x99\xE3\x83\xBB\xC2\xA0\x80\xFF";
+        static uint32_t e0[512], e1[512];
+        uint8_t buf[256];
+        for (uint64_t len = 0; len <= 255; len++) {
+            for (uint64_t i = 0; i < len; i++) { buf[i] = fpool[guard_rng(&seed) % (sizeof fpool - 1u)]; }
+            for (int where = 0; where < 2; where++) {
+                guard_buf g = { 0 };
+                uint8_t *p = guard_alloc(&g, (size_t)len, where, 0);
+                if (!p) { fprintf(stderr, "guard_alloc failed\n"); return 2; }
+                memcpy(p, buf, (size_t)len);
+                toks_k3_args a0 = { 0 }, a1 = { 0 };
+                a0.text = p; a0.len = len; a0.ends = e0; a0.cap = 512;
+                a1.text = p; a1.len = len; a1.ends = e1; a1.cap = 512;
+                uint64_t n0 = toks_k3_scan_o200k_c(&ft, &a0), n1 = k3_scan(&ft, &a1);
+                checks++;
+                if (n0 != n1 || (n0 != 0u && memcmp(e0, e1, (size_t)n0 * 4u) != 0)) {
+                    fprintf(stderr, "FAIL: flint len %" PRIu64 " n0=%" PRIu64 " n1=%" PRIu64 "\n", len, n0, n1);
+                    failures++;
+                }
+                guard_free(&g);
             }
         }
     }

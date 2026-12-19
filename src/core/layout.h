@@ -64,6 +64,7 @@
 /* TOKS_TMPL_O200K only (the kimi variant, docs/templates/o200k.md §6) */
 #define TOKS_TP_HAN            0x80u /* rule O0 ([\p{Han}]+ first); TOKS_C_HAN atoms leave both case groups */
 #define TOKS_TP_NO_SLASH       0x100u /* the punctuation tail is [\r\n]*, not [\r\n/]* */
+#define TOKS_TP_FLINT          0x4000u /* [Split \p{N}{1,3}, Split dsv3-CJK+, o200k with [\p{P}\p{S}] punct] (flint) */
 
 /* ---- toks_tables.flags ---------------------------------------------------------------------------------- */
 #define TOKS_TF_IGNORE_MERGES  0x01u /* bpe: a whole piece found in vhash encodes as that token (K6's probe is on) */

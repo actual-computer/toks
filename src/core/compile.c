@@ -435,7 +435,8 @@ const char *toks_tmpl_invalid(const toks_tables *t)
             return "template parameters: undefined for cl100k (kernels.md §3)";
         }
     } else if (t->tmpl == TOKS_TMPL_O200K) {
-        if ((p & ~(uint32_t)(TOKS_TP_CONTR_CI | TOKS_TP_DIGITS_1 | TOKS_TP_HAN | TOKS_TP_NO_SLASH)) != 0u) {
+        if ((p & ~(uint32_t)(TOKS_TP_CONTR_CI | TOKS_TP_DIGITS_1 | TOKS_TP_HAN | TOKS_TP_NO_SLASH | TOKS_TP_FLINT)) != 0u ||
+            ((p & TOKS_TP_FLINT) != 0u && ((p & (TOKS_TP_HAN | TOKS_TP_NO_SLASH)) != (TOKS_TP_HAN | TOKS_TP_NO_SLASH)))) {
             return "template parameters: undefined for o200k (docs/templates/o200k.md §1, §6)";
         }
         han = (p & TOKS_TP_HAN) != 0u;

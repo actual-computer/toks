@@ -220,6 +220,15 @@
         or      r11, r8
         not     r11
         mov     qword ptr [rsp + S_DX], r11
+#elif K3_O200K
+        test    byte ptr [rsp + S_PARAM + 1], (TOKS_TP_FLINT >> 8)
+        jz      96f
+        MASK64  r11, r11d, k3a2_c01, k3a2_c20   /* 20-7E */
+        or      r11, rax
+        or      r11, r8
+        not     r11
+        mov     qword ptr [rsp + S_TAILS], r11  /* flint: ascii X bytes (S_TAILS unused before marks) */
+96:
 #endif
         vpcmpeqb ymm2, ymm0, ymmword ptr [rip + SYM(k3a2_c0a)]
         vpcmpeqb ymm3, ymm1, ymmword ptr [rip + SYM(k3a2_c0a)]
@@ -503,6 +512,11 @@ L(classify):
         mov     qword ptr [rsp + S_DM], rcx
         shrx    rcx, qword ptr [rsp + S_DX], rbp
         mov     qword ptr [rsp + S_DX], rcx
+#elif K3_O200K
+        test    byte ptr [rsp + S_PARAM + 1], (TOKS_TP_FLINT >> 8)
+        jz      2f
+        shrx    rcx, qword ptr [rsp + S_TAILS], rbp
+        mov     qword ptr [rsp + S_TAILS], rcx
 #elif !K3_O200K
         shrx    rcx, qword ptr [rsp + S_LF], rbp
         mov     qword ptr [rsp + S_LF], rcx
@@ -523,6 +537,13 @@ L(blk_cut):                                     /* rcx: the first atom the block
         tzcnt   rax, qword ptr [rsp + S_DX]
         cmp     rax, rcx
         cmovb   rcx, rax                        /* an ascii X atom (D7's gaps are the twin's) */
+#elif K3_O200K
+        test    byte ptr [rsp + S_PARAM + 1], (TOKS_TP_FLINT >> 8)
+        jz      1f
+        tzcnt   rax, qword ptr [rsp + S_TAILS]
+        cmp     rax, rcx
+        cmovb   rcx, rax                        /* flint: an ascii X atom cuts to twin */
+1:
 #endif
         mov     rax, qword ptr [rsp + S_UNTIL]
         lea     rbp, [r13 + rcx + 1]
@@ -542,6 +563,13 @@ L(blk_cut):                                     /* rcx: the first atom the block
         andn    rcx, rdi, rcx
         mov     rbp, qword ptr [rsp + S_AH]
         andn    rcx, rbp, rcx                   /* D5: an N or CJK atom ends the region, no give-back before it */
+#elif K3_O200K
+        test    byte ptr [rsp + S_PARAM + 1], (TOKS_TP_FLINT >> 8)
+        jz      1f
+        andn    rcx, rdi, rcx
+        mov     rbp, qword ptr [rsp + S_AH]
+        andn    rcx, rbp, rcx                   /* flint: N and CJK split before Step 2, no O5 give-back */
+1:
 #elif !K3_O200K
         test    byte ptr [rsp + S_PARAM + 1], TOKS_TP_DIGIT_CUT >> 8
         jz      1f
@@ -586,7 +614,18 @@ L(blk_cut):                                     /* rcx: the first atom the block
 1:      or      rsi, r9                         /* X: the tail's bytes, CR LF / (NO_SLASH: CR LF) */
         mov     rcx, qword ptr [rsp + S_AM]
         and     rcx, rax                        /* marks */
+#if !K3_DSV3
+        test    byte ptr [rsp + S_PARAM + 1], (TOKS_TP_FLINT >> 8)
+        jz      2f
+        or      rbp, rcx                        /* flint: [\p{P}\p{S}] excludes \p{M}, so marks always join C */
+        andn    rdx, rcx, rdx
+        jmp     3f
+2:      test    rcx, rcx
         jnz     L(o2_marks)
+3:
+#else
+        jnz     L(o2_marks)
+#endif
         lea     rcx, [rdx + rdx]
         and     rcx, r9                         /* no marks: a P run that a CR or LF follows is O3's */
         .p2align 5
@@ -1457,11 +1496,11 @@ ENDFUNC K3_FN
         C32     k3a2_ca9, 0xA9
         C32     k3a2_c54, 0x54
 #if K3_DSV3
-        C32     k3a2_c01, 0x01
         C32     k3a2_ce1, 0xE1
         C32     k3a2_c2e, 0x2E
 #endif
 #if K3_O200K
+        C32     k3a2_c01, 0x01
         C32     k3a2_c25, 0x25
         C32     k3a2_c2f, 0x2F
 #endif
