@@ -64,6 +64,11 @@ const toks_pattern TOKS_PATTERN_P20 = {
     TOKS_TP_CONTR_CI | TOKS_TP_LPREFIX_ANY | TOKS_TP_DIGITS_1 | TOKS_TP_PUNCT_NL | TOKS_TP_WS_NL | TOKS_TP_NL_CUT,
     TOKS_TMPL_CL100K, 0u };
 
+/* Viking: [Split bloom, Digits(individual_digits), ByteLevel]: bloom's A4 + A10, Digits splits numeric chars after */
+const toks_pattern TOKS_PATTERN_VIKING = {
+    " ?[^(\\s|[.,!?\xE2\x80\xA6\xE3\x80\x82\xEF\xBC\x8C\xE3\x80\x81\xE0\xA5\xA4\xDB\x94\xD8\x8C])]+",
+    TOKS_TP_GB_SP | TOKS_TP_DIGITS_1, TOKS_TMPL_CL100K, TOKS_CLASSES_BLOOM | TOKS_CLASSES_DIGITS };
+
 /* kimi: tokenization_kimi.py's pat_str (its eight lines joined by '|'; tiktoken.c checks the file holds them) */
 const toks_pattern TOKS_PATTERN_KIMI = {
     "[\\p{Han}]+"
@@ -1036,6 +1041,12 @@ static int64_t bl_pretok(const jv *root, toks_config *cfg, toks_arena *ar, toks_
     }
     if (n == 2u && g[0].kind == TOKS_GS_DIGITS && g[0].beh == TOKS_GB_ISOLATED && z->kind == TOKS_GS_BYTELEVEL && z->lit) {
         cfg->pattern = &TOKS_PATTERN_DIGITS;
+        return 0;
+    }
+    if (n == 3u && re[0] != NULL && g[0].beh == TOKS_GB_ISOLATED && !g[0].inv &&
+        g[1].kind == TOKS_GS_DIGITS && g[1].beh == TOKS_GB_ISOLATED && z->kind == TOKS_GS_BYTELEVEL && !z->lit &&
+        toks_jstr(re[0], TOKS_PATTERN_VIKING.regex)) {
+        cfg->pattern = &TOKS_PATTERN_VIKING;
         return 0;
     }
     while (k + 1u < n && re[k] != NULL && (g[k].beh == TOKS_GB_ISOLATED || (n == 2u && g[k].beh == TOKS_GB_REMOVED && g[k].inv)) &&

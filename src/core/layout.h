@@ -84,6 +84,8 @@
                                      * words hold every shorter token the probe would be needed for (kernels.md §5) */
 #define TOKS_TF_PROBE_ASCII    0x100u /* with TOKS_TF_PROBE_LONG: only for one that ends in an ascii byte (every vhash
                                      * token that ends in another byte bpes back to itself) */
+#define TOKS_TF_BLOOM          0x200u /* cl100k: bloom ascii table (\s + 7 punct -> WS/NL, all else P; 0-9 N with BLOOM_N) */
+#define TOKS_TF_BLOOM_N        0x400u /* with TOKS_TF_BLOOM: 0-9 are N (bloom + Digits) */
 
 /* rationale: docs/notes/c-core.md §layout.h.2 */
 #define TOKS_KEY_MAXLEN        15

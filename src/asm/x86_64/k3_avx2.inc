@@ -483,6 +483,38 @@ L(block):
         vmovdqu ymm1, ymmword ptr [r10 + 32]
 L(classify):
         CLASSIFY
+#if !K3_O200K
+        test    byte ptr [rsp + S_PARAM + 5], (TOKS_TF_BLOOM >> 8)
+        jz      3f
+        xor     esi, esi                        /* bloom: no ascii letters */
+        xor     r11d, r11d                      /* no ' */
+        test    byte ptr [rsp + S_PARAM + 5], (TOKS_TF_BLOOM_N >> 8)
+        jnz     4f
+        xor     edi, edi                        /* without BLOOM_N: 0-9 are P */
+4:      vmovdqa ymm4, ymmword ptr [rip + SYM(k3a2_blo_lo)]
+        vmovdqa ymm5, ymmword ptr [rip + SYM(k3a2_blo_hi)]
+        vpshufb ymm2, ymm4, ymm0
+        vpshufb ymm4, ymm4, ymm1
+        vpsrlw  ymm3, ymm0, 4
+        vpand   ymm3, ymm3, ymmword ptr [rip + SYM(k3a2_c0f)]
+        vpshufb ymm3, ymm5, ymm3
+        vpand   ymm2, ymm2, ymm3
+        vpsrlw  ymm3, ymm1, 4
+        vpand   ymm3, ymm3, ymmword ptr [rip + SYM(k3a2_c0f)]
+        vpshufb ymm3, ymm5, ymm3
+        vpand   ymm4, ymm4, ymm3
+        vpxor   ymm5, ymm5, ymm5
+        vpcmpeqb ymm2, ymm2, ymm5
+        vpcmpeqb ymm4, ymm4, ymm5
+        vpmovmskb ecx, ymm2
+        vpmovmskb r11d, ymm4
+        shl     r11, 32
+        or      rcx, r11
+        not     rcx
+        or      r8, rcx                         /* the 7 ascii bloom punct (!(),.?|) join W */
+        xor     r11d, r11d
+3:
+#endif
         test    ebp, ebp
         jz      2f
         shrx    rax, rax, rbp
@@ -865,6 +897,13 @@ L(w_plain):
         and     rcx, r8
 #endif
 L(w_gb):                                        /* (its last byte, moved back to the atom's first) */
+#if !K3_O200K
+        test    byte ptr [rsp + S_PARAM + 1], (TOKS_TP_GB_SP >> 8)
+        jz      1f
+        and     rcx, r10                        /* A10: give back only U+0020 (1-byte ascii) */
+        jmp     9f
+1:
+#endif
         mov     rdx, qword ptr [rsp + S_CONT]
         test    rdx, rdx
         jz      9f
@@ -877,12 +916,12 @@ L(w_gb):                                        /* (its last byte, moved back to
         .endr
 9:      or      rsi, rcx
         jmp     L(w_done)
-L(w_fix):                                        /* drop the C bit of each S run that ends at a NL */
-        mov     r10, rbp
-        not     r10
+L(w_fix):                                       /* drop the C bit of each S run that ends at a NL */
+        mov     r9, rbp
+        not     r9
 8:      tzcnt   rdi, rdx
         blsr    rdx, rdx
-        bzhi    r11, r10, rdi
+        bzhi    r11, r9, rdi
         lzcnt   r11, r11
         neg     r11
         add     r11, 64
@@ -1464,6 +1503,13 @@ ENDFUNC K3_FN
 #if K3_O200K
         C32     k3a2_c25, 0x25
         C32     k3a2_c2f, 0x2F
+#else
+DATA k3a2_blo_lo                                /* shufti nibble tables for bloom's 7 ascii punct: ! ( ) , . ? | */
+        .byte   0, 1, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 5, 0, 1, 2
+        .byte   0, 1, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 5, 0, 1, 2
+DATA k3a2_blo_hi
+        .byte   0, 0, 1, 2, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0
+        .byte   0, 0, 1, 2, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0
 #endif
 DATA k3a2_d8
         .fill   8, 4, 8

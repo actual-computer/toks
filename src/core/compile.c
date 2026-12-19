@@ -23,11 +23,23 @@ static uint8_t ascii_class(uint32_t b)
 int64_t toks_compile_cls_flags(const toks_tables *t)
 {
     int d = t->tmpl == TOKS_TMPL_DSV3;                      /* dsv3's byte: letters L, the controls outside \s X */
+    int std_ok = 1;
     for (uint32_t b = 0; b < 128u; b++) {                   /* bound: 128 ascii bytes */
         uint8_t want = ascii_class(b);
         if (d && (want & TOKS_C_BASE_MASK) == TOKS_C_L) { want = TOKS_C_L; }
         if (d && (b < 9u || b - 14u < 18u || b == 127u)) { want = TOKS_C_X; }
-        if (t->cls_ascii[b] != want) { return -1; }
+        if (t->cls_ascii[b] != want) { std_ok = 0; break; }
+    }
+    if (!std_ok) {
+        if (t->tmpl != TOKS_TMPL_CL100K) { return -1; }
+        int bn = t->cls_ascii['0'] == TOKS_C_N;             /* bloom (P21) or bloom + Digits */
+        for (uint32_t b = 0; b < 128u; b++) {               /* bound: 128 ascii bytes */
+            uint8_t w = ascii_class(b);
+            uint8_t want = (w == TOKS_C_WS || w == TOKS_C_NL || (bn && w == TOKS_C_N)) ? w :
+                           (b == '!' || b == '(' || b == ')' || b == ',' || b == '.' || b == '?' || b == '|') ? TOKS_C_WS : TOKS_C_P;
+            if (t->cls_ascii[b] != want) { return -1; }
+        }
+        return TOKS_TF_BLOOM | (bn ? TOKS_TF_BLOOM_N : 0u);
     }
     for (uint32_t cp = 0x4E00u; d && cp < 0x9F00u; cp++) {  /* bound: 20736 code points */
         if (toks_cls_cp(t, cp) != (uint8_t)(TOKS_C_L | TOKS_C_CJK)) { return 0; }
