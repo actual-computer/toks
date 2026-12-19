@@ -269,9 +269,10 @@ void toks_round(const toks_ctx *ctx, toks_scratch *h, const uint8_t *seg, uint64
 
 /* post-ByteLevel Digits pass (falcon3: individual, falcon: contiguous + [0-9]{3}); ByteLevel maps 0x30..0x39
  * and 0xB2/B3/B9/BC/BD/BE to Unicode numeric chars */
+static int is_adig(uint8_t c) { return (uint32_t)(c - 0x30u) < 10u; }
 static int is_bdig(uint8_t c)
 {
-    return (uint32_t)(c - 0x30u) < 10u || (c >= 0xB2u && c <= 0xBEu && ((0x1C83u >> (c - 0xB2u)) & 1u) != 0u);
+    return is_adig(c) || (c >= 0xB2u && c <= 0xBEu && ((0x1C83u >> (c - 0xB2u)) & 1u) != 0u);
 }
 
 static uint64_t find_bdig(const uint8_t *p, uint64_t n)
@@ -291,16 +292,7 @@ static uint64_t find_bdig(const uint8_t *p, uint64_t n)
 static void bdig_put(const toks_ctx *ctx, toks_scratch *h, const uint8_t *seg, uint64_t len, uint64_t base,
                      emit *e, int ids, uint32_t ce[TOKS_CHUNK_PIECES], uint64_t *m, uint64_t *cs, uint64_t end)
 {
-    if (ids == 0) {                                     /* ByteLevel piece alignment: finish split UTF-8 char */
-        uint64_t s = end - 1u, out = end;
-        if (end < len && (seg[end] & 0xC0u) == 0x80u) {
-            while (s > 0u && end - s < 3u && (seg[s] & 0xC0u) == 0x80u) { s--; }   /* bound: 3 */
-            uint32_t k = toks_utf8_len(seg + s, len - s);
-            if (k != 0u && s + k > end) { out = s + k; }
-        }
-        emit1(e, (uint32_t)(base + out));
-        return;
-    }
+    if (ids == 0) { emit1(e, (uint32_t)(base + toks_utf8_char_end(seg, len, end))); return; }
     ce[(*m)++] = (uint32_t)end;
     if (*m == TOKS_CHUNK_PIECES) { toks_round(ctx, h, seg, len, *cs, ce, *m, base, e, 1); *cs = end; *m = 0u; }
 }
@@ -323,8 +315,7 @@ static void run_bdig(const toks_ctx *ctx, toks_scratch *h, const uint8_t *seg, u
                 while (r < en && is_bdig(seg[r])) { r++; }   /* bound: en - q */
                 while (q < r) {                              /* bound: r - q */
                     uint64_t d = q;
-                    while (d + 3u <= r && !((uint32_t)(seg[d] - 0x30u) < 10u && (uint32_t)(seg[d + 1u] - 0x30u) < 10u &&
-                                            (uint32_t)(seg[d + 2u] - 0x30u) < 10u)) { d++; }
+                    while (d + 3u <= r && !(is_adig(seg[d]) && is_adig(seg[d + 1u]) && is_adig(seg[d + 2u]))) { d++; }
                     if (d + 3u > r) { q = r; bdig_put(ctx, h, seg, len, base, e, ids, ce, &m, &cs, r); }
                     else {
                         if (d > q) { bdig_put(ctx, h, seg, len, base, e, ids, ce, &m, &cs, d); }

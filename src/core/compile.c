@@ -20,6 +20,14 @@ static uint8_t ascii_class(uint32_t b)
     return TOKS_C_P;
 }
 
+static int cls_range_eq(const toks_tables *t, uint32_t lo, uint32_t hi, uint8_t mask, uint8_t want)
+{
+    for (uint32_t cp = lo; cp < hi; cp++) {                 /* bound: hi - lo <= 22016 code points */
+        if ((uint8_t)(toks_cls_cp(t, cp) & mask) != want) { return 0; }
+    }
+    return 1;
+}
+
 int64_t toks_compile_cls_flags(const toks_tables *t)
 {
     if (t->tmpl == TOKS_TMPL_DSC) {
@@ -36,17 +44,11 @@ int64_t toks_compile_cls_flags(const toks_tables *t)
             }
             if (t->cls_ascii[b] != want) { return -1; }
         }
-        uint8_t want_cjk = p19 ? TOKS_DC_J : (uint8_t)(TOKS_DC_L | TOKS_DC_J);
-        static const uint32_t dlo[2] = { 0x4E00u, 0xAC00u }, dhi[2] = { 0x9F00u, 0xD700u };
-        for (uint32_t r = 0; r < 2u; r++) {                 /* bound: 2 ranges */
-            for (uint32_t cp = dlo[r]; cp < dhi[r]; cp++) { /* bound: 20736 + 11008 code points */
-                if (toks_cls_cp(t, cp) != want_cjk) { return 0; }
-            }
-        }
-        return TOKS_TF_CJK_D;
+        uint8_t wc = p19 ? TOKS_DC_J : (uint8_t)(TOKS_DC_L | TOKS_DC_J);
+        return cls_range_eq(t, 0x4E00u, 0x9F00u, 0xFFu, wc) && cls_range_eq(t, 0xAC00u, 0xD700u, 0xFFu, wc)
+                   ? TOKS_TF_CJK_D : 0;
     }
-    int d = t->tmpl == TOKS_TMPL_DSV3;                      /* dsv3's byte: letters L, the controls outside \s X */
-    int std_ok = 1;
+    int d = t->tmpl == TOKS_TMPL_DSV3, std_ok = 1;          /* dsv3's byte: letters L, the controls outside \s X */
     for (uint32_t b = 0; b < 128u; b++) {                   /* bound: 128 ascii bytes */
         uint8_t want = ascii_class(b);
         if (d && (want & TOKS_C_BASE_MASK) == TOKS_C_L) { want = TOKS_C_L; }
@@ -62,32 +64,21 @@ int64_t toks_compile_cls_flags(const toks_tables *t)
                            (b == '!' || b == '(' || b == ')' || b == ',' || b == '.' || b == '?' || b == '|') ? TOKS_C_WS : TOKS_C_P;
             if (t->cls_ascii[b] != want) { return -1; }
         }
-        static const uint32_t blo[2] = { 0x4E00u, 0xAC00u }, bhi[2] = { 0xA400u, 0xD700u };
-        int64_t f = TOKS_TF_BLOOM | (bn ? TOKS_TF_BLOOM_N : 0u) | TOKS_TF_CJK_L;
-        for (uint32_t r = 0; r < 2u && (f & TOKS_TF_CJK_L) != 0; r++) {
-            for (uint32_t cp = blo[r]; cp < bhi[r]; cp++) {
-                if (toks_cls_cp(t, cp) != TOKS_C_P) { f &= ~(int64_t)TOKS_TF_CJK_L; break; }
-            }
-        }
-        return f;
+        int cjk_p = cls_range_eq(t, 0x4E00u, 0xA400u, 0xFFu, TOKS_C_P) &&
+                    cls_range_eq(t, 0xAC00u, 0xD700u, 0xFFu, TOKS_C_P);
+        return TOKS_TF_BLOOM | (bn ? TOKS_TF_BLOOM_N : 0u) | (cjk_p ? TOKS_TF_CJK_L : 0u);
     }
     int cjk_cut = t->tmpl == TOKS_TMPL_CL100K && (t->tmpl_params & TOKS_TP_CJK_CUT) != 0u;
     int punc_cut = t->tmpl == TOKS_TMPL_CL100K && (t->tmpl_params & TOKS_TP_PUNC_CUT) != 0u;
     const uint8_t keep = (uint8_t)(TOKS_C_BASE_MASK | TOKS_C_FOLD_S | ((cjk_cut || punc_cut) ? TOKS_C_HAN : 0u));
-    for (uint32_t cp = 0x4E00u; (d || cjk_cut) && cp < 0x9F00u; cp++) {  /* bound: 20736 code points */
-        uint8_t c = toks_cls_cp(t, cp);
-        if ((d ? c : (uint8_t)(c & keep)) != (uint8_t)(TOKS_C_L | TOKS_C_CJK)) { return 0; }
+    if (d || cjk_cut) {
+        return cls_range_eq(t, 0x4E00u, 0x9F00u, d ? 0xFFu : keep, (uint8_t)(TOKS_C_L | TOKS_C_CJK)) ? TOKS_TF_CJK_D : 0;
     }
-    if (d || cjk_cut) { return TOKS_TF_CJK_D; }
-    static const uint32_t lo[2] = { 0x4E00u, 0xAC00u }, hi[2] = { 0xA400u, 0xD700u };
+    int64_t f = (cls_range_eq(t, 0x4E00u, 0xA400u, keep, TOKS_C_L) && cls_range_eq(t, 0xAC00u, 0xD700u, keep, TOKS_C_L))
+                    ? TOKS_TF_CJK_L : 0;
     const uint8_t both = (uint8_t)(TOKS_C_L | TOKS_C_UPPER | TOKS_C_LOWER);
-    int64_t f = TOKS_TF_CJK_L | TOKS_TF_CJK_B;
-    for (uint32_t r = 0; r < 2u && f != 0; r++) {           /* bound: 2 ranges */
-        for (uint32_t cp = lo[r]; cp < hi[r] && f != 0; cp++) {  /* bound: 22016 + 11008 code points */
-            uint8_t c = toks_cls_cp(t, cp);
-            if ((uint8_t)(c & keep) != TOKS_C_L) { f &= ~(int64_t)TOKS_TF_CJK_L; }
-            if (c != both) { f &= ~(int64_t)TOKS_TF_CJK_B; }
-        }
+    if (cls_range_eq(t, 0x4E00u, 0xA400u, 0xFFu, both) && cls_range_eq(t, 0xAC00u, 0xD700u, 0xFFu, both)) {
+        f |= TOKS_TF_CJK_B;
     }
     return f;
 }

@@ -566,16 +566,6 @@ static void flush(gvm *v)
 
 static void piece(gvm *v, uint32_t i, uint64_t s, uint64_t e);
 
-/* hf reports a piece by its original chars (ByteLevel's alignments): a cut inside a char ends at the char's end */
-static uint64_t char_end(const gvm *v, uint64_t e)
-{
-    uint64_t s = e - 1u;
-    if (e >= v->len || (v->t[e] & 0xC0u) != 0x80u) { return e; }
-    while (s > 0u && e - s < 3u && (v->t[s] & 0xC0u) == 0x80u) { s--; }   /* bound: 3 */
-    uint32_t k = toks_utf8_len(v->t + s, v->len - s);
-    return (k != 0u && s + k > e) ? s + k : e;
-}
-
 typedef struct gpend { uint64_t s, e; uint32_t on, m, prev; } gpend;
 
 static void pend_out(gvm *v, uint32_t i, gpend *q)
@@ -614,7 +604,7 @@ static void piece(gvm *v, uint32_t i, uint64_t s, uint64_t e)
     if (i == v->g->n_steps) {
         if (v->n != 0u && s != v->ends[v->n - 1u]) { flush(v); }   /* a removed span: rounds are contiguous */
         if (v->n == 0u) { v->pos = s; }
-        v->ends[v->n++] = (uint32_t)(v->ids ? e : char_end(v, e));
+        v->ends[v->n++] = (uint32_t)(v->ids ? e : toks_utf8_char_end(v->t, v->len, e));
         if (v->n == TOKS_CHUNK_PIECES) { flush(v); }
         return;
     }

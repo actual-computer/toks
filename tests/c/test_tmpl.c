@@ -56,16 +56,17 @@ static int want_ok(uint32_t tmpl, uint32_t p, uint32_t cf)
         return p == 0u;
     case TOKS_TMPL_CL100K: {                /* DIGIT_CUT (0x200) only with DIGITS_1 or 1_3 (kernels.md §3 A8); A9 A10 PUNC CJK */
         int cjk = (p & TOKS_TP_CJK_CUT) != 0u, punc = (p & TOKS_TP_PUNC_CUT) != 0u;
-        return (p & ~0x3E00u) <= 0x7Fu && (p & 3u) != 3u && ((p & 0x200u) == 0u || (p & 0x18u) <= 0x08u) &&
+        return (p & ~0x9E00u) <= 0x7Fu && (p & 3u) != 3u && ((p & 0x200u) == 0u || (p & 0x18u) <= 0x08u) &&
                !(punc && (cjk || (p & 3u) != 0u)) && cjk == han_tables && punc == punc_tables;
     }
     case TOKS_TMPL_O200K: {
         int contr_ok = (p & 3u) == 0u || (p & 3u) == 2u;
         int digits_ok = (p & 0x18u) == 0u || (p & 0x18u) == 0x08u;
-        int other_ok = (p & ~(uint32_t)0xD19Bu) == 0u;
-        int han = (p & 0x80u) != 0u, punc = (p & 0x1000u) != 0u, r2l = (p & 0x4000u) != 0u, flint = (p & 0x8000u) != 0u;
-        int punc_ok = !punc || ((p & (0x82u | 0x4000u | 0x8000u)) == 0u && (p & 0x100u) != 0u);
-        int r2l_ok = !r2l || (p & (0x08u | 0x80u | 0x8000u)) == 0u;
+        int other_ok = (p & ~(uint32_t)0x719Bu) == 0u;
+        int han = (p & 0x80u) != 0u, punc = (p & TOKS_TP_PUNC_CUT) != 0u;
+        int r2l = (p & TOKS_TP_R2L_DIGITS) != 0u, flint = (p & TOKS_TP_FLINT) != 0u;
+        int punc_ok = !punc || ((p & (0x82u | TOKS_TP_R2L_DIGITS | TOKS_TP_FLINT)) == 0u && (p & 0x100u) != 0u);
+        int r2l_ok = !r2l || (p & (0x08u | 0x80u | TOKS_TP_FLINT)) == 0u;
         int flint_ok = !flint || (p & 0x180u) == 0x180u;
         return contr_ok && digits_ok && other_ok && punc_ok && r2l_ok && flint_ok && !marks &&
                han == han_tables && punc == punc_tables;

@@ -52,9 +52,7 @@ uint64_t toks_k3_scan_cl100k_c(const toks_tables *t, toks_k3_args *a)
         /* rationale: docs/notes/c-core.md §k3_c.c.2 */
         uint32_t cp1 = 0, l1 = 0;
         uint8_t bc1 = 0, bb1 = 0xFFu;          /* no second atom: matches no base class */
-        if (p1 < len && ((contr != TOKS_TP_CONTR_NONE && cp == 0x27u) ||
-                         (lprefix_any && (bb == TOKS_C_P || bb == TOKS_C_WS)) ||
-                         cp == 0x20u)) {
+        if (p1 < len && ((lprefix_any && (bb == TOKS_C_P || bb == TOKS_C_WS)) || cp == 0x20u)) {
             bc1 = toks_k3_atom(t, text + p1, len - p1, &cp1, &l1, 0u);
             if ((uint8_t)(bc1 & cjk_bit) == h0 && (!punc_cut || !toks_k3_punc(cp1, bc1))) {
                 bb1 = (uint8_t)(bc1 & TOKS_C_BASE_MASK);
@@ -62,42 +60,8 @@ uint64_t toks_k3_scan_cl100k_c(const toks_tables *t, toks_k3_args *a)
         }
 
         /* A1 contractions: c is U+0027 and the next one or two atoms match (§3). */
-        if (contr != TOKS_TP_CONTR_NONE && cp == 0x27u && p1 < len) {
-            if (contr == TOKS_TP_CONTR_CS) {
-                if (cp1 == 0x73u || cp1 == 0x74u || cp1 == 0x6Du || cp1 == 0x64u) {
-                    end = p1 + l1;                      /* 's 't 'm 'd */
-                    goto piece;
-                }
-                if (p1 + l1 < len) {
-                    uint32_t cp2, l2;
-                    toks_k3_atom(t, text + p1 + l1, len - p1 - l1, &cp2, &l2, 0u);
-                    if ((cp1 == 0x72u && cp2 == 0x65u) || (cp1 == 0x76u && cp2 == 0x65u) ||
-                        (cp1 == 0x6Cu && cp2 == 0x6Cu)) {
-                        end = p1 + l1 + l2;             /* 're 've 'll */
-                        goto piece;
-                    }
-                }
-            } else {
-                /* CI: the ascii cases plus U+017F, the only non-ascii (?i) fold onto a contraction
-                 * letter (docs/unicode.md); its class carries TOKS_C_FOLD_S. */
-                if (cp1 == 0x73u || cp1 == 0x53u || cp1 == 0x74u || cp1 == 0x54u ||
-                    cp1 == 0x6Du || cp1 == 0x4Du || cp1 == 0x64u || cp1 == 0x44u ||
-                    (bc1 & TOKS_C_FOLD_S) != 0u) {
-                    end = p1 + l1;                      /* 's 'S 't 'T 'm 'M 'd 'D 'ſ */
-                    goto piece;
-                }
-                if (p1 + l1 < len) {
-                    uint32_t cp2, l2;
-                    toks_k3_atom(t, text + p1 + l1, len - p1 - l1, &cp2, &l2, 0u);
-                    if (((cp1 == 0x72u || cp1 == 0x52u) && (cp2 == 0x65u || cp2 == 0x45u)) ||
-                        ((cp1 == 0x76u || cp1 == 0x56u) && (cp2 == 0x65u || cp2 == 0x45u)) ||
-                        ((cp1 == 0x6Cu || cp1 == 0x4Cu) && (cp2 == 0x6Cu || cp2 == 0x4Cu))) {
-                        end = p1 + l1 + l2;             /* 're 'RE ... 'll 'LL */
-                        goto piece;
-                    }
-                }
-            }
-        }
+        end = toks_k3_contr(t, text, len, pos, contr);
+        if (end > pos) { goto piece; }
 
         /* A2 letters: c is L, or c is an admitted prefix and c1 is L. The prefix class is exactly
          * [^\r\n\p{L}\p{N}] = P ∪ WS (LPREFIX_ANY), or U+0020 only (gpt-2). */

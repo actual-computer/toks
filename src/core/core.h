@@ -186,6 +186,16 @@ static inline uint32_t toks_utf8_len(const uint8_t *p, uint64_t avail)
     return 4u;
 }
 
+/* ByteLevel piece alignment (hf offsets): a byte cut inside a valid UTF-8 char ends at that char's end */
+static inline uint64_t toks_utf8_char_end(const uint8_t *t, uint64_t len, uint64_t e)
+{
+    if (e >= len || (t[e] & 0xC0u) != 0x80u) { return e; }
+    uint64_t s = e - 1u;
+    while (s > 0u && e - s < 3u && (t[s] & 0xC0u) == 0x80u) { s--; }   /* bound: 3 */
+    uint32_t k = toks_utf8_len(t + s, len - s);
+    return (k != 0u && s + k > e) ? s + k : e;
+}
+
 /* one more byte of a utf-8 run (unicode §3.9 table 3-7): 0 when no extension of the bytes so far is
  * well-formed; need = the continuation bytes the last char still needs, [lo, hi] the next byte's range */
 typedef struct toks_u8 { uint32_t need; uint8_t lo, hi; } toks_u8;

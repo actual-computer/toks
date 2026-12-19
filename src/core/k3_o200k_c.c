@@ -25,6 +25,13 @@ static inline int toks_o2_is_x(uint32_t cp, uint8_t bc)
            (cp < 0x80u && (cp < 9u || cp - 14u < 18u || cp == 127u));
 }
 
+/* 1 when (cp, bc) belongs to O3 punctuation (excluding PUNC_CUT and flint X/mark/CJK atoms) */
+static inline int toks_o2_is_p(uint32_t cp, uint8_t bc, int punc, int flint)
+{
+    return (bc & TOKS_C_BASE_MASK) == TOKS_C_P && !(punc && toks_k3_punc(cp, bc)) &&
+           !(flint && (toks_o2_is_x(cp, bc) || (bc & (TOKS_C_MARK | TOKS_C_HAN)) != 0u));
+}
+
 /* end of the maximal run of atoms whose class has the flag bit f (TOKS_C_LOWER, TOKS_C_HAN) from `from`. */
 static uint64_t toks_o2_flag_run(const toks_tables *t, const uint8_t *text, uint64_t len,
                                  uint64_t from, uint8_t f, uint8_t strip)
@@ -34,33 +41,6 @@ static uint64_t toks_o2_flag_run(const toks_tables *t, const uint8_t *text, uint
         uint32_t cp, k;
         if ((toks_k3_atom(t, text + e, len - e, &cp, &k, strip) & f) == 0u) { break; }
         e += k;
-    }
-    return e;
-}
-
-/* K(e): the end of the contraction suffix at e, or e itself when there is none (o200k.md §3:
- * (?i:'s|'t|'re|'ve|'m|'ll|'d) -- the ascii cases plus U+017F, whose class carries TOKS_C_FOLD_S). */
-static uint64_t toks_o2_contr(const toks_tables *t, const uint8_t *text, uint64_t len, uint64_t e,
-                              uint32_t contr)
-{
-    if (contr == TOKS_TP_CONTR_NONE || e + 1u >= len || text[e] != 0x27u) { return e; }
-    uint64_t p1 = e + 1u;                               /* ' is one byte */
-    uint32_t cp1, l1;
-    uint8_t c1 = toks_k3_atom(t, text + p1, len - p1, &cp1, &l1, 0u);
-    if (cp1 == 0x73u || cp1 == 0x53u || cp1 == 0x74u || cp1 == 0x54u ||
-        cp1 == 0x6Du || cp1 == 0x4Du || cp1 == 0x64u || cp1 == 0x44u ||
-        (c1 & (TOKS_C_BASE_MASK | TOKS_C_FOLD_S)) == (TOKS_C_L | TOKS_C_FOLD_S)) {
-        return p1 + l1;                                 /* 's 'S 't 'T 'm 'M 'd 'D 'ſ */
-    }
-    uint64_t p2 = p1 + l1;
-    if (p2 < len) {
-        uint32_t cp2, l2;
-        toks_k3_atom(t, text + p2, len - p2, &cp2, &l2, 0u);
-        if (((cp1 == 0x72u || cp1 == 0x52u) && (cp2 == 0x65u || cp2 == 0x45u)) ||
-            ((cp1 == 0x76u || cp1 == 0x56u) && (cp2 == 0x65u || cp2 == 0x45u)) ||
-            ((cp1 == 0x6Cu || cp1 == 0x4Cu) && (cp2 == 0x6Cu || cp2 == 0x4Cu))) {
-            return p2 + l2;                             /* 're 'RE ... 'll 'LL */
-        }
     }
     return e;
 }
@@ -75,18 +55,13 @@ static uint64_t toks_o2_case(const toks_tables *t, const uint8_t *text, uint64_t
         uint32_t cp;
         if ((cu & TOKS_C_LOWER) != 0u) { lastlo = u + k; }
         u += k;
-        cu = 0u;                                        /* the atom at u (0: none) */
-        if (u < len) { cu = toks_k3_atom(t, text + u, len - u, &cp, &k, strip); }
+        cu = u < len ? toks_k3_atom(t, text + u, len - u, &cp, &k, strip) : 0u;
     }
     if ((cu & TOKS_C_LOWER) != 0u) {                    /* L1: [UP]* then the LO run from u (the atom at u is LO) */
-        return toks_o2_contr(t, text, len, toks_o2_flag_run(t, text, len, u + k, TOKS_C_LOWER, strip), contr);
+        return toks_k3_contr(t, text, len, toks_o2_flag_run(t, text, len, u + k, TOKS_C_LOWER, strip), contr);
     }
-    if (lastlo != 0u) {                                 /* L1: [UP]* gives back to the last LO atom */
-        return toks_o2_contr(t, text, len, lastlo, contr);
-    }
-    if (u > s) {                                        /* L2: [UP]+, the LO run from u is empty here */
-        *l2 = toks_o2_contr(t, text, len, u, contr);
-    }
+    if (lastlo != 0u) { return toks_k3_contr(t, text, len, lastlo, contr); }   /* L1: give back to last LO */
+    if (u > s) { *l2 = toks_k3_contr(t, text, len, u, contr); }                /* L2: [UP]+ */
     return 0;
 }
 
@@ -224,8 +199,7 @@ uint64_t toks_k3_scan_o200k_c(const toks_tables *t, toks_k3_args *a)
         }
         if (bb == TOKS_C_P) {
             end = p1;
-        } else if (cp == 0x20u && bb1 == TOKS_C_P && !(punc && toks_k3_punc(cp1, bc1)) &&
-                   !(flint && (toks_o2_is_x(cp1, bc1) || (bc1 & (TOKS_C_MARK | TOKS_C_HAN)) != 0u))) {
+        } else if (cp == 0x20u && bb1 == TOKS_C_P && toks_o2_is_p(cp1, bc1, punc, flint)) {
             end = p1 + l1;
         } else {
             goto ws;                                    /* c is WS or NL: O4/O5/O6 */
@@ -233,8 +207,7 @@ uint64_t toks_k3_scan_o200k_c(const toks_tables *t, toks_k3_args *a)
         while (end < len) {                             /* bound: len - end */
             uint32_t cpx, kx;
             uint8_t bx = toks_k3_atom(t, text + end, len - end, &cpx, &kx, strip);
-            if ((bx & TOKS_C_BASE_MASK) != TOKS_C_P || (punc && toks_k3_punc(cpx, bx)) ||
-                (flint && (toks_o2_is_x(cpx, bx) || (bx & (TOKS_C_MARK | TOKS_C_HAN)) != 0u))) { break; }
+            if (!toks_o2_is_p(cpx, bx, punc, flint)) { break; }
             end += kx;
         }
         while (end < len && (text[end] == 0x0Du || text[end] == 0x0Au || text[end] == slash)) {

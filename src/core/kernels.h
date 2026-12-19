@@ -173,6 +173,25 @@ static inline int toks_k3_punc(uint32_t cp, uint8_t bc)
     return (bc & TOKS_C_HAN) != 0u || (cp - 0x21u < 0x5Eu && (bc & TOKS_C_BASE_MASK) == TOKS_C_P);
 }
 
+/* contraction match at e (kernels.md §3 A1, o200k.md §3): 's 't 're 've 'm 'll 'd (CS, or CI plus U+017F) */
+static inline uint64_t toks_k3_contr(const toks_tables *t, const uint8_t *text, uint64_t len, uint64_t e, uint32_t contr)
+{
+    if (contr == TOKS_TP_CONTR_NONE || e + 1u >= len || text[e] != 0x27u) { return e; }
+    uint32_t m = contr == TOKS_TP_CONTR_CI ? 0x20u : 0u, cp1, l1, cp2, l2;
+    uint8_t c1 = toks_k3_atom(t, text + e + 1u, len - e - 1u, &cp1, &l1, 0u);
+    uint32_t f1 = cp1 | m;
+    if (f1 == 0x73u || f1 == 0x74u || f1 == 0x6Du || f1 == 0x64u ||
+        (m != 0u && (c1 & (TOKS_C_BASE_MASK | TOKS_C_FOLD_S)) == (TOKS_C_L | TOKS_C_FOLD_S))) {
+        return e + 1u + l1;
+    }
+    if (e + 1u + l1 < len) {
+        toks_k3_atom(t, text + e + 1u + l1, len - e - 1u - l1, &cp2, &l2, 0u);
+        uint32_t f2 = cp2 | m;
+        if (((f1 == 0x72u || f1 == 0x76u) && f2 == 0x65u) || (f1 == 0x6Cu && f2 == 0x6Cu)) { return e + 1u + l1 + l2; }
+    }
+    return e;
+}
+
 /* rationale: docs/notes/c-core.md §kernels.h.4; p: cl100k's DIGIT_CUT (A8), NL_CUT (A9) and GB_SP (A10) bits, and
  * bit 7: an atom with class bit 7 after the run ends the input too (dsv3's D5: its CJK bit) */
 static inline uint64_t toks_k3_ws(const toks_tables *t, const uint8_t *text, uint64_t len, uint64_t pos,
