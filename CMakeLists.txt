@@ -23,7 +23,9 @@
 #   macos universal     CMAKE_OSX_ARCHITECTURES = arm64;x86_64: each slice gets its own isa's kernels
 #   windows x86-64      clang, clang-cl or mingw gcc (the .S files are GNU syntax: cl has no assembler for them),
 #                       and cl when TOKS_ASM_COMPILER names a clang-cl
-#   anything else       portable: cl, windows arm64, any other isa, any other os
+#   anything else       portable: cl, windows arm64, any other 64-bit little-endian isa, any other os
+# A 32-bit or big-endian target is not supported: an embedding project then gets no `toks` target (and a line in the
+# configure log), a build of toks itself an error.
 # libtoks_img (src/img) is not built here: the Makefile builds it.
 cmake_minimum_required(VERSION 3.16)
 
@@ -53,6 +55,22 @@ set(TOKS_LIBRARY_TYPE "${TOKS_LIBRARY_TYPE_DEFAULT}" CACHE STRING "STATIC, SHARE
 set_property(CACHE TOKS_LIBRARY_TYPE PROPERTY STRINGS STATIC SHARED OBJECT)
 option(TOKS_BUILD_TESTS "build tests/c and register them with ctest" ${TOKS_TOP_LEVEL})
 option(TOKS_WARNINGS "the Makefile's warning set as errors (cl: /W3, reported)" ${TOKS_WARNINGS_DEFAULT})
+
+# ---- targets toks cannot be built for -----------------------------------------------------------------------------
+# src/platform/compiler.h refuses them at compile time; here an embedding project gets no target instead of a broken
+# one (test it with `if (TARGET toks::toks)`), and a build of toks itself stops.
+set(TOKS_UNSUPPORTED "")
+if (CMAKE_SIZEOF_VOID_P AND NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
+    set(TOKS_UNSUPPORTED "a 32-bit target (the table layouts are for 8-byte pointers)")
+elseif (CMAKE_C_BYTE_ORDER STREQUAL "BIG_ENDIAN")        # CMake 3.20; before it the compile stops
+    set(TOKS_UNSUPPORTED "a big-endian target (the table formats and loads are little-endian)")
+endif()
+if (TOKS_UNSUPPORTED AND TOKS_TOP_LEVEL)
+    message(FATAL_ERROR "toks: cannot be built for ${TOKS_UNSUPPORTED}")
+elseif (TOKS_UNSUPPORTED)
+    message(STATUS "toks ${TOKS_VERSION}: not built: ${TOKS_UNSUPPORTED}")
+    return()
+endif()
 
 # ---- the compiler family ------------------------------------------------------------------------------------------
 # TOKS_CC: gnu (gcc, clang with the gnu driver), clangcl (clang with cl's command line) or msvc (cl)

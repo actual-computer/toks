@@ -12,6 +12,10 @@
 #if defined(__BYTE_ORDER__) && defined(__ORDER_LITTLE_ENDIAN__) && __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
 #  error "toks: big-endian targets are not supported (the table formats and loads are little-endian)"
 #endif
+/* layout.h pins the offsets of the tables and argument structs for 8-byte pointers (c and asm share them) */
+#if UINTPTR_MAX != UINT64_MAX
+#  error "toks: 32-bit targets are not supported (layout.h's struct offsets are for 8-byte pointers)"
+#endif
 
 /* TOKS_CC_ISO (a build may define it): take the ISO C spelling of everything below whatever the compiler is, so the
  * fallback every unknown compiler gets can be built and tested with a known one. */
