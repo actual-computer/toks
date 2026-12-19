@@ -289,6 +289,18 @@ def fx_drop_nfc():
     return j
 
 
+def fx_replace():
+    """Replace normalizer steps over byte-level bpe (nemotron 3.5 embed: "[" + U+200C -> "[" and "<" + U+200C -> "<", which
+    un-escape a control token's spelling into plain text: hf takes the added tokens out of the raw text first, so
+    "[\u200cINST]" is the text "[INST]", not the token). Each step runs over the last one's result; then a shrinking
+    step whose matches abut ("qq" -> "q") and a deleting one ("--" -> "")."""
+    rep = lambda a, b: {"type": "Replace", "pattern": {"String": a}, "content": b}
+    j = tokenizer(bpe_model(), [added("[INST]"), added("<|endoftext|>"), added("<|x|>", special=False)],
+                  {"type": "Sequence", "pretokenizers": [split(CL100K), bytelevel()]})
+    j["normalizer"] = {"type": "Sequence", "normalizers": [rep("[\u200c", "["), rep("<\u200c", "<"), rep("qq", "q"), rep("--", "")]}
+    return j
+
+
 def fx_trunc_pad():
     """truncation (Right, max_length 9) and Fixed padding (12, Right) over RobertaProcessing: the text's ids cut to
     max_length minus the template's two, then <pad> up to 12 (hf encode()'s order; docs/breadth.md §5)."""
@@ -386,7 +398,7 @@ FIXTURES = {"added_opts": fx_added_opts, "spell_removed": fx_spell_removed, "spe
             "pp_shapes": fx_pp_shapes, "pp_notype": fx_pp_notype, "dup_added": fx_dup_added,
             "drop_gpt2": fx_drop_gpt2, "drop_nfc": fx_drop_nfc, "drop_unk": lambda: fx_drop_unk(False),
             "drop_unk_fuse": lambda: fx_drop_unk(True), "drop_im": fx_drop_im, "trunc_pad": fx_trunc_pad,
-            "trunc_left": fx_trunc_left, "digits_gpt2": fx_digits_gpt2, "digits_p16": fx_digits_p16, "gen_falcon": fx_gen_falcon,
+            "trunc_left": fx_trunc_left, "replace": fx_replace, "digits_gpt2": fx_digits_gpt2, "digits_p16": fx_digits_p16, "gen_falcon": fx_gen_falcon,
             "gen_behaviors": fx_gen_behaviors, "gen_groups": fx_gen_groups, "gen_bytes": fx_gen_bytes, "holes": fx_holes}
 FIXTURES.update({k: (lambda k=k: fx_tmpl_chains()[k]) for k in ("tmpl_p20", "tmpl_p21", "tmpl_p22", "tmpl_p25")})
 
@@ -413,6 +425,10 @@ HAND = [
     "\u00e9x x\u00e9x \u00e9xx hello\u00e9world helloworld hello\u00c3world a\u00e9b ab \x04\x04 \x04 \x04\x04\x04",
     "hello\u00e9world", "x\nhello\u00e9world\nhello\u00e9worlds\n\u00e9x\n\u00e9xx", "\x04\x04", "\x04\x04\x04\x04",
     "\r", "\u00e9", " \x0b", "\x0b ", "<|endoftext|>\x04<|x|>\r\u00e9",
+    # Replace steps (replace): escaped control-token spellings, a step's result under the next step, abutting matches
+    "[\u200cINST] [INST] <\u200c|endoftext|> <|endoftext|>", "[\u200c", "a[\u200c", "\u200c[ <\u200c", "[\u200c\u200cINST]",
+    "[<\u200c\u200c <[\u200c\u200c", "<\u200c<\u200c[\u200c[\u200c", "qqqq qqq q-- ---- --- -q-q-", "hello[\u200cworld<\u200c|x|> <|x|>",
+    "[\u200b [\u200d", "x[\u200cINST][INST][\u200cINST]y", "q[\u200cq--q<\u200cq",
     # digits as hard cuts (digits_gpt2): whitespace runs before a digit, the 13 newer numerics, other N
     "a 1", "a  1", "a   1b", "x\t\t2", "1 2  3   4", "\U00011de0\U00011de1 a", " \U00016ff4", "x  \U00011de5y",
     "12345678", "call(1, 2)", "v1.2.3", "price: $1,234.56", "a\n\n1", "\u0663\u0663 \u0663", "\u00b2\u00b3 x",

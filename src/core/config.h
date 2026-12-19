@@ -100,6 +100,9 @@ typedef struct toks_config {
                                     * still picks ids-as-rank when the merged ids rise strictly). */
     uint8_t   rsv;
 
+    toks_rep  rep[4];              /* the normalizer's Replace steps, in order (n_rep of them; never with nfc) */
+    uint32_t  n_rep;
+
     const toks_pattern *pattern;   /* NULL: no split (ByteLevel use_regex=false: one piece per segment) */
     const struct toks_gen *gen;    /* else, a chain no template compiles: gen.c's program (parse memory), its size */
     uint64_t gen_bytes;
