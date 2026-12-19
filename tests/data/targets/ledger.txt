@@ -130,6 +130,6 @@ pre-youtu        gx-youtu-2b            2885591ad59de23306329eb64e179951e6f21ea1
 pre-raon         gx-raon-mini           47752d33008f5dd7cc91d875f1b798d1f1ad8f6a0e84aac9e67cbb49f9da16af compiles
 pre-superbpe     gx-olmo2-superbpe      c59b266e1dc9a768b2d69493c3f6eb3e46db7deb723411c958fe65ee06c28533 compiles
 pre-granite-97m  bpe-granite-emb-97m    4f2842d568e2724370aec203652a42ac783c7937f8347a1a2cc7506d71f1582f compiles
-pre-afmoe        rf-trinity             606b0740c5d8940dbee3268e05beaa3e34f4e43bc7df153681122f8fcc78e134 refused a group other than
+pre-afmoe        rf-trinity             606b0740c5d8940dbee3268e05beaa3e34f4e43bc7df153681122f8fcc78e134 compiles
 pre-jina-v1-en   rf-jina-rerank-v1-tiny 0046da43cc8c424b317f56b092b0512aaaa65c4f925d2f16af9d9eeb4d0ef902 refused normalizer NFC
 pre-minerva-7b   rf-minerva-7b          57d3a8009b39c0e745974f13953af40b6b2852cdb32470130e82d23d10f647db refused ByteLevel add_prefix_space=true

@@ -51,6 +51,8 @@
 #define S_DM     112            /* dsv3 block: the ascii bytes 20-7E */
 #define S_DX     120            /* dsv3 block: the ascii X bytes 00-08 0E-1F 7F */
 #define S_DA     128            /* dsv3 block: the ascii letters */
+#define S_AH2    S_TAILS        /* dsv3 block (AFMOE): 0x86 Thai (S_TAILS unused by dsv3) */
+#define S_AH3    136            /* dsv3 block (AFMOE): 0x87 Hangul */
 #define LOCALS_N 144
 #define K3_TF_CJK TOKS_TF_CJK_D         /* U+4E00..U+9EFF atoms: Han letters */
 #define S_CJK    S_AH
@@ -272,11 +274,11 @@
   .elseif ((\c) & 0x80) != 0
     .if ((\c) & 7) == 1
         .byte   FR + S_AH
-#if !K3_DSV3
     .elseif (\c) == 0x86
         .byte   FR + S_AH2
     .elseif (\c) == 0x87
         .byte   FR + S_AH3
+#if !K3_DSV3
     .elseif (\c) == 0xA6
         .byte   FR + S_AH4
 #endif
@@ -640,8 +642,7 @@ FUNC K3_FN
         ldr     x24, [x19, #K3_CAP]
         add     x24, x23, x24, lsl #2
 #if K3_DSV3
-        ldr     w28, [x0, #TT_FLAGS]
-        lsl     x28, x28, #32
+        ldr     x28, [x0, #TT_TMPL_PARAMS]      /* tmpl_params (0 or TOKS_TP_AFMOE), flags */
         orr     x28, x28, #TOKS_TP_NO_SLASH     /* dsv3.md §4: o200k's variant without contractions */
 #else
         ldr     x28, [x0, #TT_TMPL_PARAMS]      /* tmpl_params, flags (adjacent u32) */
@@ -722,9 +723,9 @@ L(classify):
         str     xzr, SLOT(S_AB)
         str     xzr, SLOT(S_AM)
         str     xzr, SLOT(S_AH)
-#if !K3_DSV3
         str     xzr, SLOT(S_AH2)
         str     xzr, SLOT(S_AH3)
+#if !K3_DSV3
         str     xzr, SLOT(S_AH4)
 #endif
 #else
@@ -755,7 +756,13 @@ L(blk_cut):                                     /* x1: the first atom the blocks
 #if K3_DSV3
         bic     x1, x1, x5
         ldr     x10, SLOT(S_AH)
-        bic     x1, x1, x10                     /* D5: an N or CJK atom ends the region, no give-back before it */
+        tst     x28, #TOKS_TP_AFMOE
+        b.eq    1f
+        ldr     x11, SLOT(S_AH2)
+        orr     x10, x10, x11
+        ldr     x11, SLOT(S_AH3)
+        orr     x10, x10, x11
+1:      bic     x1, x1, x10                     /* D5: an N or CJK/script atom ends the region, no give-back before it */
 #elif K3_O200K
         tst     x28, #TOKS_TP_YOUTU
         b.eq    1f
@@ -778,6 +785,7 @@ L(blk_cut):                                     /* x1: the first atom the blocks
 #if K3_O200K
         /* o200k.md §3 over the block (k3_avx2.inc's terms). ' and N wait in S_NNA and S_WNA. */
         str     x9, SLOT(S_NNA)
+        and     x5, x5, x0
         str     x5, SLOT(S_WNA)
         ldr     x3, SLOT(S_AU)
         and     x3, x3, x0
@@ -800,7 +808,19 @@ L(blk_cut):                                     /* x1: the first atom the blocks
         ldr     x1, SLOT(S_AH)
         and     x1, x1, x0
         str     x1, SLOT(S_AH)                  /* H */
-#if !K3_DSV3
+#if K3_DSV3
+        tst     x28, #TOKS_TP_AFMOE
+        b.eq    1f
+        ldr     x10, SLOT(S_AH2)
+        and     x10, x10, x0
+        str     x10, SLOT(S_AH2)
+        orr     x1, x1, x10
+        ldr     x10, SLOT(S_AH3)
+        and     x10, x10, x0
+        str     x10, SLOT(S_AH3)
+        orr     x1, x1, x10
+1:
+#else
         tst     x28, #TOKS_TP_YOUTU
         b.eq    1f
         ldr     x10, SLOT(S_AH2)
@@ -895,7 +915,17 @@ L(o2_btd):
         ldr     x0, SLOT(S_AH)
         bic     x0, x0, x0, lsl #1
         orr     x4, x4, x0                      /* Han run starts (O0) */
-#if !K3_DSV3
+#if K3_DSV3
+        tst     x28, #TOKS_TP_AFMOE
+        b.eq    1f
+        ldr     x0, SLOT(S_AH2)
+        bic     x0, x0, x0, lsl #1
+        orr     x4, x4, x0
+        ldr     x0, SLOT(S_AH3)
+        bic     x0, x0, x0, lsl #1
+        orr     x4, x4, x0
+1:
+#else
         tst     x28, #TOKS_TP_YOUTU
         b.eq    1f
         ldr     x0, SLOT(S_AH2)
@@ -1019,7 +1049,9 @@ L(o2_raon):                                     /* x0 V, x2 P_raw, x3 L0, x4 '/'
         orr     x4, x4, x1
         orr     x4, x4, x13                     /* R4 starts */
         orr     x4, x4, #1                      /* B */
-        and     x5, x5, x0                      /* N in play */
+#endif
+/* right-aligned 3-digit grouping on N (x5, masked to V), shared by Raon and AFMoE */
+L(o2_r3_dig):
         bic     x0, x5, x5, lsl #1              /* N run starts */
         cbz     x0, L(o2_raon_ws)
         orr     x4, x4, x0
@@ -1084,7 +1116,6 @@ L(o2_raon):                                     /* x0 V, x2 P_raw, x3 L0, x4 '/'
 L(o2_raon_ws):
         bic     x3, x6, x7                      /* S* */
         b       L(ddone)
-#endif
 #else
         tst     x28, #TOKS_TP_NL_CUT
         b.eq    1f
@@ -1161,6 +1192,10 @@ L(o2_raon_ws):
         bic     x6, x6, x0                      /* W* */
 #endif
 L(digits):                                      /* digits */
+#if K3_DSV3
+        tst     x28, #TOKS_TP_AFMOE
+        b.ne    L(o2_r3_dig)
+#endif
         bic     x0, x5, x5, lsl #1              /* N run starts */
         and     x2, x28, #TOKS_TP_DIGITS_MASK
         cbz     x2, L(d13)

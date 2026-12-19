@@ -451,7 +451,7 @@ const char *toks_tmpl_invalid(const toks_tables *t)
         }
         han = (p & (TOKS_TP_HAN | TOKS_TP_YOUTU | TOKS_TP_RAON)) != 0u;
     } else if (t->tmpl == TOKS_TMPL_DSV3) {
-        if (p != 0u) { return "template parameters: dsv3 takes none (docs/templates/dsv3.md)"; }
+        if (p != 0u && p != TOKS_TP_AFMOE) { return "template parameters: dsv3 takes none or AFMOE (docs/templates/dsv3.md)"; }
         dsv3 = 1;
     } else {
         return "template: unknown";
@@ -472,6 +472,12 @@ const char *toks_tmpl_invalid(const toks_tables *t)
     if (dsv3 != 0) {                                        /* the dsv3 byte (classes.h): bit 7 is CJK there */
         if ((toks_cls_cp(t, 0x4E00u) & TOKS_C_CJK) == 0u || (t->cls_ascii[0] & TOKS_C_BASE_MASK) != TOKS_C_X) {
             return "class tables: dsv3 without its classes (TOKS_CLASSES_DSV3)";
+        }
+        if (p == TOKS_TP_AFMOE && (toks_cls_cp(t, 0xAC00u) != 0x87u || toks_cls_cp(t, 0x0E01u) != 0x86u)) {
+            return "class tables: TOKS_TP_AFMOE without TOKS_CLASSES_AFMOE";
+        }
+        if (p == 0u && (toks_cls_cp(t, 0xAC00u) & TOKS_C_CJK) != 0u) {
+            return "class tables: AFMoE classes without TOKS_TP_AFMOE";
         }
         return NULL;
     }

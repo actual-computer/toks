@@ -112,6 +112,8 @@ uint64_t toks_k6_merge_avx2(const toks_tables *t, toks_k6_args *a);
 /* ---- the K3 c twins' readers (kernels.md §2-3; k3_c.c, k3_o200k_c.c) ---------------------------------- */
 uint8_t toks_class_plain(uint32_t cp);
 uint8_t toks_youtu_grp(uint32_t cp);
+uint8_t toks_dsv3_plain(uint32_t cp);
+uint8_t toks_afmoe_grp(uint32_t cp);
 
 /* rationale: docs/notes/c-core.md §kernels.h.3 */
 static inline uint8_t toks_k3_atom(const toks_tables *t, const uint8_t *p, uint64_t avail, uint32_t *cp,

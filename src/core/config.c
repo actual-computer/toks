@@ -112,6 +112,20 @@ const toks_pattern TOKS_PATTERN_DSV3 = {
     " ?[\\p{P}\\p{S}]+[\r\n]*|\\s*[\r\n]+|\\s+(?!\\S)|\\s+",
     0u, TOKS_TMPL_DSV3, TOKS_CLASSES_DSV3 };
 
+/* Trinity / AFMoE: Digits(false) + 3-step right-aligned \p{Nd} + 6-script Split + dsv3 regex + ByteLevel(false) */
+static const char *const TOKS_AFMOE_SPLITS[4] = {
+    "\\p{Nd}{1,510}(?=(?>\\p{Nd}{510})*(?:\\P{Nd}|$))|\\G\\p{Nd}{510}",
+    "\\A\\p{Nd}{1,2}(?=\\p{Nd}{3}+\\z)",
+    "\\A\\p{Nd}{3}|\\G\\p{Nd}{3}",
+    "(?:[\\u4E00-\\u9FFF\\u3040-\\u309F\\u30A0-\\u30FF\\u3400-\\u4DBF\\uf900-\\uFAFF\\uFF65-\\uFF9F\\u2F00-\\u2FDF]+|"
+    "[\\u0E00-\\u0E7F]+|[\\u0E80-\\u0EFF]+|[\\u1780-\\u17FF]+|[\\u1000-\\u109F\\uAA60-\\uAA7F\\uA9E0-\\uA9FF]+|"
+    "[\\uAC00-\\uD7AF\\u1100-\\u11FF]+)",
+};
+const toks_pattern TOKS_PATTERN_AFMOE = {
+    "[!\"#$%&'()*+,\\-./:;<=>?@\\[\\\\\\]^_`{|}~][A-Za-z]+|[^\r\n\\p{L}\\p{P}\\p{S}]?[\\p{L}\\p{M}]+|"
+    " ?[\\p{P}\\p{S}]+[\r\n]*|\\s*[\r\n]+|\\s+(?!\\S)|\\s+",
+    TOKS_TP_AFMOE, TOKS_TMPL_DSV3, TOKS_CLASSES_AFMOE };
+
 #define META_UTF8 "\xE2\x96\x81"   /* U+2581 */
 
 /* a json number whose value is exactly zero in any spelling (0, -0, 0.0, 0e7): every mantissa digit is 0 */
@@ -1085,6 +1099,14 @@ static int64_t bl_pretok(const jv *root, toks_config *cfg, toks_arena *ar, toks_
         toks_jstr(re[1], TOKS_PATTERN_SUPERBPE.regex)) {
         cfg->pattern = &TOKS_PATTERN_SUPERBPE;
         return 0;
+    }
+    if (n == 7u && g[0].kind == TOKS_GS_DIGITS && g[0].beh == TOKS_GB_CONTIGUOUS && z->kind == TOKS_GS_BYTELEVEL && !z->lit) {
+        int ok = 1;
+        for (uint32_t i = 1u; i < 6u; i++) {                    /* bound: 5 Split steps */
+            const char *want = i < 5u ? TOKS_AFMOE_SPLITS[i - 1u] : TOKS_DSV3_SPLITS[2];
+            if (re[i] == NULL || g[i].beh != TOKS_GB_ISOLATED || g[i].inv || !toks_jstr(re[i], want)) { ok = 0; break; }
+        }
+        if (ok) { cfg->pattern = &TOKS_PATTERN_AFMOE; return 0; }
     }
     while (k + 1u < n && re[k] != NULL && (g[k].beh == TOKS_GB_ISOLATED || (n == 2u && g[k].beh == TOKS_GB_REMOVED && g[k].inv)) &&
            (n != 4u || toks_jstr(re[k], TOKS_DSV3_SPLITS[k]))) {
