@@ -65,19 +65,37 @@ static uint64_t toks_o2_case(const toks_tables *t, const uint8_t *text, uint64_t
     return 0;
 }
 
+/* Youtu-LLM Step-1 segment end from pos: maximal run matching the group that starts at pos */
+static uint64_t youtu_seg_end(const uint8_t *text, uint64_t full_len, uint64_t pos)
+{
+    uint32_t k = toks_utf8_len(text + pos, full_len - pos);
+    uint8_t g0 = k > 1u ? toks_youtu_grp(toks_cp_decode(text + pos, k)) : 0u;
+    uint32_t want = g0 == 1u || g0 == 3u ? ((1u << 1) | (1u << 3)) : g0 == 2u ? ((1u << 2) | (1u << 3)) : (1u << g0);
+    uint64_t e = pos + (k != 0u ? k : 1u);
+    while (e < full_len) {                              /* bound: full_len - e */
+        k = toks_utf8_len(text + e, full_len - e);
+        uint8_t g = k > 1u ? toks_youtu_grp(toks_cp_decode(text + e, k)) : 0u;
+        if (((want >> g) & 1u) == 0u) { break; }
+        e += k != 0u ? k : 1u;
+    }
+    return e;
+}
+
 uint64_t toks_k3_scan_o200k_c(const toks_tables *t, toks_k3_args *a)
 {
     const uint8_t *text = a->text;
-    uint64_t len = a->len, pos = a->pos, cap = a->cap;
+    uint64_t full_len = a->len, len = full_len, pos = a->pos, cap = a->cap, seg_end = 0u;
     uint32_t *ends = a->ends;
     uint32_t contr = t->tmpl_params & TOKS_TP_CONTR_MASK;
     int digits1 = (t->tmpl_params & TOKS_TP_DIGITS_MASK) == TOKS_TP_DIGITS_1;
     int han = (t->tmpl_params & TOKS_TP_HAN) != 0u;
-    uint8_t strip = han ? (uint8_t)(TOKS_C_UPPER | TOKS_C_LOWER) : 0u;
+    int youtu = (t->tmpl_params & TOKS_TP_YOUTU) != 0u;
+    uint8_t strip = youtu ? 0xFFu : han ? (uint8_t)(TOKS_C_UPPER | TOKS_C_LOWER) : 0u;
     uint8_t slash = (t->tmpl_params & TOKS_TP_NO_SLASH) != 0u ? 0x0Du : 0x2Fu;   /* '/' or a repeat of CR */
     uint64_t n = 0;
 
-    while (pos < len && n < cap) {                      /* bound: min(pieces, cap) */
+    while (pos < full_len && n < cap) {                 /* bound: min(pieces, cap) */
+        if (youtu && pos >= seg_end) { seg_end = youtu_seg_end(text, full_len, pos); len = seg_end; }
         uint32_t cp, k1;
         uint8_t bc = toks_k3_atom(t, text + pos, len - pos, &cp, &k1, strip);
         uint8_t bb = (uint8_t)(bc & TOKS_C_BASE_MASK);

@@ -55,7 +55,10 @@
 #define K3_TF_CJK TOKS_TF_CJK_D         /* U+4E00..U+9EFF atoms: Han letters */
 #define S_CJK    S_AH
 #else
-#define LOCALS_N 112
+#define S_AH2    112            /* o200k block (YOUTU): 0x86 CJK punct */
+#define S_AH3    120            /* o200k block (YOUTU): 0x87 Hangul */
+#define S_AH4    128            /* o200k block (YOUTU): 0xA6 Bopomofo */
+#define LOCALS_N 144
 #define K3_TF_CJK TOKS_TF_CJK_B
 #define S_CJK    S_AB
 #endif
@@ -269,6 +272,14 @@
   .elseif ((\c) & 0x80) != 0
     .if ((\c) & 7) == 1
         .byte   FR + S_AH
+#if !K3_DSV3
+    .elseif (\c) == 0x86
+        .byte   FR + S_AH2
+    .elseif (\c) == 0x87
+        .byte   FR + S_AH3
+    .elseif (\c) == 0xA6
+        .byte   FR + S_AH4
+#endif
     .else
         .byte   0xFF
     .endif
@@ -711,6 +722,11 @@ L(classify):
         str     xzr, SLOT(S_AB)
         str     xzr, SLOT(S_AM)
         str     xzr, SLOT(S_AH)
+#if !K3_DSV3
+        str     xzr, SLOT(S_AH2)
+        str     xzr, SLOT(S_AH3)
+        str     xzr, SLOT(S_AH4)
+#endif
 #else
         str     xzr, SLOT(S_AM)
 #endif
@@ -740,7 +756,19 @@ L(blk_cut):                                     /* x1: the first atom the blocks
         bic     x1, x1, x5
         ldr     x10, SLOT(S_AH)
         bic     x1, x1, x10                     /* D5: an N or CJK atom ends the region, no give-back before it */
-#elif !K3_O200K
+#elif K3_O200K
+        tst     x28, #TOKS_TP_YOUTU
+        b.eq    1f
+        ldr     x10, SLOT(S_AH)
+        ldr     x11, SLOT(S_AH2)
+        orr     x10, x10, x11
+        ldr     x11, SLOT(S_AH3)
+        orr     x10, x10, x11
+        ldr     x11, SLOT(S_AH4)
+        orr     x10, x10, x11
+        bic     x1, x1, x10                     /* Youtu Step 1: H groups end the G0 region, no O5 give-back */
+1:
+#else
         tst     x28, #TOKS_TP_DIGIT_CUT
         csel    x10, x5, xzr, ne
         bic     x1, x1, x10                     /* A8: an N atom ends the regex's input, no give-back before it */
@@ -772,6 +800,23 @@ L(blk_cut):                                     /* x1: the first atom the blocks
         ldr     x1, SLOT(S_AH)
         and     x1, x1, x0
         str     x1, SLOT(S_AH)                  /* H */
+#if !K3_DSV3
+        tst     x28, #TOKS_TP_YOUTU
+        b.eq    1f
+        ldr     x10, SLOT(S_AH2)
+        and     x10, x10, x0
+        str     x10, SLOT(S_AH2)
+        orr     x1, x1, x10
+        ldr     x10, SLOT(S_AH3)
+        and     x10, x10, x0
+        str     x10, SLOT(S_AH3)
+        orr     x1, x1, x10
+        ldr     x10, SLOT(S_AH4)
+        and     x10, x10, x0
+        str     x10, SLOT(S_AH4)
+        orr     x1, x1, x10
+1:
+#endif
         orr     x1, x1, x3
         orr     x1, x1, x5
         orr     x1, x1, x6
@@ -846,6 +891,20 @@ L(o2_btd):
         ldr     x0, SLOT(S_AH)
         bic     x0, x0, x0, lsl #1
         orr     x4, x4, x0                      /* Han run starts (O0) */
+#if !K3_DSV3
+        tst     x28, #TOKS_TP_YOUTU
+        b.eq    1f
+        ldr     x0, SLOT(S_AH2)
+        bic     x0, x0, x0, lsl #1
+        orr     x4, x4, x0
+        ldr     x0, SLOT(S_AH3)
+        bic     x0, x0, x0, lsl #1
+        orr     x4, x4, x0
+        ldr     x0, SLOT(S_AH4)
+        bic     x0, x0, x0, lsl #1
+        orr     x4, x4, x0
+1:
+#endif
         ldr     x5, SLOT(S_WNA)                 /* N */
         bic     x3, x6, x7                      /* S */
         b       L(digits)

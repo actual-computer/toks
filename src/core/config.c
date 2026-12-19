@@ -72,6 +72,17 @@ const toks_pattern TOKS_PATTERN_P20 = {
 const toks_pattern TOKS_PATTERN_SUPERBPE = {
     "(?=(\\d{3})+(?!\\d))", TOKS_TP_DIGITS_R3, TOKS_TMPL_CL100K, TOKS_CLASSES_DIGITS | TOKS_CLASSES_ND };
 
+/* Youtu-LLM: [Split(Isolated, Hangul|CJK-punct|Bopomofo|CJK+Kana), Split(Isolated, o200k digits_1), ByteLevel(false)] */
+static const char TOKS_YOUTU_S0[] =
+    "\\p{Hangul}+|[\xEF\xBC\x81\xE2\x80\xA6\xE2\x80\x9C\xE2\x80\x9D\xE2\x80\x98\xE2\x80\x99\xE2\x80\x94"
+    "\xEF\xBC\x9A\xEF\xBC\x9B\xEF\xBC\x8C\xE3\x80\x81-\xE3\x80\xBF\xEF\xB8\xB0-\xEF\xB9\x8F]+"
+    "|[\xE3\x84\x85-\xE3\x84\xAF]+|[\xE4\xB8\x80-\xE9\xBE\xA5\xE3\x81\x80-\xE3\x82\x9F\xE3\x82\xA0-\xE3\x83\xBF]+";
+const toks_pattern TOKS_PATTERN_YOUTU = {
+    "[^\\r\\n\\p{L}\\p{N}]?[\\p{Lu}\\p{Lt}\\p{Lm}\\p{Lo}\\p{M}]*[\\p{Ll}\\p{Lm}\\p{Lo}\\p{M}]+(?i:'s|'t|'re|'ve|'m|'ll|'d)?"
+    "|[^\\r\\n\\p{L}\\p{N}]?[\\p{Lu}\\p{Lt}\\p{Lm}\\p{Lo}\\p{M}]+[\\p{Ll}\\p{Lm}\\p{Lo}\\p{M}]*(?i:'s|'t|'re|'ve|'m|'ll|'d)?"
+    "|\\p{N}| ?[^\\s\\p{L}\\p{N}]+[\\r\\n/]*|\\s*[\\r\\n]+|\\s+(?!\\S)|\\s+",
+    TOKS_TP_CONTR_CI | TOKS_TP_DIGITS_1 | TOKS_TP_YOUTU, TOKS_TMPL_O200K, TOKS_CLASSES_YOUTU };
+
 /* kimi: tokenization_kimi.py's pat_str (its eight lines joined by '|'; tiktoken.c checks the file holds them) */
 const toks_pattern TOKS_PATTERN_KIMI = {
     "[\\p{Han}]+"
@@ -1077,6 +1088,10 @@ static int64_t bl_pretok(const jv *root, toks_config *cfg, toks_arena *ar, toks_
         if (n == 4u) { cfg->pattern = &TOKS_PATTERN_DSV3; return 0; }
         if (n == 3u && toks_jstr(re[0], TOKS_DSV3_SPLITS[0]) && toks_jstr(re[1], TOKS_PATTERN_P16.regex)) {
             cfg->pattern = &TOKS_PATTERN_P16;
+            return 0;
+        }
+        if (n == 3u && toks_jstr(re[0], TOKS_YOUTU_S0) && toks_jstr(re[1], TOKS_PATTERN_YOUTU.regex)) {
+            cfg->pattern = &TOKS_PATTERN_YOUTU;
             return 0;
         }
         for (uint32_t i = 0; n == 2u && i < TOKS_PATTERNS_N; i++) {   /* bound: TOKS_PATTERNS_N */

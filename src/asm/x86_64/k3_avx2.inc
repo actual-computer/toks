@@ -52,7 +52,10 @@
 #define K3_TF_CJK TOKS_TF_CJK_D /* U+4E00..U+9EFF atoms: Han letters */
 #define S_CJK    S_AH
 #else
-#define LOCALS   144
+#define S_AH2    144    /* o200k block (YOUTU): 0x86 CJK punct */
+#define S_AH3    152    /* o200k block (YOUTU): 0x87 Hangul */
+#define S_AH4    160    /* o200k block (YOUTU): 0xA6 Bopomofo */
+#define LOCALS   176
 #define K3_TF_CJK TOKS_TF_CJK_B /* CJK / hangul atoms: letters in both case groups */
 #define S_CJK    S_AB
 #endif
@@ -333,6 +336,14 @@ DATA \name
   .elseif ((\c) & 0x80) != 0
     .if ((\c) & 7) == 1
         .byte   S_AH
+#if !K3_DSV3
+    .elseif (\c) == 0x86
+        .byte   S_AH2
+    .elseif (\c) == 0x87
+        .byte   S_AH3
+    .elseif (\c) == 0xA6
+        .byte   S_AH4
+#endif
     .else
         .byte   0xFF
     .endif
@@ -517,6 +528,11 @@ L(classify):
         mov     qword ptr [rsp + S_AB], rcx
         mov     qword ptr [rsp + S_AM], rcx
         mov     qword ptr [rsp + S_AH], rcx
+#if !K3_DSV3
+        mov     qword ptr [rsp + S_AH2], rcx
+        mov     qword ptr [rsp + S_AH3], rcx
+        mov     qword ptr [rsp + S_AH4], rcx
+#endif
 #else
         mov     qword ptr [rsp + S_AM], 0
 #endif
@@ -548,7 +564,16 @@ L(blk_cut):                                     /* rcx: the first atom the block
         andn    rcx, rdi, rcx
         mov     rbp, qword ptr [rsp + S_AH]
         andn    rcx, rbp, rcx                   /* D5: an N or CJK atom ends the region, no give-back before it */
-#elif !K3_O200K
+#elif K3_O200K
+        test    byte ptr [rsp + S_PARAM + 1], TOKS_TP_YOUTU >> 8
+        jz      1f
+        mov     rbp, qword ptr [rsp + S_AH]
+        or      rbp, qword ptr [rsp + S_AH2]
+        or      rbp, qword ptr [rsp + S_AH3]
+        or      rbp, qword ptr [rsp + S_AH4]
+        andn    rcx, rbp, rcx                   /* Youtu Step 1: H groups end the G0 region, no O5 give-back */
+1:
+#else
         test    byte ptr [rsp + S_PARAM + 1], TOKS_TP_DIGIT_CUT >> 8
         jz      1f
         andn    rcx, rdi, rcx                   /* A8: an N atom ends the regex's input, no give-back before it */
@@ -582,6 +607,23 @@ L(blk_cut):                                     /* rcx: the first atom the block
         mov     rcx, qword ptr [rsp + S_AH]
         and     rcx, rax
         mov     qword ptr [rsp + S_AH], rcx     /* H */
+#if !K3_DSV3
+        test    byte ptr [rsp + S_PARAM + 1], TOKS_TP_YOUTU >> 8
+        jz      1f
+        mov     rdx, qword ptr [rsp + S_AH2]
+        and     rdx, rax
+        mov     qword ptr [rsp + S_AH2], rdx
+        or      rcx, rdx
+        mov     rdx, qword ptr [rsp + S_AH3]
+        and     rdx, rax
+        mov     qword ptr [rsp + S_AH3], rdx
+        or      rcx, rdx
+        mov     rdx, qword ptr [rsp + S_AH4]
+        and     rdx, rax
+        mov     qword ptr [rsp + S_AH4], rdx
+        or      rcx, rdx
+1:
+#endif
         or      rcx, rbp
         or      rcx, rdi
         or      rcx, r8
@@ -669,6 +711,23 @@ L(o2_btd):
         lea     rcx, [rax + rax]
         andn    rax, rcx, rax
         or      rsi, rax                        /* Han run starts (O0) */
+#if !K3_DSV3
+        test    byte ptr [rsp + S_PARAM + 1], TOKS_TP_YOUTU >> 8
+        jz      1f
+        mov     rax, qword ptr [rsp + S_AH2]
+        lea     rcx, [rax + rax]
+        andn    rax, rcx, rax
+        or      rsi, rax
+        mov     rax, qword ptr [rsp + S_AH3]
+        lea     rcx, [rax + rax]
+        andn    rax, rcx, rax
+        or      rsi, rax
+        mov     rax, qword ptr [rsp + S_AH4]
+        lea     rcx, [rax + rax]
+        andn    rax, rcx, rax
+        or      rsi, rax
+1:
+#endif
         mov     rdi, qword ptr [rsp + S_WNA]    /* N */
         andn    rbp, r9, r8                     /* S */
         jmp     L(digits)

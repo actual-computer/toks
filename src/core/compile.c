@@ -444,10 +444,11 @@ const char *toks_tmpl_invalid(const toks_tables *t)
             return "template parameters: undefined for cl100k (kernels.md §3)";
         }
     } else if (t->tmpl == TOKS_TMPL_O200K) {
-        if ((p & ~(uint32_t)(TOKS_TP_CONTR_CI | TOKS_TP_DIGITS_1 | TOKS_TP_HAN | TOKS_TP_NO_SLASH)) != 0u) {
+        if ((p & ~(uint32_t)(TOKS_TP_CONTR_CI | TOKS_TP_DIGITS_1 | TOKS_TP_HAN | TOKS_TP_NO_SLASH | TOKS_TP_YOUTU)) != 0u ||
+            (p & (TOKS_TP_HAN | TOKS_TP_YOUTU)) == (TOKS_TP_HAN | TOKS_TP_YOUTU)) {
             return "template parameters: undefined for o200k (docs/templates/o200k.md §1, §6)";
         }
-        han = (p & TOKS_TP_HAN) != 0u;
+        han = (p & (TOKS_TP_HAN | TOKS_TP_YOUTU)) != 0u;
     } else if (t->tmpl == TOKS_TMPL_DSV3) {
         if (p != 0u) { return "template parameters: dsv3 takes none (docs/templates/dsv3.md)"; }
         dsv3 = 1;
@@ -474,8 +475,12 @@ const char *toks_tmpl_invalid(const toks_tables *t)
         return NULL;
     }
     if ((t->cls_ascii[0] & TOKS_C_BASE_MASK) == TOKS_C_X) { return "class tables: dsv3's outside dsv3"; }
-    if (han != 0 && (toks_cls_cp(t, 0x4E00u) & TOKS_C_HAN) == 0u) {
+    if (han != 0 && !(t->tmpl == TOKS_TMPL_O200K && (p & TOKS_TP_YOUTU) != 0u) && (toks_cls_cp(t, 0x4E00u) & TOKS_C_HAN) == 0u) {
         return "class tables: TOKS_TP_HAN without the Han bit (TOKS_CLASSES_HAN)";
+    }
+    if (t->tmpl == TOKS_TMPL_O200K && (p & TOKS_TP_YOUTU) != 0u &&
+        (toks_cls_cp(t, 0x4E00u) != 0x81u || toks_cls_cp(t, 0x3002u) != 0x86u || toks_cls_cp(t, 0xAC00u) != 0x87u)) {
+        return "class tables: TOKS_TP_YOUTU without TOKS_CLASSES_YOUTU";
     }
     if (han == 0 && (any & TOKS_C_HAN) != 0u) {
         return "class tables: the Han bit without TOKS_TP_HAN";

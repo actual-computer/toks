@@ -31,8 +31,9 @@
 #define TOKS_CLASSES_BLOOM 0x00000040u /* bloom (P21): \s and its class's 14 literals WS / NL, all else P (kernels.md §3) */
 #define TOKS_CLASSES_ZWJ 0x00000100u /* U+200C / U+200D carry TOKS_CLS_MARK (base stays P; K2-Horizon) */
 #define TOKS_CLASSES_ND 0x00000200u /* \d (TOKS_UCD_ND) carries TOKS_CLS_MARK (base stays N; SuperBPE) */
+#define TOKS_CLASSES_YOUTU 0x00000400u /* Youtu-LLM Step-1 groups tagged on bit 7 (0x81/0x86/0x87/0xA6/0xA7) */
 #define TOKS_CLASSES_KNOWN (TOKS_CLASSES_MARKS_ARE_LETTERS | TOKS_CLASSES_HAN | TOKS_CLASSES_DSV3 | TOKS_CLASSES_DIGITS | \
-                            TOKS_CLASSES_BLOOM | TOKS_CLASSES_ZWJ | TOKS_CLASSES_ND)
+                            TOKS_CLASSES_BLOOM | TOKS_CLASSES_ZWJ | TOKS_CLASSES_ND | TOKS_CLASSES_YOUTU)
 
 /* error returns of toks_classes_build (mapped onto the toks.h codes when the
  * abi header lands: TOKS_E_CAP / TOKS_E_UNSUPPORTED / TOKS_E_ARG) */
@@ -54,6 +55,8 @@ uint64_t toks_classes_bytes(uint32_t class_flags);
 /* rationale: docs/notes/c-core.md §classes.h.4 */
 int toks_classes_build(uint32_t class_flags, uint8_t *buf, uint64_t buf_len,
                        toks_class_tables *out);
+uint8_t toks_class_plain(uint32_t cp);
+uint8_t toks_youtu_grp(uint32_t cp);
 
 /* class of one code point; cp > U+10FFFF is class P (0). */
 static inline uint8_t toks_class_of(const toks_class_tables *t, uint32_t cp)

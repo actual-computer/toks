@@ -505,7 +505,7 @@ int main(void)
             memset(&a, 0, sizeof a);
             a.text = (const uint8_t *)soup; a.len = len; a.ends = e0; a.cap = MAXCASE;
             uint64_t n0 = k3_scan(&TT[vi], &a);
-            t2.tmpl_params |= TOKS_TP_LPREFIX_ANY | TOKS_TP_PUNCT_NL | TOKS_TP_WS_NL | 0xFFFFFE00u;
+            t2.tmpl_params |= TOKS_TP_LPREFIX_ANY | TOKS_TP_PUNCT_NL | TOKS_TP_WS_NL | (0xFFFFFE00u & ~TOKS_TP_YOUTU);
             memset(&a, 0, sizeof a);
             a.text = (const uint8_t *)soup; a.len = len; a.ends = e1; a.cap = MAXCASE;
             uint64_t n1 = k3_scan(&t2, &a);

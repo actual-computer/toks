@@ -60,9 +60,11 @@ static int want_ok(uint32_t tmpl, uint32_t p, uint32_t cf)
     case TOKS_TMPL_O200K: {
         int contr_ok = (p & 3u) == 0u || (p & 3u) == 2u;
         int digits_ok = (p & 0x18u) == 0u || (p & 0x18u) == 0x08u;
-        int other_ok = (p & ~(uint32_t)0x19Bu) == 0u;     /* no LPREFIX_ANY, PUNCT_NL, WS_NL, nothing past 0x100 */
+        int other_ok = (p & ~(uint32_t)(0x19Bu | TOKS_TP_YOUTU)) == 0u;
         int han = (p & 0x80u) != 0u;
-        return contr_ok && digits_ok && other_ok && !marks && han == han_tables;
+        int youtu = (p & TOKS_TP_YOUTU) != 0u;
+        int youtu_t = (cf & TOKS_CLASSES_YOUTU) != 0u;
+        return contr_ok && digits_ok && other_ok && !(han && youtu) && !marks && han == han_tables && youtu == youtu_t;
     }
     default:
         return 0;
