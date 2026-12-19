@@ -140,8 +140,9 @@ int toks_classes_build(uint32_t class_flags, uint8_t *buf, uint64_t buf_len,
         for (j = 0; j < TOKS_CLS_BLOCK; j++) {
             uint32_t cp = hi * TOKS_CLS_BLOCK + j;
             uint16_t f = toks_ucd_flags(cp);
-            f = (uint16_t)((f & rnum) != 0u ? f | TOKS_UCD_N : f);   /* the 13 beyond \p{N} have no other flag */
+            if (dsv3 == 0 && (f & rnum) != 0u) { f = (uint16_t)(f | TOKS_UCD_N); }   /* the 13 beyond \p{N} */
             row[j] = dsv3 != 0 ? toks_class_dsv3(f, cp) : toks_class_from_flags(f, cp, marks_are_letters);
+            if (dsv3 != 0 && (f & rnum) != 0u && (f & TOKS_UCD_N) == 0u) { row[j] = (uint8_t)(TOKS_CLS_X | TOKS_CLS_FOLD_S); }
             if (bloom != 0) {                                    /* \s and the literals stay WS / NL, all else P */
                 uint8_t b = (uint8_t)(row[j] & 7u);
                 row[j] = (b == TOKS_CLS_WS || b == TOKS_CLS_NL) ? b : TOKS_CLS_P;

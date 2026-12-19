@@ -624,8 +624,10 @@ FUNC K3_FN
         ldr     x24, [x19, #K3_CAP]
         add     x24, x23, x24, lsl #2
 #if K3_DSV3
+        ldr     w10, [x0, #TT_TMPL_PARAMS]
+        and     w10, w10, #TOKS_TP_DIGITS_1     /* dsv3 reads only DIGITS_1 (spark) */
         ldr     w28, [x0, #TT_FLAGS]
-        lsl     x28, x28, #32
+        orr     x28, x10, x28, lsl #32
         orr     x28, x28, #TOKS_TP_NO_SLASH     /* dsv3.md §4: o200k's variant without contractions */
 #else
         ldr     x28, [x0, #TT_TMPL_PARAMS]      /* tmpl_params, flags (adjacent u32) */
@@ -775,6 +777,10 @@ L(blk_cut):                                     /* x1: the first atom the blocks
         b.ne    L(o2_marks)
         lsl     x1, x2, #1
         and     x1, x1, x7                      /* no marks: a P run that a CR or LF follows is O3's */
+#if K3_DSV3
+        tst     x28, #TOKS_TP_DIGITS_1
+        csel    x1, xzr, x1, ne                 /* spark: no CR/LF punct tail */
+#endif
 L(o2_tail):                                     /* x1: the tails' first bytes; x2 P, x3 C (every case atom) */
         add     x0, x4, x1
         bic     x0, x4, x0
@@ -1001,6 +1007,20 @@ L(ddone):
         ldr     x1, SLOT(S_NWN)
         bic     x0, x6, x6, lsl #1
         orr     x4, x4, x0                      /* W* run starts */
+#if K3_DSV3
+        tst     x28, #TOKS_TP_DIGITS_1
+        b.eq    1f
+        and     x10, x0, x7                     /* spark: W runs starting with NL split each leading NL */
+        add     x11, x10, x7
+        bic     x11, x11, x7                    /* byte right after each leading NL run */
+        sub     x12, x11, x10                   /* every byte in those leading NL runs */
+        and     x11, x11, x6                    /* byte right after if still in W */
+        orr     x4, x4, x12
+        orr     x4, x4, x11
+        and     x1, x1, x6                      /* \s+(?!\S) give-back over all W (including NL) */
+        b       L(w_gb)
+1:
+#endif
 #if !K3_O200K
         tst     x28, #TOKS_TP_WS_NL
         b.eq    L(w_plain)

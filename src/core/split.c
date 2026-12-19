@@ -123,9 +123,9 @@ static int scan_dsv3(const toks_tables *t, const uint8_t *x, uint64_t len, uint6
     *hi = c + kb;
     if (A == TOKS_C_X || B == TOKS_C_X) { return 0; }
     if (A == TOKS_C_L) { return B != TOKS_C_L; }                                         /* D1 */
-    if (A == TOKS_C_N) { return B != TOKS_C_N; }                                         /* D2 */
+    if (A == TOKS_C_N) { return B != TOKS_C_N || (t->tmpl_params & TOKS_TP_DIGITS_1) != 0u; }   /* D2 */
     if (A == TOKS_C_P) { return B == TOKS_C_N || B == TOKS_C_WS; }                       /* D3 */
-    if (A == TOKS_C_NL) { return B != TOKS_C_WS && B != TOKS_C_NL; }                     /* D4 */
+    if (A == TOKS_C_NL && (t->tmpl_params & TOKS_TP_DIGITS_1) == 0u) { return B != TOKS_C_WS && B != TOKS_C_NL; } /* D4 */
     if (B == TOKS_C_WS || B == TOKS_C_NL || B == TOKS_C_L || (cpa == 0x20u && B == TOKS_C_P)) { return 0; }   /* D5 */
     return lone_ws(t, x, len, sa, lo, 1);
 }
