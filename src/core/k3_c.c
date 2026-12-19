@@ -1,8 +1,70 @@
 /* k3_c.c: K3's c twin, template cl100k (kernels.md §2-3), docs/notes/c-core.md §k3_c.c.1 */
 #include "kernels.h"
 
+/* maximal letter run from `from` (with mark_l: atoms carrying TOKS_C_MARK also join) */
+static uint64_t cl_lrun(const toks_tables *t, const uint8_t *text, uint64_t len, uint64_t from, int mark_l)
+{
+    uint64_t e = from;
+    while (e < len) {                                   /* bound: len - e (>= 1 byte per atom) */
+        uint32_t cp, k;
+        uint8_t c = toks_k3_atom(t, text + e, len - e, &cp, &k, 0u);
+        if ((c & TOKS_C_BASE_MASK) != TOKS_C_L && (!mark_l || (c & TOKS_C_MARK) == 0u)) { break; }
+        e += k;
+    }
+    return e;
+}
+
+/* TOKS_TP_DIGITS_R3 (SuperBPE): Digits(individual_digits=false) + Split(Isolated, (?=(\d{3})+(?!\d))) */
+static uint64_t scan_digits_r3_c(const toks_tables *t, toks_k3_args *a)
+{
+    const uint8_t *text = a->text;
+    uint64_t len = a->len, pos = a->pos, cap = a->cap, n = 0;
+    uint32_t *ends = a->ends;
+    while (pos < len && n < cap) {                      /* bound: min(pieces, cap) */
+        uint32_t cp, k;
+        uint8_t c = toks_k3_atom(t, text + pos, len - pos, &cp, &k, 0u);
+        uint64_t e = pos + k;
+        if ((c & TOKS_C_BASE_MASK) != TOKS_C_N) {
+            while (e < len) {                           /* bound: len - e */
+                uint8_t x = toks_k3_atom(t, text + e, len - e, &cp, &k, 0u);
+                if ((x & TOKS_C_BASE_MASK) == TOKS_C_N) { break; }
+                e += k;
+            }
+        } else {
+            e = pos;
+            while (e < len) {                           /* bound: len - e */
+                uint64_t s = e;
+                uint8_t x = toks_k3_atom(t, text + e, len - e, &cp, &k, 0u);
+                if ((x & TOKS_C_BASE_MASK) != TOKS_C_N) { break; }
+                if ((x & TOKS_C_MARK) == 0u) { e += k; continue; }
+                uint64_t cnt = 1u, nd = e + k;
+                while (nd < len) {                      /* bound: len - nd */
+                    uint8_t y = toks_k3_atom(t, text + nd, len - nd, &cp, &k, 0u);
+                    if ((y & (TOKS_C_BASE_MASK | TOKS_C_MARK)) != (TOKS_C_N | TOKS_C_MARK)) { break; }
+                    nd += k;
+                    cnt++;
+                }
+                if (cnt >= (s == pos ? 4u : 3u)) {
+                    uint64_t take = cnt % 3u;
+                    if (s == pos && take == 0u) { take = 3u; }
+                    e = s;
+                    while (take-- != 0u) { toks_k3_atom(t, text + e, len - e, &cp, &k, 0u); e += k; }   /* bound: 3 */
+                    break;
+                }
+                e = nd;
+            }
+        }
+        ends[n++] = (uint32_t)e;
+        pos = e;
+    }
+    a->pos = pos;
+    a->n = n;
+    return n;
+}
+
 uint64_t toks_k3_scan_cl100k_c(const toks_tables *t, toks_k3_args *a)
 {
+    if (t->tmpl_params == TOKS_TP_DIGITS_R3) { return scan_digits_r3_c(t, a); }
     const uint8_t *text = a->text;
     uint64_t len = a->len, pos = a->pos, cap = a->cap;
     uint32_t *ends = a->ends;
@@ -13,6 +75,7 @@ uint64_t toks_k3_scan_cl100k_c(const toks_tables *t, toks_k3_args *a)
     int punct_nl = (params & TOKS_TP_PUNCT_NL) != 0;
     int ws_nl = (params & TOKS_TP_WS_NL) != 0;
     int nl_cut = (params & TOKS_TP_NL_CUT) != 0;
+    int mark_l = (params & TOKS_TP_MARK_L) != 0;
     uint64_t n = 0;
 
     while (pos < len && n < cap) {                      /* bound: min(pieces, cap) */
@@ -69,15 +132,15 @@ uint64_t toks_k3_scan_cl100k_c(const toks_tables *t, toks_k3_args *a)
             }
         }
 
-        /* A2 letters: c is L, or c is an admitted prefix and c1 is L. The prefix class is exactly
-         * [^\r\n\p{L}\p{N}] = P ∪ WS (LPREFIX_ANY), or U+0020 only (gpt-2). */
-        if (bb == TOKS_C_L) {
-            end = toks_k3_run(t, text, len, p1, TOKS_C_L, 0u);
+        /* A2 letters: c is L (or MARK under MARK_L), or c is an admitted prefix and c1 is L / MARK. The prefix class
+         * is [^\r\n\p{L}\p{N}] = P ∪ WS (LPREFIX_ANY), or U+0020 only (gpt-2). */
+        if (bb == TOKS_C_L || (mark_l && (bc & TOKS_C_MARK) != 0u)) {
+            end = cl_lrun(t, text, len, p1, mark_l);
             goto piece;
         }
-        if (bb1 == TOKS_C_L &&
+        if ((bb1 == TOKS_C_L || (mark_l && (bc1 & TOKS_C_MARK) != 0u)) &&
             (lprefix_any ? (bb == TOKS_C_P || bb == TOKS_C_WS) : cp == 0x20u)) {
-            end = toks_k3_run(t, text, len, p1 + l1, TOKS_C_L, 0u);
+            end = cl_lrun(t, text, len, p1 + l1, mark_l);
             goto piece;
         }
 

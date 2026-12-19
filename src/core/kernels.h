@@ -64,6 +64,11 @@
 #define TOKS_HAVE_AVX512 (TOKS_HAVE_K1_AVX512 | TOKS_HAVE_K3_CL100K_AVX512 | TOKS_HAVE_K3_O200K_AVX512 | \
                           TOKS_HAVE_K3_DSV3_AVX512 | TOKS_HAVE_K5_AVX512)
 
+/* the portable configuration (docs/portable.md) is the build with no asm kernel: naming one contradicts it */
+#if defined(TOKS_PORTABLE) && (TOKS_HAVE_NEON | TOKS_HAVE_AVX2 | TOKS_HAVE_AVX512)
+#  error "toks: TOKS_PORTABLE builds no asm kernel; drop the TOKS_HAVE_<KERNEL> definitions (or TOKS_PORTABLE)"
+#endif
+
 /* rationale: docs/notes/c-core.md §kernels.h.2 */
 #define TOKS_RUN(K, tier)                                                                             \
     ((tier) == TOKS_TIER_NEON && TOKS_HAVE_##K##_NEON ? TOKS_TIER_NEON :                              \
@@ -105,6 +110,10 @@ uint64_t toks_k6_merge_neon(const toks_tables *t, toks_k6_args *a);    /* given 
 uint64_t toks_k6_merge_avx2(const toks_tables *t, toks_k6_args *a);
 
 /* ---- the K3 c twins' readers (kernels.md §2-3; k3_c.c, k3_o200k_c.c) ---------------------------------- */
+uint8_t toks_class_plain(uint32_t cp);
+uint8_t toks_youtu_grp(uint32_t cp);
+uint8_t toks_dsv3_plain(uint32_t cp);
+uint8_t toks_afmoe_grp(uint32_t cp);
 
 /* rationale: docs/notes/c-core.md §kernels.h.3 */
 static inline uint8_t toks_k3_atom(const toks_tables *t, const uint8_t *p, uint64_t avail, uint32_t *cp,
@@ -117,7 +126,8 @@ static inline uint8_t toks_k3_atom(const toks_tables *t, const uint8_t *p, uint6
     if (n <= 1u) { return n == 0u ? (uint8_t)TOKS_C_P : t->cls_ascii[p[0]]; }
     *cp = toks_cp_decode(p, n);
     c = toks_cls_cp(t, *cp);
-    return (c & TOKS_C_HAN) != 0u ? (uint8_t)(c & ~strip) : c;
+    if ((c & TOKS_C_HAN) != 0u) { return strip == 0xFFu ? toks_class_plain(*cp) : (uint8_t)(c & ~strip); }
+    return c;
 }
 
 /* the end of the maximal run of atoms of base class b from `from` (an atom start; from itself when the atom
@@ -186,7 +196,7 @@ static inline uint64_t toks_k3_ws(const toks_tables *t, const uint8_t *text, uin
 #define TOKS_K3_MIN_N(tw) 16u
 #endif
 typedef uint64_t (*toks_k3_fn)(const toks_tables *, toks_k3_args *);
-static inline __attribute__((always_inline)) int toks_k3_short(toks_k3_fn twin, const toks_tables *t, toks_k3_args *a,
+static TOKS_INLINE_ALWAYS int toks_k3_short(toks_k3_fn twin, const toks_tables *t, toks_k3_args *a,
                                                                uint64_t *n)
 {
     uint64_t r = a->len - a->pos;
@@ -207,7 +217,7 @@ static inline __attribute__((always_inline)) int toks_k3_short(toks_k3_fn twin, 
     return 1;
 }
 
-static inline __attribute__((always_inline))
+static TOKS_INLINE_ALWAYS
 uint64_t toks_k3_parts(toks_k3_fn part, toks_k3_fn twin, const toks_tables *t, toks_k3_args *a)
 {
     uint64_t rsv = a->rsv, n = part(t, a), m, cap;
@@ -239,7 +249,7 @@ uint64_t toks_k3_parts(toks_k3_fn part, toks_k3_fn twin, const toks_tables *t, t
     return n;
 }
 
-static inline __attribute__((always_inline))
+static TOKS_INLINE_ALWAYS
 uint64_t toks_k3_tier(toks_k3_fn part, toks_k3_fn twin, const toks_tables *t, toks_k3_args *a)
 {
     uint64_t n;

@@ -30,7 +30,7 @@
 #elif defined(__aarch64__) || defined(_M_ARM64)
 #  define TOKS_ARCH_ARM64 1
 #else
-#  error "toks: unsupported architecture"
+#  define TOKS_ARCH_GENERIC 1   /* any other isa: the portable configuration only (docs/portable.md), no feature bits */
 #endif
 
 #define TOKS_FEAT_AVX2_TIER   (TOKS_X86_AVX2 | TOKS_X86_BMI1 | TOKS_X86_BMI2 | TOKS_X86_LZCNT | \

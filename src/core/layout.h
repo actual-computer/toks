@@ -60,10 +60,17 @@
                                          regex's input (kernels.md §3 A8) */
 #define TOKS_TP_NL_CUT         0x400u /* a newline run's start ends the regex's input (kernels.md §3 A9: Laguna) */
 #define TOKS_TP_GB_SP          0x800u /* A6 gives back only a U+0020 (kernels.md §3 A10: bloom) */
+#define TOKS_TP_MARK_L         0x4000u /* cl100k (with LPREFIX_ANY): TOKS_C_MARK atoms join letters unless inside an A4 P run (K2-Horizon) */
+#define TOKS_TP_DIGITS_R3      0x8000u /* cl100k (sole bit, with TOKS_CLASSES_DIGITS | TOKS_CLASSES_ND): Digits(false) + right-aligned 3-digit \d (SuperBPE) */
 
 /* TOKS_TMPL_O200K only (the kimi variant, docs/templates/o200k.md §6) */
 #define TOKS_TP_HAN            0x80u /* rule O0 ([\p{Han}]+ first); TOKS_C_HAN atoms leave both case groups */
 #define TOKS_TP_NO_SLASH       0x100u /* the punctuation tail is [\r\n]*, not [\r\n/]* */
+#define TOKS_TP_YOUTU          0x8000u /* Youtu-LLM Step-1 CJK/Hangul/punct/Bopomofo Split(Isolated) before o200k */
+#define TOKS_TP_RAON          0x10000u /* Raon (sole bit on o200k): CJK + space-joined words + right-aligned 3-digit \p{N} */
+
+/* TOKS_TMPL_DSV3 only */
+#define TOKS_TP_AFMOE          0x2000u /* Trinity / AFMoE: Digits(false) + right-aligned 3-digit \p{Nd} + 6 scripts + dsv3 */
 
 /* ---- toks_tables.flags ---------------------------------------------------------------------------------- */
 #define TOKS_TF_IGNORE_MERGES  0x01u /* bpe: a whole piece found in vhash encodes as that token (K6's probe is on) */

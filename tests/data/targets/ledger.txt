@@ -75,6 +75,8 @@ xlnet          uni_xlnet        53fa8c1e443eda9cfc88c906d9181256e582638dbd5ac3ba
 llmjp3         uni_llmjp3       955dc1fa623fab38cc92a3f4ee172423ae6d73201c4207569bfdf5626bc733f0 compiles
 t5base         uni_t5base       d2acde0d8d71dd30a711834b07781b9c89feaac33fd332f60507699282740066 compiles
 flant5         uni_flant5       fe2ebbbbde2985be723e0ce18217853e4020c5e9d35bd07be2c27ab9d3ead57a compiles
+# Replace normalizer steps over byte-level bpe (nemotron 3.5 embed, the source of llama.cpp's nemotron-3.5-embed)
+nemotron-3.5-embed nemotron35-embed       b78fc125e4896d169ab6683914ba1e9515eed36a65faffa2421d4cdb3061de02 compiles
 # the census's truncation group (maintainer 2026-10-04): byte-level / spm files whose tokenizer.json sets truncation
 # and padding (Fixed, a multiple, BatchLongest), e.g. all-distilroberta-v1, gte-reranker-modernbert, jina v5 omni
 distilroberta  bpe-distilroberta 7a6751507c44ab383cc8ba8ab97cd857d35025ff1b29162b1690cc5e0c6030e9 compiles
@@ -114,3 +116,20 @@ p29-dscoder-67b  gx-dscoder-67b   ef48ebdc8546c2d8092349d321f1d162de804a1c8900df
 p30-tiny-cohere2 gx-tiny-cohere2  2227ea9c52e8afb3f98bfed2679008b275f2664de69dfde174b374389eb0225d compiles
 # Qwen-1 (Qwen-72B, the census's tiktoken model directory): qwen.tiktoken + tokenization_qwen.py + tokenizer_config.json
 qwen1-72b      qwen1-72b.tiktoken b2b1b8dfb5cc5f024bafc373121c6aba3f66f9a5a0269e243470a1de16a33186 compiles
+# 2026-12-18: the source repos of llama.cpp's pre-tokenizer names (104 names; 67 surveyed: the ones not served yet)
+# whose tokenizer.json was refused at 0.4.0. Loading since: id holes in model.vocab (docs/breadth.md 1.6), sarvam's
+# one-char Regex spelling of the no-op Split, the generic engine's \u / \x escapes, scripts, nested lookaheads and
+# empty matches (docs/algorithms/generic.md 1), and missing byte chars under ignore_merges (docs/breadth.md 4). The
+# rf- files are still refused, each by the feature it needs:
+pre-gpt-4        bpe-xenova-gpt4        239eb2359f79c38497476671aaa835e01fb43d42743c612a8514a0dfa2ac93a2 compiles
+pre-gpt-4o       bpe-xenova-gpt4o       43a3ad4618a6a938f8c2614154ea10c31ad53a62d5683ae0b0e6133575cef07e compiles
+pre-sarvam-moe   sarvam                 b0d29b190f420d6b5a66e3307954605e8b8d9e871e842cbb994a8e80bd38ddcd compiles
+pre-k2-horizon   gx-k2-horizon-36b      2fa69519ff1ee3ee55ac50927b00058e88b9eb90802fabaf3c6b05804601c53b compiles
+pre-k2-horizon-s gx-k2-horizon-09b      7a42bd219df0b747f000ca3e39f8eca9b93e965707e8be0b6603cac56aaad738 compiles
+pre-youtu        gx-youtu-2b            2885591ad59de23306329eb64e179951e6f21ea1a6d1f9dc1dca83cf558ef31c compiles
+pre-raon         gx-raon-mini           47752d33008f5dd7cc91d875f1b798d1f1ad8f6a0e84aac9e67cbb49f9da16af compiles
+pre-superbpe     gx-olmo2-superbpe      c59b266e1dc9a768b2d69493c3f6eb3e46db7deb723411c958fe65ee06c28533 compiles
+pre-granite-97m  bpe-granite-emb-97m    4f2842d568e2724370aec203652a42ac783c7937f8347a1a2cc7506d71f1582f compiles
+pre-afmoe        rf-trinity             606b0740c5d8940dbee3268e05beaa3e34f4e43bc7df153681122f8fcc78e134 compiles
+pre-jina-v1-en   rf-jina-rerank-v1-tiny 0046da43cc8c424b317f56b092b0512aaaa65c4f925d2f16af9d9eeb4d0ef902 refused normalizer NFC
+pre-minerva-7b   rf-minerva-7b          57d3a8009b39c0e745974f13953af40b6b2852cdb32470130e82d23d10f647db compiles

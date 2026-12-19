@@ -27,6 +27,9 @@ int64_t toks_compile_cls_flags(const toks_tables *t)
         uint8_t want = ascii_class(b);
         if (d && (want & TOKS_C_BASE_MASK) == TOKS_C_L) { want = TOKS_C_L; }
         if (d && (b < 9u || b - 14u < 18u || b == 127u)) { want = TOKS_C_X; }
+        if (t->tmpl == TOKS_TMPL_CL100K && t->tmpl_params == TOKS_TP_DIGITS_R3 && want == TOKS_C_N) {
+            want = (uint8_t)(want | TOKS_C_MARK);
+        }
         if (t->cls_ascii[b] != want) { return -1; }
     }
     for (uint32_t cp = 0x4E00u; d && cp < 0x9F00u; cp++) {  /* bound: 20736 code points */
@@ -411,9 +414,13 @@ int64_t toks_compile(const struct toks_config *cfg, struct toks_ctx *ctx, toks_a
     ctx->cut_chunk = cfg->cut_chunk;
     ctx->cut_run = cfg->cut_run;
     ctx->has_drop = cfg->has_drop;
+    ctx->drop_im = cfg->ignore_merges;
+    memcpy(ctx->rep, cfg->rep, sizeof ctx->rep);
+    ctx->n_rep = cfg->n_rep;
     memcpy(ctx->drop, cfg->drop, sizeof(ctx->drop));
     ctx->drop_unk = cfg->drop_unk;
     ctx->drop_fuse = cfg->drop_fuse;
+    ctx->bl_prefix_space = cfg->bl_prefix_space;
     ctx->o = cfg->o;                                        /* encode options, the WordPiece decoder */
     ctx->mem_tables = mem;
     ctx->mem_tables_len = total;
@@ -429,18 +436,23 @@ const char *toks_tmpl_invalid(const toks_tables *t)
     if (t->tmpl == TOKS_TMPL_NONE) {
         return (p == 0u) ? NULL : "template parameters: TOKS_TMPL_NONE takes none";
     } else if (t->tmpl == TOKS_TMPL_CL100K) {
-        if ((p & ~(uint32_t)(0x7Fu | TOKS_TP_DIGIT_CUT | TOKS_TP_NL_CUT | TOKS_TP_GB_SP)) != 0u || (p & TOKS_TP_CONTR_MASK) == TOKS_TP_CONTR_MASK ||
-            ((p & TOKS_TP_DIGIT_CUT) != 0u && (p & TOKS_TP_DIGITS_MASK) != TOKS_TP_DIGITS_1 &&
-             (p & TOKS_TP_DIGITS_MASK) != TOKS_TP_DIGITS_1_3)) {
+        if (p != TOKS_TP_DIGITS_R3 &&
+            ((p & ~(uint32_t)(0x7Fu | TOKS_TP_DIGIT_CUT | TOKS_TP_NL_CUT | TOKS_TP_GB_SP | TOKS_TP_MARK_L)) != 0u ||
+             (p & TOKS_TP_CONTR_MASK) == TOKS_TP_CONTR_MASK ||
+             ((p & TOKS_TP_DIGIT_CUT) != 0u && (p & TOKS_TP_DIGITS_MASK) != TOKS_TP_DIGITS_1 &&
+              (p & TOKS_TP_DIGITS_MASK) != TOKS_TP_DIGITS_1_3) ||
+             ((p & TOKS_TP_MARK_L) != 0u && (p & TOKS_TP_LPREFIX_ANY) == 0u))) {
             return "template parameters: undefined for cl100k (kernels.md §3)";
         }
     } else if (t->tmpl == TOKS_TMPL_O200K) {
-        if ((p & ~(uint32_t)(TOKS_TP_CONTR_CI | TOKS_TP_DIGITS_1 | TOKS_TP_HAN | TOKS_TP_NO_SLASH)) != 0u) {
+        if (p != TOKS_TP_RAON &&
+            ((p & ~(uint32_t)(TOKS_TP_CONTR_CI | TOKS_TP_DIGITS_1 | TOKS_TP_HAN | TOKS_TP_NO_SLASH | TOKS_TP_YOUTU)) != 0u ||
+             (p & (TOKS_TP_HAN | TOKS_TP_YOUTU)) == (TOKS_TP_HAN | TOKS_TP_YOUTU))) {
             return "template parameters: undefined for o200k (docs/templates/o200k.md §1, §6)";
         }
-        han = (p & TOKS_TP_HAN) != 0u;
+        han = (p & (TOKS_TP_HAN | TOKS_TP_YOUTU | TOKS_TP_RAON)) != 0u;
     } else if (t->tmpl == TOKS_TMPL_DSV3) {
-        if (p != 0u) { return "template parameters: dsv3 takes none (docs/templates/dsv3.md)"; }
+        if (p != 0u && p != TOKS_TP_AFMOE) { return "template parameters: dsv3 takes none or AFMOE (docs/templates/dsv3.md)"; }
         dsv3 = 1;
     } else {
         return "template: unknown";
@@ -462,17 +474,36 @@ const char *toks_tmpl_invalid(const toks_tables *t)
         if ((toks_cls_cp(t, 0x4E00u) & TOKS_C_CJK) == 0u || (t->cls_ascii[0] & TOKS_C_BASE_MASK) != TOKS_C_X) {
             return "class tables: dsv3 without its classes (TOKS_CLASSES_DSV3)";
         }
+        if (p == TOKS_TP_AFMOE && (toks_cls_cp(t, 0xAC00u) != 0x87u || toks_cls_cp(t, 0x0E01u) != 0x86u)) {
+            return "class tables: TOKS_TP_AFMOE without TOKS_CLASSES_AFMOE";
+        }
+        if (p == 0u && (toks_cls_cp(t, 0xAC00u) & TOKS_C_CJK) != 0u) {
+            return "class tables: AFMoE classes without TOKS_TP_AFMOE";
+        }
         return NULL;
     }
     if ((t->cls_ascii[0] & TOKS_C_BASE_MASK) == TOKS_C_X) { return "class tables: dsv3's outside dsv3"; }
-    if (han != 0 && (toks_cls_cp(t, 0x4E00u) & TOKS_C_HAN) == 0u) {
+    if (han != 0 && !(t->tmpl == TOKS_TMPL_O200K && (p & (TOKS_TP_YOUTU | TOKS_TP_RAON)) != 0u) && (toks_cls_cp(t, 0x4E00u) & TOKS_C_HAN) == 0u) {
         return "class tables: TOKS_TP_HAN without the Han bit (TOKS_CLASSES_HAN)";
+    }
+    if (t->tmpl == TOKS_TMPL_O200K && (p & TOKS_TP_YOUTU) != 0u &&
+        (toks_cls_cp(t, 0x4E00u) != 0x81u || toks_cls_cp(t, 0x3002u) != 0x86u || toks_cls_cp(t, 0xAC00u) != 0x87u)) {
+        return "class tables: TOKS_TP_YOUTU without TOKS_CLASSES_YOUTU";
+    }
+    if (t->tmpl == TOKS_TMPL_O200K && p == TOKS_TP_RAON &&
+        (toks_cls_cp(t, 0x4E00u) != 0x81u || toks_cls_cp(t, 0x30FBu) != 0xA7u || (toks_cls_cp(t, 0xAC00u) & TOKS_C_HAN) != 0u)) {
+        return "class tables: TOKS_TP_RAON without TOKS_CLASSES_RAON";
     }
     if (han == 0 && (any & TOKS_C_HAN) != 0u) {
         return "class tables: the Han bit without TOKS_TP_HAN";
     }
-    if (t->tmpl == TOKS_TMPL_O200K && (toks_cls_cp(t, 0x0301u) & TOKS_C_BASE_MASK) != TOKS_C_P) {
-        return "class tables: o200k with marks folded into letters";
+    if ((t->tmpl == TOKS_TMPL_O200K || (t->tmpl == TOKS_TMPL_CL100K && (p & TOKS_TP_MARK_L) != 0u)) &&
+        (toks_cls_cp(t, 0x0301u) & TOKS_C_BASE_MASK) != TOKS_C_P) {
+        return "class tables: marks folded into letters";
+    }
+    if (t->tmpl == TOKS_TMPL_CL100K && p == TOKS_TP_DIGITS_R3 &&
+        ((t->cls_ascii['0'] & TOKS_C_MARK) == 0u || (toks_cls_cp(t, 0x00B2u) & TOKS_C_MARK) != 0u)) {
+        return "class tables: TOKS_TP_DIGITS_R3 without TOKS_CLASSES_ND";
     }
     return NULL;
 }
@@ -601,6 +632,7 @@ void toks_bound_terms_of(const toks_ctx *c, toks_bound_terms *b)
         b->pfirst = b->p0;
     } else if (c->wp == NULL) {
         b->x = c->nfc != 0u ? TOKS_NORM_X(c->nfc) : 1u;
+        if (c->bl_prefix_space != 0u) { b->p0 = 1u; b->p1 = 1u; b->pfirst = 1u; }
     }
     b->num = b->x * b->f;
     b->den = b->xd;

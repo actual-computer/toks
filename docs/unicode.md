@@ -11,6 +11,7 @@ are *not* python's `unicodedata`, and the two disagree on this machine
 |---|---|
 | `tools/gen/unicode.py` | the probe + generator (PEP 723, `tokenizers==0.23.2`) |
 | `src/gen/ucd_flags.c/.h` | per-code-point property flags, two-level, generated and checked in |
+| `tools/gen/scripts.py`, `src/gen/rx_scripts.c/.h` | eleven script properties (`\p{Hangul}`, `\p{Han}`, ...) as ranges, probed the same way, for the generic pre-tokenizer (docs/algorithms/generic.md §3) |
 | `src/core/classes.c/.h` | the per-template class-table builder (`toks_classes_build`) |
 | `tests/unicode/` | fresh-probe conformance test (C driver + probe script) |
 

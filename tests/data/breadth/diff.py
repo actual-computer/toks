@@ -14,7 +14,8 @@ invert, Removed + invert; cl100k or gpt-2 strings; ByteLevel use_regex), dropout
 BatchLongest, and a random post-processor (none, Template, Roberta, the Bert shape, Sequence[ByteLevel,
 Roberta]); K random texts each, made of the tokens' contents, their pieces and edge chars. A token set hf
 can panic on must be refused by toks (config.c); any other refusal is a failure.
-real: K texts for one tokenizer file (random edge texts around its added tokens + lines of the corpora).
+real: K texts for one tokenizer file (random edge texts around its added tokens, the chars whose bytes its
+vocab lacks, and its Replace normalizer's patterns + lines of the corpora).
 Every text runs in modes ALL, NONSPECIAL, NONE (+ ALL without the post-processor); ids must be equal.
 DRV is the toks driver (tests/driver/toks_driver.c built against the library). Prints counts, writes the
 first diffs, exits 1 on any.
@@ -178,6 +179,30 @@ def run_synth(a, drv, st):
             break
 
 
+def missing_chars(obj):
+    """chars of valid text whose utf-8 holds a byte the file's byte-level vocab lacks (docs/breadth.md §4: hf drops
+    the byte inside the model), with a letter around some: the texts then carry them like added-token contents"""
+    v = obj["model"].get("vocab") or {}
+    if obj["model"].get("type", "BPE") != "BPE" or (obj.get("decoder") or {}).get("type") != "ByteLevel":
+        return []
+    out = []
+    for b in (b for b in range(256) if G.ALPHABET[b] not in v):
+        c = (chr(b) if b < 0x80 else chr(b) if b < 0xC0 else chr((b & 0x1F) << 6 | 1) if 0xC2 <= b < 0xE0 else
+             chr((b & 0x0F) << 12 | 0x801) if 0xE0 <= b < 0xED else chr((b & 0x07) << 18 | 0x10001) if 0xF0 <= b < 0xF4 else
+             "\U00100001" if b == 0xF4 else None)                  # C0 C1 F5..FF: in no utf-8
+        if c is not None:
+            out += [c, "a" + c + "b", c + c]
+    return out
+
+
+def replace_strings(obj, contents):
+    """the String patterns of the file's Replace normalizer steps, alone, doubled, and spliced into the added tokens'
+    contents after each one's first char (nemotron 3.5 embed: "[" + U+200C + "INST]" is text, not the token)"""
+    n = obj.get("normalizer") or {}
+    pats = [s["pattern"]["String"] for s in (n.get("normalizers") or [n]) if s.get("type") == "Replace" and "String" in s.get("pattern", {})]
+    return [x for p in pats for x in [p, p + p, p[:1], p[1:]] + [p + c[1:] for c in contents[:40] if c[:1] == p[:1]]]
+
+
 def run_real(a, drv, st):
     lo, n = a.shard
     path = a.file
@@ -191,6 +216,7 @@ def run_real(a, drv, st):
     drv.load(path)
     st.loaded += 1
     contents = [t["content"] for t in obj.get("added_tokens") or []]
+    contents = contents + missing_chars(obj) + replace_strings(obj, contents)
     lines = []
     for c in a.corpus or []:
         with open(c, encoding="utf-8", errors="replace") as f:

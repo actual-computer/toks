@@ -3,6 +3,7 @@
 #include "classes.h"
 #include "../gen/ucd_flags.h"
 #include "../gen/han_ranges.h"
+#include "../gen/rx_scripts.h"
 
 #define TOKS_CLS_ASCII_LEN 128u
 #define TOKS_CLS_STAGE1_LEN 0x1100u /* 256-cp blocks over U+0000..U+10FFFF */
@@ -49,29 +50,58 @@ static uint8_t toks_class_from_flags(uint16_t f, uint32_t cp, int marks_are_lett
     return b;
 }
 
+uint8_t toks_class_plain(uint32_t cp) { return toks_class_from_flags(toks_ucd_flags(cp), cp, 0); }
+
+/* Youtu-LLM Step-1 group: 0 none, 1 Hangul, 2 CJK punct, 3 Hangul & punct (U+302E..302F), 4 Bopomofo, 5 CJK+Kana */
+uint8_t toks_youtu_grp(uint32_t cp)
+{
+    if (cp < 0x1100u || cp > 0xFFDCu) { return 0u; }
+    if ((cp >= 0x4E00u && cp <= 0x9FA5u) || (cp >= 0x3040u && cp <= 0x30FFu)) { return 5u; }
+    if (cp >= 0x3105u && cp <= 0x312Fu) { return 4u; }
+    if (cp == 0x302Eu || cp == 0x302Fu) { return 3u; }
+    if ((cp >= 0x3001u && cp <= 0x303Fu) || (cp >= 0xFE30u && cp <= 0xFE4Fu) || cp == 0x2014u || cp == 0x2018u ||
+        cp == 0x2019u || cp == 0x201Cu || cp == 0x201Du || cp == 0x2026u || cp == 0xFF01u || cp == 0xFF0Cu ||
+        cp == 0xFF1Au || cp == 0xFF1Bu) { return 2u; }
+    for (uint32_t r = toks_rx_scripts[1].r0, n = toks_rx_scripts[1].n; n-- != 0u; r++) {   /* bound: 14 Hangul ranges */
+        if (cp < toks_rx_script_ranges[r][0]) { break; }
+        if (cp <= toks_rx_script_ranges[r][1]) { return 1u; }
+    }
+    return 0u;
+}
+
 /* rationale: docs/notes/c-core.md §classes.c.3 */
+static uint8_t toks_class_dsv3_base(uint16_t f, uint32_t cp)
+{
+    if ((f & (TOKS_UCD_LETTERS | TOKS_UCD_M)) != 0) { return TOKS_CLS_L; }
+    if ((f & TOKS_UCD_N) != 0) { return TOKS_CLS_N; }
+    if (cp == 0x0Au || cp == 0x0Du) { return TOKS_CLS_NL; }
+    if ((f & TOKS_UCD_WS) != 0) { return TOKS_CLS_WS; }
+    if ((f & (TOKS_UCD_P | TOKS_UCD_S)) != 0) { return TOKS_CLS_P; }
+    return TOKS_CLS_X;
+}
+
+uint8_t toks_dsv3_plain(uint32_t cp) { return toks_class_dsv3_base(toks_ucd_flags(cp), cp); }
+
+/* AFMoE / Trinity Step-4 script group: 1 CJK+Kana+HW, 2 Thai, 3 Lao, 4 Khmer, 5 Myanmar, 6 Hangul, 0 none */
+uint8_t toks_afmoe_grp(uint32_t cp)
+{
+    if (cp < 0x0E00u || cp > 0xFF9Fu) { return 0u; }
+    if ((cp >= 0x4E00u && cp <= 0x9FFFu) || (cp >= 0x3040u && cp <= 0x30FFu) || (cp >= 0x3400u && cp <= 0x4DBFu) ||
+        (cp >= 0xF900u && cp <= 0xFAFFu) || (cp >= 0xFF65u && cp <= 0xFF9Fu) || (cp >= 0x2F00u && cp <= 0x2FDFu)) { return 1u; }
+    if (cp >= 0xAC00u && cp <= 0xD7AFu) { return 6u; }
+    if (cp >= 0x1100u && cp <= 0x11FFu) { return 6u; }
+    if (cp >= 0x0E00u && cp <= 0x0E7Fu) { return 2u; }
+    if (cp >= 0x0E80u && cp <= 0x0EFFu) { return 3u; }
+    if (cp >= 0x1780u && cp <= 0x17FFu) { return 4u; }
+    if ((cp >= 0x1000u && cp <= 0x109Fu) || (cp >= 0xAA60u && cp <= 0xAA7Fu) || (cp >= 0xA9E0u && cp <= 0xA9FFu)) { return 5u; }
+    return 0u;
+}
+
 static uint8_t toks_class_dsv3(uint16_t f, uint32_t cp)
 {
-    uint8_t b;
-    uint32_t r;
-
-    if ((f & (TOKS_UCD_LETTERS | TOKS_UCD_M)) != 0) {
-        b = TOKS_CLS_L;
-    } else if ((f & TOKS_UCD_N) != 0) {
-        b = TOKS_CLS_N;
-    } else if (cp == 0x0Au || cp == 0x0Du) {
-        b = TOKS_CLS_NL;
-    } else if ((f & TOKS_UCD_WS) != 0) {
-        b = TOKS_CLS_WS;
-    } else if ((f & (TOKS_UCD_P | TOKS_UCD_S)) != 0) {
-        b = TOKS_CLS_P;
-    } else {
-        b = TOKS_CLS_X;
-    }
-    for (r = 0; r < TOKS_DSV3_CJK_N; r++) {             /* bound: 2 ranges */
-        if (cp >= TOKS_DSV3_CJK[r][0] && cp <= TOKS_DSV3_CJK[r][1]) {
-            b = (uint8_t)(b | TOKS_CLS_CJK);
-        }
+    uint8_t b = toks_class_dsv3_base(f, cp);
+    for (uint32_t r = 0; r < TOKS_DSV3_CJK_N; r++) {     /* bound: 2 ranges */
+        if (cp >= TOKS_DSV3_CJK[r][0] && cp <= TOKS_DSV3_CJK[r][1]) { b = (uint8_t)(b | TOKS_CLS_CJK); }
     }
     return b;
 }
@@ -107,7 +137,7 @@ int toks_classes_build(uint32_t class_flags, uint8_t *buf, uint64_t buf_len,
     uint32_t hr; /* Han cursor: the first range not wholly below the code point */
     int marks_are_letters;
     int han;
-    int dsv3, bloom;
+    int dsv3, bloom, zwj, nd, youtu, raon, afmoe;
     uint16_t rnum;
 
     if (out == 0) {
@@ -121,7 +151,12 @@ int toks_classes_build(uint32_t class_flags, uint8_t *buf, uint64_t buf_len,
     hr = 0u;
     dsv3 = (class_flags & TOKS_CLASSES_DSV3) != 0;
     bloom = (class_flags & TOKS_CLASSES_BLOOM) != 0;
-    rnum = (class_flags & TOKS_CLASSES_DIGITS) != 0u ? TOKS_UCD_RNUM : 0u;
+    zwj = (class_flags & TOKS_CLASSES_ZWJ) != 0;
+    nd = (class_flags & TOKS_CLASSES_ND) != 0;
+    youtu = (class_flags & TOKS_CLASSES_YOUTU) != 0;
+    raon = (class_flags & TOKS_CLASSES_RAON) != 0;
+    afmoe = (class_flags & TOKS_CLASSES_AFMOE) != 0;
+    rnum = (class_flags & (TOKS_CLASSES_DIGITS | TOKS_CLASSES_AFMOE)) != 0u ? TOKS_UCD_RNUM : 0u;
     if (buf == 0 || buf_len < toks_classes_bytes(class_flags)) {
         return TOKS_CLASSES_E_CAP;
     }
@@ -141,7 +176,27 @@ int toks_classes_build(uint32_t class_flags, uint8_t *buf, uint64_t buf_len,
             uint32_t cp = hi * TOKS_CLS_BLOCK + j;
             uint16_t f = toks_ucd_flags(cp);
             f = (uint16_t)((f & rnum) != 0u ? f | TOKS_UCD_N : f);   /* the 13 beyond \p{N} have no other flag */
+            if (afmoe != 0) {
+                uint8_t b = toks_class_dsv3_base(f, cp);
+                if (b == TOKS_CLS_N) {
+                    row[j] = (f & TOKS_UCD_ND) != 0u ? TOKS_CLS_N : 0x0Au;
+                } else {
+                    uint8_t g = toks_afmoe_grp(cp);
+                    if (g == 1u) { row[j] = b == TOKS_CLS_L ? 0x81u : 0xA7u; }
+                    else if (g == 6u) { row[j] = b == TOKS_CLS_L ? 0x87u : 0xA7u; }
+                    else if (g == 2u) { row[j] = b == TOKS_CLS_L ? 0x86u : 0xA7u; }
+                    else if (g != 0u) { row[j] = 0xA7u; }
+                    else { row[j] = b; }
+                }
+                continue;
+            }
             row[j] = dsv3 != 0 ? toks_class_dsv3(f, cp) : toks_class_from_flags(f, cp, marks_are_letters);
+            if (zwj != 0 && (cp == 0x200Cu || cp == 0x200Du)) {
+                row[j] = (uint8_t)(row[j] | TOKS_CLS_MARK);
+            }
+            if (nd != 0 && (f & TOKS_UCD_ND) != 0u) {
+                row[j] = (uint8_t)(row[j] | TOKS_CLS_MARK);
+            }
             if (bloom != 0) {                                    /* \s and the literals stay WS / NL, all else P */
                 uint8_t b = (uint8_t)(row[j] & 7u);
                 row[j] = (b == TOKS_CLS_WS || b == TOKS_CLS_NL) ? b : TOKS_CLS_P;
@@ -155,6 +210,15 @@ int toks_classes_build(uint32_t class_flags, uint8_t *buf, uint64_t buf_len,
                 if (hr < TOKS_HAN_N && cp >= toks_han_ranges[hr][0]) {
                     row[j] = (uint8_t)(row[j] | TOKS_CLS_HAN);
                 }
+            } else if (youtu != 0) {
+                uint8_t g = toks_youtu_grp(cp);
+                if (g == 5u) { row[j] = (f & (TOKS_UCD_LETTERS | TOKS_UCD_M)) != 0u ? 0x81u : 0xA7u; }
+                else if (g == 2u) { row[j] = row[j] == TOKS_CLS_P ? 0x86u : 0xA7u; }
+                else if (g == 1u) { row[j] = (f & TOKS_UCD_LETTERS) != 0u ? 0x87u : 0xA7u; }
+                else if (g == 4u) { row[j] = 0xA6u; }
+                else if (g == 3u) { row[j] = 0xA7u; }
+            } else if (raon != 0 && ((cp >= 0x4E00u && cp <= 0x9FA5u) || (cp >= 0x3040u && cp <= 0x30FFu))) {
+                row[j] = (f & TOKS_UCD_LETTERS) != 0u ? 0x81u : 0xA7u;
             }
         }
 

@@ -30,7 +30,7 @@ uint64_t toks_k2(const uint8_t *p, uint64_t i, uint64_t n, uint8_t hot)
     uint64_t a = 0x0101010101010101ull * (0x40u - (hot & 0x3Fu));
     if (n - i >= 8u) {                                       /* short cold gaps (a space between words) */
         uint64_t m = hot_bytes(load64(p + i), a);
-        if (m != 0) { return i + ((uint64_t)__builtin_ctzll(m) >> 3); }
+        if (m != 0) { return i + ((uint64_t)toks_ctz64(m) >> 3); }
         i += 8u;
     }
     while (n - i >= 64u) {                                   /* bound: (len - pos) / 64 blocks */
@@ -43,7 +43,7 @@ uint64_t toks_k2(const uint8_t *p, uint64_t i, uint64_t n, uint8_t hot)
     }
     while (n - i >= 8u) {                                    /* bound: 8 words (the block that failed), or the tail */
         uint64_t m = hot_bytes(load64(p + i), a);
-        if (m != 0) { return i + ((uint64_t)__builtin_ctzll(m) >> 3); }
+        if (m != 0) { return i + ((uint64_t)toks_ctz64(m) >> 3); }
         i += 8u;
     }
     while (i < n && p[i] < hot) { i++; }                     /* bound: 7 bytes */
@@ -256,7 +256,7 @@ static uint64_t nrun(uint32_t f, const uint8_t *s, uint64_t len, uint64_t a, uin
         }
         if (have) {
             for (uint64_t mm = mask; mm != 0; mm &= mm - 1u) {   /* bound: TOKS_NFC_N_CLS classes */
-                uint32_t k = (uint32_t)__builtin_ctzll(mm);
+                uint32_t k = (uint32_t)toks_ctz64(mm);
                 uint32_t y = first[k];
                 for (uint32_t t = 0; t < TOKS_NFC_MAX_DECOMP && y != 0; t++) {   /* bound: <= 3 absorptions */
                     uint32_t r = compose(f, C, y);
@@ -272,7 +272,7 @@ static uint64_t nrun(uint32_t f, const uint8_t *s, uint64_t len, uint64_t a, uin
         if (ab == m) { continue; }                           /* every mark absorbed: C stays open */
         if (have) { o += put(f, out + o, C); have = 0; }     /* blocked from here on: C is final */
         for (uint64_t mm = mask; mm != 0; mm &= mm - 1u) {   /* bound: TOKS_NFC_N_CLS classes */
-            uint32_t k = (uint32_t)__builtin_ctzll(mm);
+            uint32_t k = (uint32_t)toks_ctz64(mm);
             uint64_t nk = acc[k];
             acc[k] = o;
             o += nk;
@@ -375,7 +375,7 @@ static inline uint64_t clean_run(uint32_t f, const uint8_t *text, uint64_t len, 
             if (len - p < 8u) { break; }
             uint64_t m = hot_bytes(load64(text + p), a);
             if (m == 0u) { break; }
-            uint64_t h = p + ((uint64_t)__builtin_ctzll(m) >> 3);
+            uint64_t h = p + ((uint64_t)toks_ctz64(m) >> 3);
             last = last_atom(text, p, h);
             p = h;
             continue;
@@ -456,7 +456,9 @@ static uint32_t atom_base(const toks_tables *t, const uint8_t *g, uint64_t n, ui
     }
     uint32_t m = toks_utf8_len(g + i, n - i);
     *k = m != 0u ? m : 1u;
-    return m != 0u ? (uint32_t)(toks_cls_cp(t, toks_cp_decode(g + i, m)) & TOKS_C_BASE_MASK) : TOKS_C_P;
+    if (m == 0u) { return TOKS_C_P; }
+    uint8_t cls = toks_cls_cp(t, toks_cp_decode(g + i, m));
+    return ((t->tmpl_params & TOKS_TP_MARK_L) != 0u && (cls & TOKS_C_MARK) != 0u) ? TOKS_C_X : (uint32_t)(cls & TOKS_C_BASE_MASK);
 }
 
 /* (a) for the atom y at p < n: base(y) + 1 when p qualifies, else 0; at_change: p starts a changed run. A byte
@@ -476,9 +478,9 @@ static uint32_t y_base(const toks_tables *t, uint32_t f, const uint8_t *g, uint6
 /* (b) */
 static int restart_pair(uint32_t bx, uint32_t by)
 {
-    if (bx == TOKS_C_L) { return by != TOKS_C_L; }
+    if (bx == TOKS_C_L) { return by != TOKS_C_L && by != TOKS_C_X; }
     if (bx == TOKS_C_N) { return by != TOKS_C_N; }
-    if (bx == TOKS_C_P) { return by == TOKS_C_WS || by == TOKS_C_N; }
+    if (bx == TOKS_C_P || bx == TOKS_C_X) { return by == TOKS_C_WS || by == TOKS_C_N; }
     return 0;                                                /* WS, NL */
 }
 
@@ -495,7 +497,7 @@ static uint64_t atom_before(const uint8_t *g, uint64_t n, uint64_t lo, uint64_t 
 /* the last restart point in (lo, hi], hi the first changed run after lo; lo when there is none */
 static uint64_t restart_before(const toks_tables *t, uint32_t f, const uint8_t *g, uint64_t n, uint64_t lo, uint64_t hi)
 {
-    if (t->tmpl != TOKS_TMPL_CL100K) { return lo; }
+    if (t->tmpl != TOKS_TMPL_CL100K || t->tmpl_params == TOKS_TP_DIGITS_R3) { return lo; }
     for (uint64_t p = hi; p > lo; p--) {                     /* bound: hi - lo */
         uint32_t by = y_base(t, f, g, n, p, p == hi), k;
         if (by != 0u && restart_pair(atom_base(t, g, n, atom_before(g, n, lo, p), &k), by - 1u)) { return p; }
@@ -507,7 +509,7 @@ static uint64_t restart_before(const toks_tables *t, uint32_t f, const uint8_t *
  * the next one (n: none); n when the walk reaches the end; 0 when there is none up to hi < n */
 static uint64_t restart_after(const toks_tables *t, uint32_t f, const uint8_t *g, uint64_t n, uint64_t lo, uint64_t hi)
 {
-    if (t->tmpl != TOKS_TMPL_CL100K) { return hi == n ? n : 0u; }
+    if (t->tmpl != TOKS_TMPL_CL100K || t->tmpl_params == TOKS_TP_DIGITS_R3) { return hi == n ? n : 0u; }
     uint64_t q = lo;
     while (q < hi) {                                         /* bound: hi - lo bytes, >= 1 per atom */
         uint32_t k, bx = atom_base(t, g, n, q, &k);

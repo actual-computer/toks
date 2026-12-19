@@ -57,6 +57,12 @@ static const wired KERNELS[] = {
 };
 #define N_KERNELS (sizeof KERNELS / sizeof KERNELS[0])
 
+/* a portable build (docs/portable.md) has no asm source by definition, whoever builds it: the empty list, so the
+ * wiring is checked there too (no TOKS_HAVE_<KERNEL> may be set) */
+#if defined(TOKS_PORTABLE) && !defined(TOKS_ASM_SOURCES)
+#define TOKS_ASM_SOURCES ""
+#endif
+
 static int built[5];             /* per tier: one of its own dispatched kernels is in the build */
 static char src[64][48];         /* the build's asm sources, without .S */
 static int n_src;

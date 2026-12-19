@@ -44,20 +44,29 @@ static const variant VARIANTS[] = {
                 | TOKS_TP_WS_NL, 0u },
     { "qwen35", TOKS_TP_CONTR_CI | TOKS_TP_LPREFIX_ANY | TOKS_TP_DIGITS_1 | TOKS_TP_PUNCT_NL
                 | TOKS_TP_WS_NL, TOKS_CLASSES_MARKS_ARE_LETTERS },
+    { "k2h",    TOKS_TP_CONTR_CI | TOKS_TP_LPREFIX_ANY | TOKS_TP_DIGITS_1_3 | TOKS_TP_PUNCT_NL
+                | TOKS_TP_WS_NL | TOKS_TP_MARK_L, TOKS_CLASSES_ZWJ },
+    { "sbpe",   TOKS_TP_DIGITS_R3, TOKS_CLASSES_DIGITS | TOKS_CLASSES_ND },
 };
 #define NVARIANTS (sizeof VARIANTS / sizeof VARIANTS[0])
 
-/* class tables: one build per distinct cls_flags (plain, marks-folded) */
-static uint8_t cls_buf[2][128 + 2 * 0x1100 + 0x1100 * 256];
-static toks_class_tables CTAB[2];
+/* class tables: one build per distinct cls_flags (plain, marks-folded, zwj, digits+nd) */
+static uint8_t cls_buf[4][128 + 2 * 0x1100 + 0x1100 * 256];
+static toks_class_tables CTAB[4];
 static toks_tables TT[NVARIANTS];
 static int ready;
+
+static int ctab_idx(uint32_t cf)
+{
+    if ((cf & TOKS_CLASSES_ND) != 0u) { return 3; }
+    return (cf & TOKS_CLASSES_MARKS_ARE_LETTERS) != 0u ? 1 : (cf & TOKS_CLASSES_ZWJ) != 0u ? 2 : 0;
+}
 
 static void build_tables(void)
 {
     if (ready) { return; }
     for (size_t v = 0; v < NVARIANTS; v++) {
-        int idx = (VARIANTS[v].cls_flags & TOKS_CLASSES_MARKS_ARE_LETTERS) != 0;
+        int idx = ctab_idx(VARIANTS[v].cls_flags);
         if (CTAB[idx].stage1 == NULL) {
             int used = toks_classes_build(VARIANTS[v].cls_flags, cls_buf[idx], sizeof cls_buf[idx],
                                           &CTAB[idx]);
@@ -110,7 +119,47 @@ static uint64_t ref_scan(const variant *v, const toks_class_tables *ct,
     uint32_t digits = p & TOKS_TP_DIGITS_MASK;
     int punct_nl = (p & TOKS_TP_PUNCT_NL) != 0;
     int ws_nl = (p & TOKS_TP_WS_NL) != 0;
+    int mark_l = (p & TOKS_TP_MARK_L) != 0;
     uint64_t n = 0;
+    if (p == TOKS_TP_DIGITS_R3) {
+        while (pos < len && n < cap) {
+            atom c = ref_atom(ct, text + pos, len - pos);
+            uint64_t e = pos + c.k;
+            if (BASE(c.cls) != TOKS_CLS_N) {
+                while (e < len) {
+                    atom x = ref_atom(ct, text + e, len - e);
+                    if (BASE(x.cls) == TOKS_CLS_N) { break; }
+                    e += x.k;
+                }
+            } else {
+                e = pos;
+                while (e < len) {
+                    uint64_t s = e;
+                    atom x = ref_atom(ct, text + e, len - e);
+                    if (BASE(x.cls) != TOKS_CLS_N) { break; }
+                    if ((x.cls & TOKS_CLS_MARK) == 0u) { e += x.k; continue; }
+                    uint64_t cnt = 1u, nd = e + x.k;
+                    while (nd < len) {
+                        atom y = ref_atom(ct, text + nd, len - nd);
+                        if (BASE(y.cls) != TOKS_CLS_N || (y.cls & TOKS_CLS_MARK) == 0u) { break; }
+                        nd += y.k;
+                        cnt++;
+                    }
+                    if (cnt >= (s == pos ? 4u : 3u)) {
+                        uint64_t take = cnt % 3u;
+                        if (s == pos && take == 0u) { take = 3u; }
+                        e = s;
+                        while (take-- != 0u) { e += ref_atom(ct, text + e, len - e).k; }
+                        break;
+                    }
+                    e = nd;
+                }
+            }
+            ends[n++] = (uint32_t)e;
+            pos = e;
+        }
+        return n;
+    }
     while (pos < len && n < cap) {                       /* bound: min(pieces, cap) */
         atom c = ref_atom(ct, text + pos, len - pos);
         uint64_t p1 = pos + c.k;
@@ -148,20 +197,22 @@ static uint64_t ref_scan(const variant *v, const toks_class_tables *ct,
 
         /* A2 letters */
         if (end == pos) {
-            if (BASE(c.cls) == TOKS_CLS_L) {
+            int cl = BASE(c.cls) == TOKS_CLS_L || (mark_l && (c.cls & TOKS_CLS_MARK) != 0u);
+            int c1l = c1.cls != 0xFFu && (BASE(c1.cls) == TOKS_CLS_L || (mark_l && (c1.cls & TOKS_CLS_MARK) != 0u));
+            if (cl) {
                 end = p1;
                 while (end < len) {                       /* bound: len - end (maximal L run) */
                     atom x = ref_atom(ct, text + end, len - end);
-                    if (BASE(x.cls) != TOKS_CLS_L) { break; }
+                    if (BASE(x.cls) != TOKS_CLS_L && (!mark_l || (x.cls & TOKS_CLS_MARK) == 0u)) { break; }
                     end += x.k;
                 }
-            } else if (BASE(c1.cls) == TOKS_CLS_L &&
+            } else if (c1l &&
                        (lprefix_any ? (BASE(c.cls) == TOKS_CLS_P || BASE(c.cls) == TOKS_CLS_WS)
                                     : c.cp == 0x20u)) {
                 end = p1 + c1.k;
                 while (end < len) {                       /* bound: len - end (maximal L run) */
                     atom x = ref_atom(ct, text + end, len - end);
-                    if (BASE(x.cls) != TOKS_CLS_L) { break; }
+                    if (BASE(x.cls) != TOKS_CLS_L && (!mark_l || (x.cls & TOKS_CLS_MARK) == 0u)) { break; }
                     end += x.k;
                 }
             }
@@ -322,7 +373,7 @@ static void run_case(const variant *v, const toks_tables *t, const toks_class_ta
 static void case_all(const char *label, const uint8_t *text, uint64_t len)
 {
     for (size_t v = 0; v < NVARIANTS; v++) {
-        int idx = (VARIANTS[v].cls_flags & TOKS_CLASSES_MARKS_ARE_LETTERS) != 0;
+        int idx = ctab_idx(VARIANTS[v].cls_flags);
         run_case(&VARIANTS[v], &TT[v], &CTAB[idx], label, text, len);
     }
 }
@@ -390,6 +441,17 @@ int main(void)
     s("mark then punct", "\xCC\x81!");
     s("mark then digit", "\xCC\x81" "1");
     s("mark starts run", "\xCC\x81" "ab");
+    s("punct mark", "!\xCC\x81");
+    s("punct2 mark", "!!\xCC\x81");
+    s("sp punct mark", " !\xCC\x81");
+    s("sp mark punct", " \xCC\x81!");
+    s("punct2 mark nl", "!!\xCC\x81\n");
+    s("contr mark", "'s\xCC\x81");
+    s("ap zwj s", "'\xE2\x80\x8D" "s");
+    s("zwj zwnj", "\xE2\x80\x8C\xE2\x80\x8D");
+    s("punct2 zwj", "!!\xE2\x80\x8D" "a");
+    s("sp punct zwj", " !\xE2\x80\x8C");
+    s("devanagari marks", "\xE0\xA4\x95\xE0\xA5\x8D\xE0\xA4\xB7\xE0\xA4\xBE \xE0\xA4\xB9\xE0\xA4\xBF\xE0\xA4\xA8\xE0\xA5\x8D\xE0\xA4\xA6\xE0\xA5\x80 !!\xE0\xA5\x8D");
 
     /* A3 digits in each mode */
     s("1 digit", "5");

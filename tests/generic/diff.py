@@ -5,7 +5,7 @@
         [--chain-from <tokenizer.json>] <tokenizer.json> ...
 
 For each tokenizer file: random texts over an alphabet of the edge characters of every census pattern the generic
-engine runs (docs/algorithms/generic.md §3: P16 P19 P20 P21 P22 P23 P25 P26 P28 P29 P30), each compared by its
+engine runs (docs/algorithms/generic.md §1: P16 P19 P20 P21 P22 P23 P25 P26 P28 P29 P30 and the later rows), each compared by its
 pre-tokenizer piece ends (toks_pieces, TOKS_ADDED_NONE) and its ids (toks_encode, TOKS_ADDED_NONE | no
 post-processing) with hf's. hf's ends: each piece's offsets (chars of the text, NFC'd first under NFC: the generic
 engine sees the normalized gap) as bytes; a cut inside a char (falcon's Digits after ByteLevel) ends at the char's end
@@ -49,6 +49,13 @@ POOL = (
      "\ud7fb", "\u0800", "\u3002", "\u3001", "\uff0c", "\u300c", "\u3000", "\u00a0", "\u2028", "\u0085"] +
     # bloom's set and other punctuation / symbols: ellipsis, danda, arabic full stop / comma, euro, emoji
     ["\u2026", "\u0964", "\u06d4", "\u060c", "\u20ac", "\u00a9", "\U0001f600", "\u2122", "\u2018", "\u201c"] +
+    # K2-Horizon's joiners (\u200C \u200D in a letter run), Youtu's \p{Hangul} (syllables, jamo, compatibility and
+    # halfwidth jamo), its bopomofo range and its punctuation class (fullwidth marks, U+3001..U+303F, U+FE30..U+FE4F),
+    # Raon's kana / han ranges with marks, the scripts of src/gen/rx_scripts.h, digit runs for the grouping lookaheads
+    ["\u200c", "\u200d", "\u1100", "\u3131", "\uffa1", "\ua960", "\ud7b0", "\u3105", "\u312f", "\u3130", "\uff01",
+     "\uff1a", "\uff1b", "\u2014", "\u2019", "\u201d", "\u303f", "\u3040", "\ufe30", "\ufe4f", "\ufe50", "\u3099",
+     "\u30fc", "\u3005", "\u3007", "\u0e01\u0e34", "\u05d0\u05b8", "\u0915\u093e", "\u03a9", "\u0416", "\u0627",
+     "1", "12", "123", "12345", "123456", "1234567", "0", "/", "a1", "1a"] +
     # runs
     ["1234", "12345678", "999", "hello", "world", "Hello", "WORLD", "   \n", "\n\n\n", "  1", "\t\t", "--", "...",
      "\u4e2d\u6587", "\u3053\u3093\u306b\u3061\u306f", "\uac00\ub098", "caf\u00e9"]

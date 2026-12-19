@@ -65,19 +65,111 @@ static uint64_t toks_o2_case(const toks_tables *t, const uint8_t *text, uint64_t
     return 0;
 }
 
-uint64_t toks_k3_scan_o200k_c(const toks_tables *t, toks_k3_args *a)
+/* Youtu-LLM Step-1 segment end from pos: maximal run matching the group that starts at pos */
+static uint64_t youtu_seg_end(const uint8_t *text, uint64_t full_len, uint64_t pos)
+{
+    uint32_t k = toks_utf8_len(text + pos, full_len - pos);
+    uint8_t g0 = k > 1u ? toks_youtu_grp(toks_cp_decode(text + pos, k)) : 0u;
+    uint32_t want = g0 == 1u || g0 == 3u ? ((1u << 1) | (1u << 3)) : g0 == 2u ? ((1u << 2) | (1u << 3)) : (1u << g0);
+    uint64_t e = pos + (k != 0u ? k : 1u);
+    while (e < full_len) {                              /* bound: full_len - e */
+        k = toks_utf8_len(text + e, full_len - e);
+        uint8_t g = k > 1u ? toks_youtu_grp(toks_cp_decode(text + e, k)) : 0u;
+        if (((want >> g) & 1u) == 0u) { break; }
+        e += k != 0u ? k : 1u;
+    }
+    return e;
+}
+
+/* TOKS_TP_RAON: CJK+Kana, space-joined non-CJK words with marks, right-aligned 3-digit \p{N}, o200k punct/ws */
+static uint64_t scan_raon_c(const toks_tables *t, toks_k3_args *a)
 {
     const uint8_t *text = a->text;
-    uint64_t len = a->len, pos = a->pos, cap = a->cap;
+    uint64_t len = a->len, pos = a->pos, cap = a->cap, n = 0;
+    uint32_t *ends = a->ends;
+    while (pos < len && n < cap) {                      /* bound: min(pieces, cap) */
+        uint32_t cp, k1, cp1 = 0, l1 = 0;
+        uint8_t bc = toks_k3_atom(t, text + pos, len - pos, &cp, &k1, 0u), bc1 = 0;
+        uint64_t p1 = pos + k1, end = pos;
+        if (cp == 0x20u && p1 < len) { bc1 = toks_k3_atom(t, text + p1, len - p1, &cp1, &l1, 0u); }
+        int h0 = (bc & TOKS_C_HAN) != 0u, h1 = p1 < len && (bc1 & TOKS_C_HAN) != 0u;
+        int l0 = !h0 && (bc & TOKS_C_BASE_MASK) == TOKS_C_L, nl1 = cp == 0x20u && p1 < len && !h1 && (bc1 & TOKS_C_BASE_MASK) == TOKS_C_L;
+        int p0 = h0 ? bc == 0xA7u : (bc & TOKS_C_BASE_MASK) == TOKS_C_P;
+        int pp1 = cp == 0x20u && p1 < len && (h1 ? bc1 == 0xA7u : (bc1 & TOKS_C_BASE_MASK) == TOKS_C_P);
+        if (h0 || (cp == 0x20u && h1)) {                /* R1: ' '?H+ */
+            end = h0 ? p1 : p1 + l1;
+            while (end < len) {                         /* bound: len - end */
+                uint32_t cpx, kx;
+                if ((toks_k3_atom(t, text + end, len - end, &cpx, &kx, 0u) & TOKS_C_HAN) == 0u) { break; }
+                end += kx;
+            }
+        } else if (l0 || nl1) {                         /* R2: ' '?(L M*)+(' '(L M*)+)* */
+            end = l0 ? p1 : p1 + l1;
+            while (end < len) {                         /* bound: len - end */
+                uint32_t cpx, kx;
+                uint8_t x = toks_k3_atom(t, text + end, len - end, &cpx, &kx, 0u);
+                if (((x & TOKS_C_HAN) == 0u && ((x & TOKS_C_BASE_MASK) == TOKS_C_L || (x & TOKS_C_MARK) != 0u)) ||
+                    cpx == 0x3099u || cpx == 0x309Au) {
+                    end += kx;
+                    continue;
+                }
+                if (cpx == 0x20u && end + 1u < len) {
+                    uint32_t cpy, ky;
+                    uint8_t y = toks_k3_atom(t, text + end + 1u, len - end - 1u, &cpy, &ky, 0u);
+                    if ((y & TOKS_C_HAN) == 0u && (y & TOKS_C_BASE_MASK) == TOKS_C_L) { end += 1u + ky; continue; }
+                }
+                break;
+            }
+        } else if (!h0 && (bc & TOKS_C_BASE_MASK) == TOKS_C_N) {   /* R3: right-aligned 3-digit \p{N} */
+            uint64_t cnt = 1u, e = p1;
+            while (e < len) {                           /* bound: len - e */
+                uint32_t cpx, kx;
+                uint8_t x = toks_k3_atom(t, text + e, len - e, &cpx, &kx, 0u);
+                if ((x & TOKS_C_HAN) != 0u || (x & TOKS_C_BASE_MASK) != TOKS_C_N) { break; }
+                e += kx;
+                cnt++;
+            }
+            uint64_t take = cnt % 3u;
+            if (take == 0u) { take = 3u; }
+            end = pos;
+            while (take-- != 0u) { uint32_t cpx, kx; toks_k3_atom(t, text + end, len - end, &cpx, &kx, 0u); end += kx; }   /* bound: 3 */
+        } else if (p0 || pp1) {                         /* R4: ' '?[^\s\p{L}\p{N}]+[\r\n/]* */
+            end = p0 ? p1 : p1 + l1;
+            while (end < len) {                         /* bound: len - end */
+                uint32_t cpx, kx;
+                uint8_t x = toks_k3_atom(t, text + end, len - end, &cpx, &kx, 0u);
+                if ((x & TOKS_C_HAN) != 0u ? x != 0xA7u : (x & TOKS_C_BASE_MASK) != TOKS_C_P) { break; }
+                end += kx;
+            }
+            while (end < len && (text[end] == 0x0Du || text[end] == 0x0Au || text[end] == 0x2Fu)) { end++; }
+        } else {
+            end = toks_k3_ws(t, text, len, pos, 1, 0u, 0u);   /* R5/R6/R7 */
+        }
+        if (end <= pos) { end = p1; }
+        ends[n++] = (uint32_t)end;
+        pos = end;
+    }
+    a->n = n;
+    if (n != 0u) { a->pos = ends[n - 1u]; }
+    return n;
+}
+
+uint64_t toks_k3_scan_o200k_c(const toks_tables *t, toks_k3_args *a)
+{
+    if (t->tmpl_params == TOKS_TP_RAON) { return scan_raon_c(t, a); }
+    const uint8_t *text = a->text;
+    uint64_t full_len = a->len, len = full_len, pos = a->pos, cap = a->cap, seg_end = 0u;
     uint32_t *ends = a->ends;
     uint32_t contr = t->tmpl_params & TOKS_TP_CONTR_MASK;
     int digits1 = (t->tmpl_params & TOKS_TP_DIGITS_MASK) == TOKS_TP_DIGITS_1;
     int han = (t->tmpl_params & TOKS_TP_HAN) != 0u;
-    uint8_t strip = han ? (uint8_t)(TOKS_C_UPPER | TOKS_C_LOWER) : 0u;
+    int youtu = (t->tmpl_params & TOKS_TP_YOUTU) != 0u;
+    uint8_t strip = youtu ? 0xFFu : han ? (uint8_t)(TOKS_C_UPPER | TOKS_C_LOWER) : 0u;
     uint8_t slash = (t->tmpl_params & TOKS_TP_NO_SLASH) != 0u ? 0x0Du : 0x2Fu;   /* '/' or a repeat of CR */
     uint64_t n = 0;
 
-    while (pos < len && n < cap) {                      /* bound: min(pieces, cap) */
+    while (pos < full_len && n < cap) {                 /* bound: min(pieces, cap) */
+        if (youtu && pos >= seg_end) { seg_end = youtu_seg_end(text, full_len, pos); len = seg_end; }
         uint32_t cp, k1;
         uint8_t bc = toks_k3_atom(t, text + pos, len - pos, &cp, &k1, strip);
         uint8_t bb = (uint8_t)(bc & TOKS_C_BASE_MASK);

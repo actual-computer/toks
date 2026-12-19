@@ -42,6 +42,16 @@ const toks_pattern TOKS_PATTERNS[] = {
     /* bloom (P21): ' '? and one class, \\s and 14 literals out (TOKS_CLASSES_BLOOM): A4 over P runs, A10 */
     { " ?[^(\\s|[.,!?\xE2\x80\xA6\xE3\x80\x82\xEF\xBC\x8C\xE3\x80\x81\xE0\xA5\xA4\xDB\x94\xD8\x8C])]+",
       TOKS_TP_GB_SP, TOKS_TMPL_CL100K, TOKS_CLASSES_BLOOM },
+    /* K2-Horizon: cl100k with \p{M}, U+200C and U+200D joining letters while remaining in [^\s\p{L}\p{N}] (MARK_L) */
+    { "(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\\r\\n\\p{L}\\p{N}]?(?:\\p{L}|\\p{M}|\\u200C|\\u200D)+|\\p{N}{1,3}| ?[^\\s\\p{L}\\p{N}]+[\\r\\n]*|\\s*[\\r\\n]+|\\s+(?!\\S)|\\s+",
+      TOKS_TP_CONTR_CI | TOKS_TP_LPREFIX_ANY | TOKS_TP_DIGITS_1_3 | TOKS_TP_PUNCT_NL | TOKS_TP_WS_NL | TOKS_TP_MARK_L,
+      TOKS_TMPL_CL100K, TOKS_CLASSES_ZWJ },
+    /* Raon: CJK+Kana + space-joined non-CJK words with marks + right-aligned 3-digit \p{N} + o200k punct/ws */
+    { " ?[\xE4\xB8\x80-\xE9\xBE\xA5\xE3\x81\x80-\xE3\x82\x9F\xE3\x82\xA0-\xE3\x83\xBF]+"
+      "| ?(?:(?:(?![\xE4\xB8\x80-\xE9\xBE\xA5\xE3\x81\x80-\xE3\x82\x9F\xE3\x82\xA0-\xE3\x83\xBF])\\p{L})\\p{M}*)+"
+      "(?: (?:(?:(?![\xE4\xB8\x80-\xE9\xBE\xA5\xE3\x81\x80-\xE3\x82\x9F\xE3\x82\xA0-\xE3\x83\xBF])\\p{L})\\p{M}*)+)*"
+      "|\\p{N}{1,3}(?=(?:\\p{N}{3})*(?!\\p{N}))| ?[^\\s\\p{L}\\p{N}]+[\\r\\n/]*|\\s*[\\r\\n]+|\\s+(?!\\S)|\\s+",
+      TOKS_TP_RAON, TOKS_TMPL_O200K, TOKS_CLASSES_RAON },
 };
 const uint32_t TOKS_PATTERNS_N = (uint32_t)(sizeof(TOKS_PATTERNS) / sizeof(TOKS_PATTERNS[0]));
 
@@ -63,6 +73,21 @@ const toks_pattern TOKS_PATTERN_P20 = {
     "(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\\r\\n\\p{L}\\p{N}]?\\p{L}+|\\p{N}| ?[^\\s\\p{L}\\p{N}]+[\\r\\n]*|\\s*[\\r\\n]+|\\s+(?!\\S)|\\s+",
     TOKS_TP_CONTR_CI | TOKS_TP_LPREFIX_ANY | TOKS_TP_DIGITS_1 | TOKS_TP_PUNCT_NL | TOKS_TP_WS_NL | TOKS_TP_NL_CUT,
     TOKS_TMPL_CL100K, 0u };
+
+/* SuperBPE: [Digits(individual_digits=false), Split(Isolated, (?=(\d{3})+(?!\d))), ByteLevel(use_regex=false)] */
+const toks_pattern TOKS_PATTERN_SUPERBPE = {
+    "(?=(\\d{3})+(?!\\d))", TOKS_TP_DIGITS_R3, TOKS_TMPL_CL100K, TOKS_CLASSES_DIGITS | TOKS_CLASSES_ND };
+
+/* Youtu-LLM: [Split(Isolated, Hangul|CJK-punct|Bopomofo|CJK+Kana), Split(Isolated, o200k digits_1), ByteLevel(false)] */
+static const char TOKS_YOUTU_S0[] =
+    "\\p{Hangul}+|[\xEF\xBC\x81\xE2\x80\xA6\xE2\x80\x9C\xE2\x80\x9D\xE2\x80\x98\xE2\x80\x99\xE2\x80\x94"
+    "\xEF\xBC\x9A\xEF\xBC\x9B\xEF\xBC\x8C\xE3\x80\x81-\xE3\x80\xBF\xEF\xB8\xB0-\xEF\xB9\x8F]+"
+    "|[\xE3\x84\x85-\xE3\x84\xAF]+|[\xE4\xB8\x80-\xE9\xBE\xA5\xE3\x81\x80-\xE3\x82\x9F\xE3\x82\xA0-\xE3\x83\xBF]+";
+const toks_pattern TOKS_PATTERN_YOUTU = {
+    "[^\\r\\n\\p{L}\\p{N}]?[\\p{Lu}\\p{Lt}\\p{Lm}\\p{Lo}\\p{M}]*[\\p{Ll}\\p{Lm}\\p{Lo}\\p{M}]+(?i:'s|'t|'re|'ve|'m|'ll|'d)?"
+    "|[^\\r\\n\\p{L}\\p{N}]?[\\p{Lu}\\p{Lt}\\p{Lm}\\p{Lo}\\p{M}]+[\\p{Ll}\\p{Lm}\\p{Lo}\\p{M}]*(?i:'s|'t|'re|'ve|'m|'ll|'d)?"
+    "|\\p{N}| ?[^\\s\\p{L}\\p{N}]+[\\r\\n/]*|\\s*[\\r\\n]+|\\s+(?!\\S)|\\s+",
+    TOKS_TP_CONTR_CI | TOKS_TP_DIGITS_1 | TOKS_TP_YOUTU, TOKS_TMPL_O200K, TOKS_CLASSES_YOUTU };
 
 /* kimi: tokenization_kimi.py's pat_str (its eight lines joined by '|'; tiktoken.c checks the file holds them) */
 const toks_pattern TOKS_PATTERN_KIMI = {
@@ -86,6 +111,20 @@ const toks_pattern TOKS_PATTERN_DSV3 = {
     "[!\"#$%&'()*+,\\-./:;<=>?@\\[\\\\\\]^_`{|}~][A-Za-z]+|[^\r\n\\p{L}\\p{P}\\p{S}]?[\\p{L}\\p{M}]+|"
     " ?[\\p{P}\\p{S}]+[\r\n]*|\\s*[\r\n]+|\\s+(?!\\S)|\\s+",
     0u, TOKS_TMPL_DSV3, TOKS_CLASSES_DSV3 };
+
+/* Trinity / AFMoE: Digits(false) + 3-step right-aligned \p{Nd} + 6-script Split + dsv3 regex + ByteLevel(false) */
+static const char *const TOKS_AFMOE_SPLITS[4] = {
+    "\\p{Nd}{1,510}(?=(?>\\p{Nd}{510})*(?:\\P{Nd}|$))|\\G\\p{Nd}{510}",
+    "\\A\\p{Nd}{1,2}(?=\\p{Nd}{3}+\\z)",
+    "\\A\\p{Nd}{3}|\\G\\p{Nd}{3}",
+    "(?:[\\u4E00-\\u9FFF\\u3040-\\u309F\\u30A0-\\u30FF\\u3400-\\u4DBF\\uf900-\\uFAFF\\uFF65-\\uFF9F\\u2F00-\\u2FDF]+|"
+    "[\\u0E00-\\u0E7F]+|[\\u0E80-\\u0EFF]+|[\\u1780-\\u17FF]+|[\\u1000-\\u109F\\uAA60-\\uAA7F\\uA9E0-\\uA9FF]+|"
+    "[\\uAC00-\\uD7AF\\u1100-\\u11FF]+)",
+};
+const toks_pattern TOKS_PATTERN_AFMOE = {
+    "[!\"#$%&'()*+,\\-./:;<=>?@\\[\\\\\\]^_`{|}~][A-Za-z]+|[^\r\n\\p{L}\\p{P}\\p{S}]?[\\p{L}\\p{M}]+|"
+    " ?[\\p{P}\\p{S}]+[\r\n]*|\\s*[\r\n]+|\\s+(?!\\S)|\\s+",
+    TOKS_TP_AFMOE, TOKS_TMPL_DSV3, TOKS_CLASSES_AFMOE };
 
 #define META_UTF8 "\xE2\x96\x81"   /* U+2581 */
 
@@ -218,8 +257,9 @@ uint32_t toks_token_bytes(const uint8_t *s, uint32_t n, uint8_t *out)
 
 /* ---- model: vocab, merges, BPE fields --------------------------------------------------------------------- */
 
-/* model.vocab (token -> id) by id into vx's arrays, indexed. hf allows id gaps (vocab.len() < max id + 1):
- * sentencepiece-style bpe keeps them (holes), every other model needs ids dense 0..n-1. Strings are distinct. */
+/* model.vocab (token -> id) by id into vx's arrays, indexed. hf allows id gaps (vocab.len() < max id + 1): both
+ * bpe lanes keep them (holes: no string, length 0; *n_ids = max id + 1, *n_strings = hf's vocab.len()), wordpiece
+ * needs ids dense 0..n-1. Strings are distinct. */
 static int64_t read_vocab(const jv *model, toks_arena *ar, int holes, toks_sidx *vx, uint32_t *n_ids, uint32_t *n_strings,
                           toks_err *err)
 {
@@ -933,21 +973,37 @@ static int64_t read_steps(const jv *root, uint32_t c, uint64_t accept, steps *s,
 /* ---- byte-level bpe ---------------------------------------------------------------------------------------- */
 
 /* NFC / NFKC run (cfg->nfc: the form, norm.h; any mix of them is NFKC when one is, else NFC), no step normalizes
- * nothing (deepseek v3) */
+ * nothing (deepseek v3). Or Replace steps alone (cfg->rep, in order): a String of 1..8 bytes for a String no longer
+ * (nemotron 3.5 embed un-escapes "[" + U+200C and "<" + U+200C), so api.c run_gap rewrites a gap in place. */
 static int64_t bl_normalizer(const jv *root, toks_config *cfg, toks_err *err)
 {
     steps s;
-    int64_t r = read_steps(root, C_NORM, BIT(N_NFC) | BIT(N_NFKC), &s, err);
-    for (uint32_t k = 0; k < s.n; k++) { cfg->nfc |= (uint8_t)(s.k[k] == N_NFKC ? TOKS_NS_NFKC : TOKS_NS_NFC); }   /* bound: 16 */
+    int64_t r = read_steps(root, C_NORM, BIT(N_NFC) | BIT(N_NFKC) | BIT(N_REPLACE), &s, err);
+    for (uint32_t k = 0; r == 0 && k < s.n; k++) {              /* bound: 16 */
+        const jv *ps = NULL, *rx = NULL, *con = NULL;
+        if (s.k[k] != N_REPLACE) { cfg->nfc |= (uint8_t)(s.k[k] == N_NFKC ? TOKS_NS_NFKC : TOKS_NS_NFC); continue; }
+        (void)replace_of(s.o[k], &ps, &rx, &con);
+        if (rx != NULL) { return toks_fail(err, TOKS_E_UNSUPPORTED, "normalizer Replace Regex"); }
+        if (ps == NULL || ps->type != JV_STR || con == NULL || con->type != JV_STR) { return toks_fail(err, TOKS_E_FORMAT, "normalizer Replace fields"); }
+        if (cfg->n_rep == 4u || ps->s_len == 0u || ps->s_len > 8u || con->s_len > ps->s_len) {
+            return toks_fail(err, TOKS_E_UNSUPPORTED, "normalizer Replace (byte-level bpe: at most 4, a String of 1..8 bytes for one no longer)");
+        }
+        toks_rep *p = &cfg->rep[cfg->n_rep++];
+        memcpy(p->a, ps->s, ps->s_len);
+        if (con->s_len != 0u) { memcpy(p->b, con->s, con->s_len); }
+        p->an = (uint8_t)ps->s_len;
+        p->bn = (uint8_t)con->s_len;
+    }
+    if (r == 0 && cfg->n_rep != 0u && cfg->nfc != 0u) { r = toks_fail(err, TOKS_E_UNSUPPORTED, "normalizer Replace with NFC / NFKC (byte-level bpe)"); }
     return r;
 }
 
-/* ByteLevel: add_prefix_space is a required bool (hf) and must be false; use_regex defaults to true. */
-static int64_t bl_bytelevel(const jv *bl, int *use_regex, toks_err *err)
+/* ByteLevel: add_prefix_space is a required bool (hf); use_regex defaults to true. */
+static int64_t bl_bytelevel(const jv *bl, int *use_regex, int *aps_out, toks_err *err)
 {
     const jv *aps = toks_jv_get(bl, "add_prefix_space"), *ur = toks_jv_get(bl, "use_regex");
     if (!toks_jbool(aps) || (ur != NULL && ur->type != JV_BOOL)) { return toks_fail(err, TOKS_E_FORMAT, "pre_tokenizer ByteLevel fields"); }
-    if (aps->num != 0) { return toks_fail(err, TOKS_E_UNSUPPORTED, "pre_tokenizer ByteLevel add_prefix_space=true"); }
+    *aps_out = aps->num != 0;
     *use_regex = (ur == NULL || ur->num != 0);
     return 0;
 }
@@ -988,6 +1044,7 @@ static int64_t bl_pretok(const jv *root, toks_config *cfg, toks_arena *ar, toks_
     int v = 0, bl = 0;
     int64_t r = read_steps(root, C_PRE, BIT(P_BYTELEVEL) | BIT(P_SPLIT) | BIT(P_DIGITS) | BIT(P_PUNCT), &s, err);
     uint32_t n = s.n, k = 0;
+    int aps_any = 0;
     for (uint32_t i = 0; r == 0 && i < n; i++) {                /* bound: 16 steps */
         memset(&g[i], 0, sizeof g[i]);
         re[i] = NULL;
@@ -995,9 +1052,11 @@ static int64_t bl_pretok(const jv *root, toks_config *cfg, toks_arena *ar, toks_
             g[i].kind = TOKS_GS_SPLIT;
             r = bl_split(s.o[i], &g[i], &re[i], err);
         } else if (s.k[i] == P_BYTELEVEL) {
+            int aps = 0;
             g[i].kind = TOKS_GS_BYTELEVEL;
-            r = bl_bytelevel(s.o[i], &v, err);
+            r = bl_bytelevel(s.o[i], &v, &aps, err);
             g[i].lit = (uint32_t)v;
+            aps_any |= aps;
             bl = 1;
         } else if (s.k[i] == P_DIGITS) {
             g[i].kind = TOKS_GS_DIGITS;
@@ -1028,6 +1087,10 @@ static int64_t bl_pretok(const jv *root, toks_config *cfg, toks_arena *ar, toks_
     /* the compiled templates first (kernels.md §3): gpt-2, digits-gpt2, one known Split (Isolated, or Removed +
      * invert: docs/breadth.md §1.1), MiniCPM5's two, dsv3's three; else the generic engine */
     const toks_gen_spec *z = &g[n - 1u];
+    if (aps_any && !(n == 1u && z->kind == TOKS_GS_BYTELEVEL && z->lit)) {
+        return toks_fail(err, TOKS_E_UNSUPPORTED, "pre_tokenizer ByteLevel add_prefix_space=true");
+    }
+    cfg->bl_prefix_space = (uint8_t)(aps_any != 0);
     if (n == 1u && z->kind == TOKS_GS_BYTELEVEL) { cfg->pattern = z->lit ? &TOKS_PATTERNS[0] : NULL; return 0; }
     if (n == 3u && re[0] != NULL && re[1] != NULL && g[0].beh == TOKS_GB_NEXT && !g[0].inv && g[1].beh == TOKS_GB_ISOLATED &&
         z->kind == TOKS_GS_BYTELEVEL && !z->lit && toks_jstr(re[0], "(?:\\r?\\n)+(?!\\r?\\n)") && toks_jstr(re[1], TOKS_PATTERN_P20.regex)) {
@@ -1038,6 +1101,20 @@ static int64_t bl_pretok(const jv *root, toks_config *cfg, toks_arena *ar, toks_
         cfg->pattern = &TOKS_PATTERN_DIGITS;
         return 0;
     }
+    if (n == 3u && g[0].kind == TOKS_GS_DIGITS && g[0].beh == TOKS_GB_CONTIGUOUS && re[1] != NULL &&
+        g[1].beh == TOKS_GB_ISOLATED && !g[1].inv && z->kind == TOKS_GS_BYTELEVEL && !z->lit &&
+        toks_jstr(re[1], TOKS_PATTERN_SUPERBPE.regex)) {
+        cfg->pattern = &TOKS_PATTERN_SUPERBPE;
+        return 0;
+    }
+    if (n == 7u && g[0].kind == TOKS_GS_DIGITS && g[0].beh == TOKS_GB_CONTIGUOUS && z->kind == TOKS_GS_BYTELEVEL && !z->lit) {
+        int ok = 1;
+        for (uint32_t i = 1u; i < 6u; i++) {                    /* bound: 5 Split steps */
+            const char *want = i < 5u ? TOKS_AFMOE_SPLITS[i - 1u] : TOKS_DSV3_SPLITS[2];
+            if (re[i] == NULL || g[i].beh != TOKS_GB_ISOLATED || g[i].inv || !toks_jstr(re[i], want)) { ok = 0; break; }
+        }
+        if (ok) { cfg->pattern = &TOKS_PATTERN_AFMOE; return 0; }
+    }
     while (k + 1u < n && re[k] != NULL && (g[k].beh == TOKS_GB_ISOLATED || (n == 2u && g[k].beh == TOKS_GB_REMOVED && g[k].inv)) &&
            (n != 4u || toks_jstr(re[k], TOKS_DSV3_SPLITS[k]))) {
         k++;                                                    /* bound: n */
@@ -1046,6 +1123,10 @@ static int64_t bl_pretok(const jv *root, toks_config *cfg, toks_arena *ar, toks_
         if (n == 4u) { cfg->pattern = &TOKS_PATTERN_DSV3; return 0; }
         if (n == 3u && toks_jstr(re[0], TOKS_DSV3_SPLITS[0]) && toks_jstr(re[1], TOKS_PATTERN_P16.regex)) {
             cfg->pattern = &TOKS_PATTERN_P16;
+            return 0;
+        }
+        if (n == 3u && toks_jstr(re[0], TOKS_YOUTU_S0) && toks_jstr(re[1], TOKS_PATTERN_YOUTU.regex)) {
+            cfg->pattern = &TOKS_PATTERN_YOUTU;
             return 0;
         }
         for (uint32_t i = 0; n == 2u && i < TOKS_PATTERNS_N; i++) {   /* bound: TOKS_PATTERNS_N */
@@ -1084,7 +1165,17 @@ static int64_t bl_alphabet(const jv *model, toks_config *cfg, const toks_sidx *v
     if (n_seen == 256u) { return 0; }
     const jv *unk = toks_jv_get(model, "unk_token");
     if (toks_jtrue(toks_jv_get(model, "byte_fallback"))) {
-        return toks_fail(err, TOKS_E_UNSUPPORTED, "model.vocab lacks byte-level alphabet chars (with byte_fallback)");
+        static const char H[] = "0123456789ABCDEF";
+        uint8_t tag[6] = { '<', '0', 'x', 0, 0, '>' };
+        int any_bf = !toks_jnull(unk);
+        for (uint32_t b = 0; !any_bf && b < 256u; b++) {        /* bound: 256 */
+            tag[3] = (uint8_t)H[b >> 4];
+            tag[4] = (uint8_t)H[b & 15u];
+            if (toks_sidx_find(vx, tag, 6u, NULL, 0u) >= 0) { any_bf = 1; }
+        }
+        if (any_bf) {
+            return toks_fail(err, TOKS_E_UNSUPPORTED, "model.vocab lacks byte-level alphabet chars (with byte_fallback)");
+        }
     }
     if (!toks_jnull(unk)) {                                      /* hf puts unk_token's id in the word for the char */
         int64_t id = (unk->type == JV_STR) ? toks_sidx_find(vx, unk->s, unk->s_len, NULL, 0u) : -1;
@@ -1092,8 +1183,8 @@ static int64_t bl_alphabet(const jv *model, toks_config *cfg, const toks_sidx *v
         cfg->drop_unk = (uint32_t)id + 1u;
         cfg->drop_fuse = (uint32_t)toks_jtrue(toks_jv_get(model, "fuse_unk"));
     }
-    if (cfg->ignore_merges != 0u) {
-        return toks_fail(err, TOKS_E_UNSUPPORTED, "model.vocab lacks byte-level alphabet chars (under ignore_merges)");
+    if (cfg->ignore_merges != 0u && cfg->drop_unk != 0u) {      /* without an unk: api.c run_drop's whole-piece lookup */
+        return toks_fail(err, TOKS_E_UNSUPPORTED, "model.vocab lacks byte-level alphabet chars (under ignore_merges, with unk_token)");
     }
     for (uint32_t b = 0; b < 256u; b++) {                       /* bound: 256 */
         if (seen[b] == 0u) { cfg->drop[b >> 3] = (uint8_t)(cfg->drop[b >> 3] | (1u << (b & 7u))); }
@@ -1113,7 +1204,7 @@ static int64_t parse_bytelevel(const jv *root, const jv *model, toks_arena *ar, 
     cfg->ignore_merges = (uint8_t)((fl & TOKS_SPM_IGNORE_MERGES) != 0u);
     toks_sidx vx;
     const uint32_t *lro[3];
-    r = read_vocab(model, ar, 0, &vx, &cfg->n_vocab, &cfg->n_strings, err);
+    r = read_vocab(model, ar, 1, &vx, &cfg->n_vocab, &cfg->n_strings, err);   /* id holes: Xenova/gpt-4, gpt-4o */
     if (r == 0) { cfg->vocab = vx.s; cfg->vocab_len = vx.len; r = bl_alphabet(model, cfg, &vx, err); }
     if (r == 0) { r = read_merges(model, ar, &vx, lro, &cfg->n_merges, err); }
     for (uint32_t i = 0; r == 0 && cfg->drop_unk != 0u && i < cfg->n_merges; i++) {   /* bound: n_merges */
@@ -1122,12 +1213,22 @@ static int64_t parse_bytelevel(const jv *root, const jv *model, toks_arena *ar, 
         }
     }
     if (r == 0) { r = read_added(root, ar, cfg, &vx, err); }
+    /* hf numbers an added token the vocab lacks from vocab.len(): with id holes that is an id below the largest,
+     * a hole or another token's (the tables read every id below n_vocab as the model's own) */
+    for (uint32_t i = 0; r == 0 && cfg->n_strings != cfg->n_vocab && i < cfg->n_added; i++) {   /* bound: n_added */
+        if (toks_sidx_find(&vx, cfg->added[i].content, cfg->added[i].len, NULL, 0u) < 0) {
+            r = toks_fail(err, TOKS_E_UNSUPPORTED, "model.vocab id holes with an added token outside model.vocab (hf numbers it into the holes)");
+        }
+    }
     if (r != 0) { return r; }
     cfg->m_left_id = lro[0];
     cfg->m_right_id = lro[1];
     cfg->m_out_id = lro[2];
     /* hf matches a normalized:true token by its content's normalized form (added_vocabulary.rs normalized_cache);
      * phase 1 indexes the content as written: equal under NFC / NFKC only for a stable content */
+    for (uint32_t i = 0; i < cfg->n_added && cfg->n_rep != 0u; i++) {  /* bound: n_added; hf would match its replaced form */
+        if (cfg->added[i].normalized != 0u) { return toks_fail(err, TOKS_E_UNSUPPORTED, "normalizer Replace with an added token normalized=true (byte-level bpe)"); }
+    }
     for (uint32_t i = 0; i < cfg->n_added && cfg->nfc != 0u; i++) {    /* bound: n_added */
         uint64_t run_end = 0;
         if (cfg->added[i].normalized != 0u &&
@@ -1178,12 +1279,20 @@ static uint32_t meta_op(const toks_spm_op *o)
 }
 
 /* a Split pre-tokenizer that never cuts: invert false, a one-char pattern the normalizer's last step replaces
- * everywhere by a content without that char, and no Metaspace (which writes new chars) */
+ * everywhere by a content without that char, and no Metaspace (which writes new chars). The pattern is a String, or
+ * a Regex of one char that oniguruma reads as itself (sarvam's " "): no ascii punctuation, which holds its
+ * metacharacters. */
 static int split_is_noop(const jv *sp, const toks_spm_text *tx)
 {
     const jv *pat = toks_jv_get(sp, "pattern"), *inv = toks_jv_get(sp, "invert"), *beh = toks_jv_get(sp, "behavior");
+    const jv *str = (pat != NULL && pat->type == JV_OBJ) ? toks_jv_get(pat, "String") : NULL;
+    const jv *re = (pat != NULL && pat->type == JV_OBJ && str == NULL) ? toks_jv_get(pat, "Regex") : NULL;
     toks_spm_str p;
-    if (set_str(&p, (pat != NULL && pat->type == JV_OBJ) ? toks_jv_get(pat, "String") : NULL) != 0 || !one_char(&p) ||
+    if (re != NULL && re->type == JV_STR && re->s_len == 1u && re->s[0] != 0x20u && (re->s[0] < '0' || re->s[0] > 'z' ||
+        (re->s[0] > '9' && re->s[0] < 'A') || (re->s[0] > 'Z' && re->s[0] < 'a'))) {
+        return 0;                                               /* one ascii char that is not a letter, a digit or ' ' */
+    }
+    if (set_str(&p, (str != NULL) ? str : re) != 0 || !one_char(&p) ||
         beh == NULL || beh->type != JV_STR || tx->n_norm == 0u || (!toks_jnull(inv) && !(toks_jbool(inv) && inv->num == 0))) {
         return 0;
     }

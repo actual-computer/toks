@@ -12,10 +12,12 @@ Every receipt below names its command and host; the scripts live in tests/data/b
   1.3 padding BatchLongest                      accepted                   source + fixtures
   1.5 truncation, padding Fixed / multiple      accepted (also spm)        fixtures + real files vs hf
   1.4 vocab strings outside the byte alphabet   decode-only ids            fixtures + real files
+  1.6 model.vocab ids with holes                accepted (added in vocab)  fixture + real files vs hf
   2   added tokens lstrip / rstrip / single_word / normalized   driver policy   36.5M synthetic cases
   3   RobertaProcessing (and the Bert shape)    accepted                   fixtures + real files
   4   vocabularies missing byte chars           dropped in the driver      fixtures + real files vs hf
   5   SmolLM Digits + ByteLevel(use_regex)      accepted (kernels.md A8)   model == hf, 1M texts
+  8   Replace normalizer steps (String)         rewritten per gap          fixture + real file vs hf
 ```
 
 
@@ -117,6 +119,33 @@ tests/data/targets/ledger.txt (all-distilroberta-v1, gte-reranker-modernbert, ji
 Llama-3.2-3B FP8, Giga-Embeddings, OTel-LLM-E4B) through the parity harness.
 
 
+1.6 model.vocab ids with holes
+
+hf: model.vocab is a map from string to id and nothing asks the ids to be 0..n-1. BPE keeps the ids as written
+(vocab, and vocab_r by id), so an id no string has is never emitted, and decode drops it (id_to_token is None).
+An added token whose content the vocab holds takes that id; one it does not hold is numbered from vocab.len()
+(added_vocabulary.rs add_tokens: get_vocab_size(), the count of strings), which with holes lies below the largest
+id: a hole, or an id another string already has.
+
+Census: `Xenova/gpt-4` (100,263 strings, ids to 100,276: the cl100k specials' places) and `Xenova/gpt-4o` (200,000
+strings, ids to 200,018), each with every added token in its vocab.
+
+toks: config.c read_vocab keeps the holes for both bpe lanes (an id without a string: length 0; cfg->n_vocab is the
+largest id + 1, cfg->n_strings hf's vocab.len()). The byte-level tables skip an id without bytes already (byte2id,
+vhash, words, premerge take ids by their length), decode writes nothing for it, toks_token returns NULL and
+toks_id_flags 0. Refused by name: a file with holes and an added token outside the vocab ("model.vocab id holes
+with an added token outside model.vocab": hf would number it into the holes, and the byte-level tables read every id
+below n_vocab as the model's own), and two strings on one id ("model.vocab: two strings share an id"). WordPiece
+still needs dense ids.
+
+Proof: tests/data/breadth/holes.json (ids with gaps inside the merge products and before the last added token;
+every id decoded alone, the holes included); tests/data/compile/refuse.txt holds the refused shape. The two real
+files against hf 0.23.2 on an apple m-series arm64 host, neon and TOKS_TIER=scalar, 0 diffs each:
+`sh tests/data/breadth/diff.sh real <file> --texts 200000 --seed 11 --corpus build/text/*` (800,000 encodes, 400,000
+decodes), tests/parity/run.py on gen_cases.py --quick's cases (2,008,378 / 2,008,460 compared), and
+tests/parity/vocab_sweep.py (every id's string, content and flags).
+
+
 2\. added tokens: lstrip, rstrip, single_word, normalized
 ------------------------------------------------------
 
@@ -216,8 +245,11 @@ hf (models/bpe/model.rs merge_word), per char of the piece: a vocab char is a sy
 unk first); else with byte_fallback the char's utf-8 bytes as "<0xXX>" tokens when all exist (added at once,
 a pending unk not flushed first); else with unk_token a pending unk (fused with the previous one under
 fuse_unk); else nothing: the char vanishes and its neighbours become adjacent, so they can merge. The
-pre-tokenizer saw the byte (splitting is unchanged); ignore_merges would look the whole piece up first
-(no census file combines it with missing bytes).
+pre-tokenizer saw the byte (splitting is unchanged). ignore_merges looks the whole piece up first
+(tokenize_with_cache: vocab.get of the piece as it stands, its missing chars in it; a vocab string may hold a
+char the vocab lacks alone), and only a piece that is no vocab string goes on to merge_word, which never looks
+anything up again. No census file combines it with missing bytes; granite-embedding-97m-multilingual-r2 does
+(00 04..07 0B 0C 0E..1A 1C..1F and the leads F1 F2 F4, unk_token null).
 
 So what toks must emit, unk_token null and byte_fallback off (every census case but Spark-X, whose missing
 bytes are unreachable, and LLaMmlein): for each piece, the bpe of the piece with those bytes removed; a
@@ -234,14 +266,18 @@ the alphabet char's utf-8, merges over the whole symbol list) equals hf on LLaMm
 reachable missing bytes): 0 differing.
 
 Implemented in the driver (maintainer, 2026-10-04: no kernel change, a load-time flag): config.c accepts a
-byte-level vocab missing some byte chars when unk_token is null, byte_fallback off and ignore_merges off (else
-refused by name: an unk / byte_fallback emits for the char, and ignore_merges would look the uncompacted piece up
-first), and marks the dropped bytes (cfg->drop, ctx->drop / has_drop); bpe_build leaves their byte2id unset. For
+byte-level vocab missing some byte chars when byte_fallback is off, with unk_token null or (ignore_merges off)
+set (else refused by name: byte_fallback emits for the char, and so does an unk under ignore_merges), and marks the
+dropped bytes (cfg->drop, ctx->drop / has_drop); bpe_build leaves their byte2id unset. For
 such a tokenizer only, api.c's run_text checks each K3 round for a dropped byte (a plain loop; real text rarely
 holds one); a round without one goes to K5 / K6 as before; in a round with one, clean pieces go to K5 in runs and
 each dirty piece is compacted into the scratch's norm region (in place when NFC already wrote the segment there;
 the scratch keeps that region for has_drop tokenizers) and encoded as one K5 piece; an all-dropped piece emits
-nothing and never reaches K5. K5 / K6 and their asm are untouched. toks_pieces is unchanged (the pre-tokenizer saw
+nothing and never reaches K5. Under the file's ignore_merges (ctx->drop_im) a dirty piece is first looked up
+whole in vhash, which holds every model token then, and, when it is none, its compacted bytes go through K6's c
+twin with the whole-piece probes off (k6_merges: the merges alone, as bpe_build.c certifies its entries; K5 would
+answer the bytes of a vocab string with its id, which hf gives only the piece as it stood). K5 / K6 and their asm
+are untouched. toks_pieces is unchanged (the pre-tokenizer saw
 the bytes). For toks's byte input (SPEC §3.3) the same rule drops an ill-formed byte whose char is missing.
 
 Proof: test_breadth fixtures drop_gpt2 (VT, EOT, A9, F1 missing; gpt-2 pattern) and drop_nfc (CR and A9 missing;
@@ -250,6 +286,13 @@ the split planner over them; the real files pythia-160m / -14m, OLMoE-1B-7B-0125
 english-r2 and ModernBERT-base (pinned in fetch_tokenizers.py; ModernBERT in test_e2e) now load and match hf on the
 light check. The census files with reachable missing bytes (SmolLM, falcon, bloom, Hy3, PowerMoE, tiny_starcoder)
 load too, with their pre-tokenizers (census/coverage.json; falcon on the generic engine).
+
+Under ignore_merges: test_breadth fixture drop_im (drop_gpt2's missing bytes; a vocab string holding A9's char, one
+of two EOT chars, and one whose bytes are what "hello\u00e9world" leaves, which no merge makes; both mutants, no
+whole-piece lookup and K5 for the bytes left, fail it). granite-embedding-97m-multilingual-r2 against hf 0.23.2 on
+an arm64 mac, neon and TOKS_TIER=scalar, 0 diffs: tests/data/breadth/diff.sh real with 200,000 texts (the chars
+whose bytes the vocab lacks mixed in: diff.py missing_chars), tests/parity/run.py on gen_cases.py --quick
+(2,010,586 cases), vocab_sweep.py, and 300,000 encodes of vocab strings with a missing char inserted.
 
 
 5\. SmolLM's digits-gpt2 chain (P13)
@@ -320,3 +363,34 @@ On 2026-10-04:
     ill-formed byte neither; an lstrip clamped to the previous split's end can leave an empty token split,
     which hf drops (the token vanishes); start > end is an hf panic, and config.c refuses the token sets that
     can reach it.
+
+
+8\. Replace normalizer steps (byte-level bpe)
+---------------------------------------------
+
+`nvidia/Nemotron-3.5-Embed-1B-BF16` (the source of llama.cpp's `nemotron-3.5-embed`) is a tekken-style byte-level
+bpe with a normalizer: Sequence[Replace("[" + U+200C -> "["), Replace("<" + U+200C -> "<")]. Its 1,000 added tokens
+are control tokens spelled "[INST]", "<s>", ...; a caller escapes one with a zero-width non-joiner after its first
+char. hf takes the added tokens (all normalized: false) out of the raw text first and normalizes each gap between
+them, so "[" + U+200C + "INST]" reaches the model as the text "[INST]" and is never the token.
+
+hf (normalizers/replace.rs, tokenizer/normalizer.rs replace): a String pattern's matches are found left to right,
+without overlap, and each is replaced by the content; a Sequence runs each step over the last one's result.
+
+toks: config.c bl_normalizer reads up to 4 such steps (cfg->rep: a String of 1..8 bytes for a String no longer), and
+api.c run_gap applies them to every gap in order (rep_run): nothing is copied for a gap no pattern occurs in; from
+the first match on the gap is rewritten in the scratch's norm region, in place there, since a content never passes
+its pattern. The model then sees the rewritten gap as one text. toks_pieces reports ends in the rewritten text, as
+for NFC (SPEC §3.5: a materializing normalizer); toks_split_points certifies no cut for such a tokenizer (a
+pattern could span one). Refused by name: a Regex pattern, a content longer than its pattern or a pattern over 8
+bytes, more than 4 steps, Replace together with NFC / NFKC, and Replace with an added token normalized: true (hf
+would match that token's replaced form in the replaced gap).
+
+Proof: tests/data/breadth/replace.json (the two steps, then "qq" -> "q", whose matches abut, and "--" -> "", a
+deletion; escaped and plain control tokens, a step's result under the next step, patterns cut short) against hf
+0.23.2: ids in every mode, piece ends, decodes, the split planner; four mutants fail it (only the first step runs,
+the in-place copy dropped, a match tested on its first two bytes only, a char skipped after a match).
+tests/data/compile/refuse.txt holds the five refused shapes. The real file on an arm64 mac, neon and
+TOKS_TIER=scalar, 0 diffs: tests/data/breadth/diff.sh real with 200,000 texts (the file's patterns mixed in:
+diff.py replace_strings), and 360,000 encodes and piece lists of texts dense in the patterns and the control tokens
+on each tier.

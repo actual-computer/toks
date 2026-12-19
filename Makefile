@@ -5,6 +5,8 @@
 #   make test-guard         the same programs in the guard geometry, runs 1 and 2 (docs/testing.md)
 #   make TARGET=<triple>    cross build; x86_64-apple-darwin runs under rosetta on apple silicon
 #   make asm TARGET=<t>     assemble every kernel for a target without its sysroot (macro-layer check)
+#   make PORTABLE=1 ...     the portable configuration (docs/portable.md): C only, no src/asm, -DTOKS_PORTABLE=1, in
+#                           build/<os>-<isa>-portable/; what a TARGET that is neither arm64 nor x86-64 always builds
 #   make fuzz               the libFuzzer harnesses (tests/fuzz/, docs/fuzz.md): build only, lab hosts
 #   BUILD_DIR=...           override the output directory (parallel worktrees / lanes)
 #   tools/remote.sh <host> make -j test    the same on a benchmark machine (docs/machines.md)
@@ -23,8 +25,15 @@ ifneq ($(filter aarch64% arm64%,$(TARGET)),)
 else ifneq ($(filter x86_64% amd64%,$(TARGET)),)
   ISA := x86_64
 else
-  $(error toks: unsupported TARGET $(TARGET))
+  # any other isa has no asm tier: the portable configuration, named by the triple's first field
+  ISA := $(firstword $(subst -, ,$(TARGET)))
+  override PORTABLE := 1
 endif
+PORTABLE ?=
+ifeq ($(PORTABLE),0)
+  override PORTABLE :=
+endif
+ASM_ISA  := $(if $(PORTABLE),,$(ISA))
 ifneq ($(findstring apple,$(TARGET))$(findstring darwin,$(TARGET)),)
   OS := macos
 else ifneq ($(findstring windows,$(TARGET))$(findstring mingw,$(TARGET)),)
@@ -33,7 +42,7 @@ else
   OS := linux
 endif
 
-BUILD_DIR ?= build/$(OS)-$(ISA)
+BUILD_DIR ?= build/$(OS)-$(ISA)$(if $(PORTABLE),-portable)
 TFLAGS    := $(if $(filter $(HOST),$(TARGET)),,--target=$(TARGET))
 
 # SPEC §9's strict subset for the library; tests are c17 + warnings without the conversion pedantry.
@@ -48,11 +57,15 @@ CPPFLAGS  := -Iinclude -Isrc/core -Isrc/platform
 ifneq ($(GUARD),)
   CPPFLAGS += -DTOKS_GUARD=$(GUARD)
 endif
+# PORTABLE: no kernel source is built, so no TOKS_HAVE_<KERNEL> is defined and every call site binds the c twin
+ifneq ($(PORTABLE),)
+  CPPFLAGS += -DTOKS_PORTABLE=1
+endif
 ifeq ($(OS),linux)
   PIC := -fPIC
   ifeq ($(ISA),x86_64)
     HARDEN := -fcf-protection=full
-  else
+  else ifeq ($(ISA),arm64)
     HARDEN := -mbranch-protection=bti
   endif
 else ifeq ($(OS),macos)
@@ -71,7 +84,7 @@ endif
 $(BUILD_DIR)/obj/src/par/%.o: XFLAGS := $(PTHREAD)
 
 SRC_C     := $(wildcard src/core/*.c src/platform/*.c src/gen/*.c src/par/*.c)
-SRC_S     := $(wildcard src/asm/$(ISA)/*.S)
+SRC_S     := $(if $(ASM_ISA),$(wildcard src/asm/$(ASM_ISA)/*.S))
 OBJ_C     := $(patsubst %.c,$(BUILD_DIR)/obj/%.o,$(SRC_C))
 OBJ_S     := $(patsubst %.S,$(BUILD_DIR)/obj/%.o,$(SRC_S))
 OBJS      := $(OBJ_C) $(OBJ_S)
@@ -81,7 +94,7 @@ OBJS      := $(OBJ_C) $(OBJ_S)
 # get the source list (TOKS_ASM_SOURCES: test_tier checks every kernel in it is wired). HAVE_FILE holds both and is
 # rewritten only when they change; the objects, libraries and tests depend on it, so adding or removing a kernel
 # rebuilds the dispatch instead of linking a kernel that nothing calls.
-HAVE      := $(addprefix -DTOKS_HAVE_,$(addsuffix =1,$(shell echo $(basename $(notdir $(filter src/asm/$(ISA)/k%,$(SRC_S)))) | tr a-z A-Z)))
+HAVE      := $(addprefix -DTOKS_HAVE_,$(addsuffix =1,$(shell echo $(basename $(notdir $(filter src/asm/$(ASM_ISA)/k%,$(SRC_S)))) | tr a-z A-Z)))
 ASM_LIST  := $(notdir $(SRC_S))
 HAVE_FILE := $(BUILD_DIR)/have.txt
 ifneq ($(shell cat $(HAVE_FILE) 2>/dev/null),$(strip $(HAVE) $(ASM_LIST)))
@@ -116,12 +129,14 @@ JPEG_TABLE_FLAGS := $(if $(filter arm64,$(ISA)),-DTIMG_ARCH_ARM64,-DTIMG_ARCH_X8
 ifneq ($(filter x86_64 macos,$(ISA) $(OS)),)
   JPEG_TABLE_FLAGS += -DTIMG_JPEG_COMPACT_TABLES
 endif
-IMG_SRC_C    := $(wildcard src/img/*.c)
+# libtoks_img has its own per-isa code (src/img): built for arm64 and x86-64 only
+IMG_SRC_C    := $(if $(filter arm64 x86_64,$(ISA)),$(wildcard src/img/*.c))
 IMG_OBJS     := $(patsubst %.c,$(BUILD_DIR)/img_obj/%.o,$(IMG_SRC_C))
 IMG_TEST_BIN := $(BUILD_DIR)/tests/test_img
 IMG_PNGF_BIN := $(BUILD_DIR)/tests/test_png_fast
 
-TEST_COMMON := tests/common/guard.c tests/common/abicheck_$(ISA).S
+# the abi checker is asm that calls asm: a portable build has neither (guard.c's toks_abicheck_call is then a plain call)
+TEST_COMMON := tests/common/guard.c $(if $(ASM_ISA),tests/common/abicheck_$(ASM_ISA).S)
 TEST_SRCS   := $(wildcard tests/c/*.c)
 TEST_BINS   := $(patsubst tests/c/%.c,$(BUILD_DIR)/tests/%,$(TEST_SRCS))
 # test_bpe once more per asm tier with K5 / K6 kernels (src/asm/<isa>/k5_<tier>.S, k6_<tier>.S): the same checks
@@ -133,7 +148,7 @@ ifneq ($(IMG_SRC_C),)
   TEST_BINS += $(IMG_TEST_BIN) $(IMG_PNGF_BIN)
 endif
 
-.PHONY: all lib img test test-img test-guard guard-run asm asmcheck size fuzz proof clean
+.PHONY: all lib img test test-img test-guard guard-run asm asmcheck cmake-sync size fuzz proof clean
 all: lib $(TEST_BINS)
 lib: $(LIB) $(SHLIB) $(if $(IMG_SRC_C),$(IMG_LIB) $(IMG_SHLIB))
 img: $(IMG_LIB) $(IMG_SHLIB)
@@ -152,7 +167,7 @@ $(BUILD_DIR)/obj/%.o: %.c $(HAVE_FILE) Makefile
 
 $(BUILD_DIR)/obj/%.o: %.S
 	@mkdir -p $(dir $@)
-	$(CC) $(TFLAGS) $(PIC) $(CPPFLAGS) -Isrc/asm/$(ISA) -MMD -MP -c $< -o $@
+	$(CC) $(TFLAGS) $(PIC) $(CPPFLAGS) -Isrc/asm/$(ASM_ISA) -MMD -MP -c $< -o $@
 
 $(LIB): $(OBJS) $(HAVE_FILE)
 	@mkdir -p $(dir $@)
@@ -226,7 +241,9 @@ TEST_SAYS  = @f=; for t in $(TEST_BINS); do echo "== $$t"; cat $$t.$(TEST_TIER).
 	    [ "$$(cat $$t.$(TEST_TIER).rc 2>/dev/null)" = 0 ] || f="$$f $${t\#\#*/}"; done; \
 	[ -z "$$f" ] || { echo "make $@ ($(TEST_TIER)): FAIL:$$f"; exit 1; }
 .PHONY: $(TEST_RUNS)
-test: asmcheck size $(TEST_RUNS) $(if $(IMG_SRC_C),test-jpeg-fixtures)
+# the audits of every test: asmcheck needs clang's cross assembler for arm64 and x86-64, so another isa runs size alone
+TEST_AUDITS := $(if $(filter arm64 x86_64,$(ISA)),asmcheck) size
+test: $(TEST_AUDITS) $(TEST_RUNS) $(if $(IMG_SRC_C),test-jpeg-fixtures)
 	$(TEST_SAYS)
 
 $(TEST_RUNS): %.run: %
@@ -234,7 +251,7 @@ $(TEST_RUNS): %.run: %
 # test_stall times its input classes against en's ns per byte: it runs after every other binary of its make and
 # asmcheck / size (listed first, so they start first and are long done), so their load cannot read as a stall
 TEST_TIMED := $(BUILD_DIR)/tests/test_stall.run
-$(TEST_TIMED): $(filter-out $(TEST_TIMED),$(TEST_RUNS)) $(if $(GUARD),,asmcheck size)
+$(TEST_TIMED): $(filter-out $(TEST_TIMED),$(TEST_RUNS)) $(if $(GUARD),,$(TEST_AUDITS))
 
 # test-guard: the guard geometry (docs/testing.md), the shipped library's tables and scratch regions each on its own
 # pages: run 1 with a no-access page flush against every one's end, run 2 against its start, each the library and
@@ -249,6 +266,11 @@ guard-run: $(TEST_RUNS)
 	$(TEST_SAYS)
 
 asm: $(OBJ_S)
+
+# cmake-sync: CMakeLists.txt (the reference for projects that embed toks with CMake) against this file: the same
+# library sources and the same flags a source, asm tier and portable (tools/ci/cmake_sync.py; needs cmake >= 3.21)
+cmake-sync:
+	python3 tools/ci/cmake_sync.py
 
 # fuzz: the libFuzzer harnesses (tests/fuzz/Makefile, docs/fuzz.md), build only; never part of test (clang with
 # libFuzzer: the lab hosts' LLVM). Campaigns: tests/fuzz/run.sh on a lab host.

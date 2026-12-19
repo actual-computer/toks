@@ -12,6 +12,18 @@
 #  include <unistd.h>
 #endif
 
+#if defined(TOKS_PORTABLE)
+/* The abi checker is asm (abicheck_<isa>.S) for asm: a portable build has neither. Its callers still check their c
+ * functions through it, so here it is the call itself and reports nothing clobbered; every checked function takes
+ * two pointers (kernels.h: a kernel is (tables, args)). */
+uint64_t toks_abicheck_call(const void *fn, uint64_t a0, uint64_t a1, uint64_t *report)
+{
+    typedef uint64_t (*fn2)(const void *, void *);
+    *report = 0u;
+    return ((fn2)(uintptr_t)fn)((const void *)(uintptr_t)a0, (void *)(uintptr_t)a1);
+}
+#endif
+
 size_t guard_page_size(void)
 {
 #if defined(_WIN32)
@@ -403,7 +415,8 @@ static uint32_t gscr_regions(const toks_ctx *ctx, const toks_scratch *h, uint32_
 
 void toks_guard_scr(const toks_ctx *ctx, toks_scratch *h)
 {
-    uint32_t x = ctx->nfc != 0u ? TOKS_NORM_X(ctx->nfc) : ctx->has_drop != 0u ? TOKS_NFC_X : 0u;   /* api.c scr_x */
+    uint32_t x = ctx->nfc != 0u ? TOKS_NORM_X(ctx->nfc) : (ctx->has_drop | ctx->n_rep | ctx->bl_prefix_space) != 0u ? TOKS_NFC_X : 0u;   /* api.c scr_x */
+    if (ctx->bl_prefix_space != 0u && ctx->nfc != 0u) { x += 1u; }
     uint64_t off[GS_MAX], len[GS_MAX], al[GS_MAX];
     uint32_t n = gscr_regions(ctx, h, x, off, len, al);
     uintptr_t lo = (uintptr_t)h->base, hi = lo + (uintptr_t)h->bytes;
