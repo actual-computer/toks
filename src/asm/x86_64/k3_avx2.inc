@@ -802,13 +802,6 @@ L(blk_cut):                                     /* rcx: the first atom the block
         andn    rcx, rdi, rcx
         mov     rbp, qword ptr [rsp + S_AH]
         andn    rcx, rbp, rcx                   /* D5: an N or CJK atom ends the region, no give-back before it */
-#elif K3_O200K
-        test    byte ptr [rsp + S_PARAM + 1], (TOKS_TP_FLINT >> 8)
-        jz      1f
-        andn    rcx, rdi, rcx
-        mov     rbp, qword ptr [rsp + S_AH]
-        andn    rcx, rbp, rcx                   /* flint: N and CJK split before Step 2, no O5 give-back */
-1:
 #elif !K3_O200K
         test    byte ptr [rsp + S_PARAM + 1], TOKS_TP_DIGIT_CUT >> 8
         jz      1f
@@ -851,17 +844,9 @@ L(blk_cut):                                     /* rcx: the first atom the block
         or      rcx, r8
         andn    rdx, rcx, rax                   /* P */
 #if !K3_DSV3
-        test    byte ptr [rsp + S_PARAM + 1], TOKS_TP_PUNC_CUT >> 8
-        jz      99f
-        mov     rcx, qword ptr [rsp + S_TAILS]
-        and     rcx, rdx                        /* ascii PUNC: P & [20..7E] */
-        andn    rdx, rcx, rdx
-        or      rcx, qword ptr [rsp + S_AH]     /* H = non-ascii PUNC | ascii PUNC */
-        mov     qword ptr [rsp + S_AH], rcx
-        shr     rcx, 1
-        andn    rcx, rcx, qword ptr [rsp + S_NWN]
-        mov     qword ptr [rsp + S_NWN], rcx    /* no O5 give-back before any PUNC atom */
-99:
+        test    byte ptr [rsp + S_PARAM + 1], (TOKS_TP_PUNC_CUT | TOKS_TP_FLINT) >> 8
+        jnz     L(o2_pf)                        /* out of line: PUNC_CUT / FLINT */
+L(o2_pf_ret):
 #endif
         test    byte ptr [rsp + S_PARAM + 1], TOKS_TP_NO_SLASH >> 8
         jz      1f
@@ -869,18 +854,8 @@ L(blk_cut):                                     /* rcx: the first atom the block
 1:      or      rsi, r9                         /* X: the tail's bytes, CR LF / (NO_SLASH: CR LF) */
         mov     rcx, qword ptr [rsp + S_AM]
         and     rcx, rax                        /* marks */
-#if !K3_DSV3
-        test    byte ptr [rsp + S_PARAM + 1], (TOKS_TP_FLINT >> 8)
-        jz      2f
-        or      rbp, rcx                        /* flint: [\p{P}\p{S}] excludes \p{M}, so marks always join C */
-        andn    rdx, rcx, rdx
-        jmp     3f
-2:      test    rcx, rcx
         jnz     L(o2_marks)
-3:
-#else
-        jnz     L(o2_marks)
-#endif
+L(o2_nomarks):
         lea     rcx, [rdx + rdx]
         and     rcx, r9                         /* no marks: a P run that a CR or LF follows is O3's */
 #if K3_DSV3
@@ -987,8 +962,33 @@ L(o2_bt):                                       /* rcx: the candidates x; rdi U,
 3:      test    rcx, rcx
         jnz     1b
         jmp     L(o2_btd)
+#if !K3_DSV3
+L(o2_pf):                                       /* out of line: PUNC_CUT / FLINT adjustment */
+        test    byte ptr [rsp + S_PARAM + 1], TOKS_TP_FLINT >> 8
+        jnz     1f
+        mov     rcx, qword ptr [rsp + S_TAILS]
+        and     rcx, rdx                        /* ascii PUNC: P & [20..7E] */
+        andn    rdx, rcx, rdx
+        or      rcx, qword ptr [rsp + S_AH]     /* H = non-ascii PUNC | ascii PUNC */
+        mov     qword ptr [rsp + S_AH], rcx
+        jmp     2f
+1:      mov     rcx, qword ptr [rsp + S_AH]
+        or      rcx, rdi                        /* flint: N and CJK split before Step 2 */
+2:      shr     rcx, 1
+        andn    rcx, rcx, qword ptr [rsp + S_NWN]
+        mov     qword ptr [rsp + S_NWN], rcx    /* no O5 give-back before PUNC / flint N|CJK */
+        jmp     L(o2_pf_ret)
+#endif
 L(o2_marks):                                    /* rcx: the marks; rdx P, rsi X, rbp letters. A mark is a case
                                                  * atom unless O3 took its P run first (o200k.md §3) */
+#if !K3_DSV3
+        test    byte ptr [rsp + S_PARAM + 1], TOKS_TP_FLINT >> 8
+        jz      1f
+        or      rbp, rcx                        /* flint: [\p{P}\p{S}] excludes \p{M}, so marks always join C */
+        andn    rdx, rcx, rdx
+        jmp     L(o2_nomarks)
+1:
+#endif
         mov     qword ptr [rsp + S_AM], rcx
         mov     qword ptr [rsp + S_P1], rdx     /* P */
         mov     qword ptr [rsp + S_TAILS], 0    /* the '/' last round's tails took */

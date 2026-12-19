@@ -1019,13 +1019,6 @@ L(blk_cut):                                     /* x1: the first atom the blocks
         bic     x1, x1, x5
         ldr     x10, SLOT(S_AH)
         bic     x1, x1, x10                     /* D5: an N or CJK atom ends the region, no give-back before it */
-#elif K3_O200K
-        tst     x28, #TOKS_TP_FLINT
-        b.eq    1f
-        bic     x1, x1, x5
-        ldr     x10, SLOT(S_AH)
-        bic     x1, x1, x10                     /* flint: N and CJK split before Step 2, no O5 give-back */
-1:
 #elif !K3_O200K
         tst     x28, #TOKS_TP_DIGIT_CUT
         csel    x10, x5, xzr, ne
@@ -1067,35 +1060,17 @@ L(blk_cut):                                     /* x1: the first atom the blocks
         orr     x1, x1, x6
         bic     x2, x0, x1                      /* P */
 #if !K3_DSV3
-        tst     x28, #TOKS_TP_PUNC_CUT
-        b.eq    99f
-        ldr     x1, SLOT(S_TAILS)
-        and     x1, x1, x2                      /* ascii PUNC: P & [20..7E] */
-        bic     x2, x2, x1
-        ldr     x10, SLOT(S_AH)
-        orr     x10, x10, x1                    /* H = non-ascii PUNC | ascii PUNC */
-        str     x10, SLOT(S_AH)
-        ldr     x1, SLOT(S_NWN)
-        bic     x1, x1, x10, lsr #1             /* no O5 give-back before any PUNC atom */
-        str     x1, SLOT(S_NWN)
-99:
+        tst     x28, #(TOKS_TP_PUNC_CUT | TOKS_TP_FLINT)
+        b.ne    L(o2_pf)                        /* out of line: PUNC_CUT / FLINT */
+L(o2_pf_ret):
 #endif
         tst     x28, #TOKS_TP_NO_SLASH
         csel    x4, xzr, x4, ne
         orr     x4, x4, x7                      /* X: the tail's bytes, CR LF / (NO_SLASH: CR LF) */
         ldr     x1, SLOT(S_AM)
         ands    x1, x1, x0                      /* marks */
-#if !K3_DSV3
-        tst     x28, #TOKS_TP_FLINT
-        b.eq    1f
-        orr     x3, x3, x1                      /* flint: [\p{P}\p{S}] excludes \p{M}, so marks always join C */
-        bic     x2, x2, x1
-        b       2f
-1:      cbnz    x1, L(o2_marks)
-2:
-#else
         b.ne    L(o2_marks)
-#endif
+L(o2_nomarks):
         lsl     x1, x2, #1
         and     x1, x1, x7                      /* no marks: a P run that a CR or LF follows is O3's */
 #if K3_DSV3
@@ -1189,8 +1164,34 @@ L(o2_bt):                                       /* x1: the candidates; x5 U, x4 
         orr     x4, x4, x10
 3:      cbnz    x1, 1b
         b       L(o2_btd)
+#if !K3_DSV3
+L(o2_pf):                                       /* out of line: PUNC_CUT / FLINT adjustment */
+        tst     x28, #TOKS_TP_FLINT
+        b.ne    1f
+        ldr     x1, SLOT(S_TAILS)
+        and     x1, x1, x2                      /* ascii PUNC: P & [20..7E] */
+        bic     x2, x2, x1
+        ldr     x10, SLOT(S_AH)
+        orr     x10, x10, x1                    /* H = non-ascii PUNC | ascii PUNC */
+        str     x10, SLOT(S_AH)
+        b       2f
+1:      ldr     x10, SLOT(S_AH)
+        orr     x10, x10, x5                    /* flint: N and CJK split before Step 2 */
+2:      ldr     x1, SLOT(S_NWN)
+        bic     x1, x1, x10, lsr #1
+        str     x1, SLOT(S_NWN)                 /* no O5 give-back before PUNC / flint N|CJK */
+        b       L(o2_pf_ret)
+#endif
 L(o2_marks):                                    /* x1: the marks; x2 P, x4 X, x3 letters. A mark is a case atom
                                                  * unless O3 took its P run first */
+#if !K3_DSV3
+        tst     x28, #TOKS_TP_FLINT
+        b.eq    1f
+        orr     x3, x3, x1                      /* flint: [\p{P}\p{S}] excludes \p{M}, so marks always join C */
+        bic     x2, x2, x1
+        b       L(o2_nomarks)
+1:
+#endif
         str     x1, SLOT(S_AM)
         str     x2, SLOT(S_P1)                  /* P */
         str     xzr, SLOT(S_TAILS)              /* the '/' last round's tails took */

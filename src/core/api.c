@@ -126,8 +126,8 @@ static void emit1(emit *e, uint32_t v)
 }
 
 /* K5 over the pieces text[start, ends[0]), [ends[0], ends[1]), ... (n >= 1) into out or the bounce (kernels.md §7) */
-static void k5_run(const toks_ctx *ctx, toks_scratch *h, const uint8_t *text, uint64_t len, const uint32_t *ends,
-                   uint64_t n, uint64_t start, emit *e)
+void toks_k5_run(const toks_ctx *ctx, toks_scratch *h, const uint8_t *text, uint64_t len, const uint32_t *ends,
+                 uint64_t n, uint64_t start, emit *e)
 {
     uint8_t *s = (uint8_t *)(uintptr_t)h->base;
     uint64_t left = (e->n < e->cap) ? e->cap - e->n : 0u;
@@ -168,167 +168,16 @@ static void k5_run(const toks_ctx *ctx, toks_scratch *h, const uint8_t *text, ui
     e->n += m;
 }
 
-static int dropped(const toks_ctx *ctx, uint8_t c) { return (ctx->drop[c >> 3] >> (c & 7u)) & 1u; }
-
-/* first offset in p[0, n) holding a dropped byte, or n when clean; skips 8 ASCII (or 8 printable-ASCII) bytes at a
- * time when ctx->drop leaves that range clear */
-static uint64_t find_dropped(const toks_ctx *ctx, const uint8_t *p, uint64_t n)
-{
-    uint64_t i = 0u, lo, hi;
-    memcpy(&lo, ctx->drop, 8);
-    memcpy(&hi, ctx->drop + 8, 8);
-    int mode = (lo | hi) == 0u ? 1 : ((lo >> 32) | hi) == 0u ? 2 : 0;
-    while (mode != 0 && i + 8u <= n) {                  /* bound: n / 8 */
-        uint64_t w;
-        memcpy(&w, p + i, 8);
-        int bad = mode == 1 ? (w & 0x8080808080808080ull) != 0u
-                            : ((((w & 0x7F7F7F7F7F7F7F7Full) + 0x6060606060606060ull) & ~w & 0x8080808080808080ull) !=
-                               0x8080808080808080ull);
-        if (bad) {
-            for (uint64_t j = 0u; j < 8u; j++) { if (dropped(ctx, p[i + j])) { return i + j; } }
-        }
-        i += 8u;
-    }
-    for (; i < n; i++) { if (dropped(ctx, p[i])) { return i; } }   /* bound: n */
-    return n;
-}
-
-/* a K3 round seg[pos, ends[n - 1]) holding a byte the vocab lacks at pos + first (ctx->has_drop; config.c): without
- * unk, compact all n pieces into norm (or in place in norm) and run K5 once; with unk, clean runs through K5 and dirty
- * pieces split around unk (kernels.md §7 "Dropped") */
-static void run_drop(const toks_ctx *ctx, toks_scratch *h, const uint8_t *seg, uint64_t pos, const uint32_t *ends,
-                     uint64_t n, uint64_t first, emit *e)
-{
-    uint8_t *norm = toks_scr_p(h, (uint8_t *)(uintptr_t)h->base + h->off_bounce + toks_scr_bounce(toks_scr_tmax(h->max_len, scr_x(ctx))));
-    int in_norm = seg >= norm && seg < norm + toks_scr_norm(h->max_len, scr_x(ctx));
-    if (ctx->drop_unk == 0u && n <= TOKS_CHUNK_PIECES) {
-        uint8_t *dst = in_norm ? (uint8_t *)(uintptr_t)(seg + pos) : norm;
-        uint32_t ce[TOKS_CHUNK_PIECES], d = 0u, m = 0u;
-        uint64_t lim = ends[n - 1u], p = pos + first, st = pos, i = 0u;
-        while (i < n) {                                 /* bound: n pieces */
-            uint64_t cs = st, i0 = i;
-            while (i < n && ends[i] <= p) { st = ends[i++]; }
-            if (i > i0) {
-                uint64_t k = st - cs;
-                if (!in_norm) { memcpy(dst + d, seg + cs, (size_t)k); }
-                else if (dst + d != seg + cs) { for (uint64_t q = 0u; q < k; q++) { dst[d + q] = seg[cs + q]; } }
-                uint32_t sh = (uint32_t)(cs - (uint64_t)d);
-                for (uint64_t j = i0; j < i; j++) { ce[m++] = ends[j] - sh; }
-                d += (uint32_t)k;
-            }
-            if (i == n) { break; }
-            uint32_t d0 = d;
-            for (uint64_t q = st; q < ends[i]; q++) { if (!dropped(ctx, seg[q])) { dst[d++] = seg[q]; } }
-            if (d > d0) { ce[m++] = d; }
-            st = ends[i++];
-            p = st < lim ? st + find_dropped(ctx, seg + st, lim - st) : lim;
-        }
-        if (m != 0u) { k5_run(ctx, h, dst, d, ce, m, 0u, e); }
-        return;
-    }
-    uint64_t i = 0u, st = pos;
-    while (i < n) {                                     /* bound: n pieces, >= 1 per pass */
-        uint64_t j = i, a = st;
-        while (j < n && find_dropped(ctx, seg + a, ends[j] - a) == ends[j] - a) { a = ends[j]; j++; }   /* bound: n */
-        if (j > i) {
-            k5_run(ctx, h, seg, ends[j - 1u], ends + i, j - i, st, e);
-            st = ends[j - 1u];
-        }
-        if (j == n) { break; }
-        uint8_t *dst = in_norm ? (uint8_t *)(uintptr_t)(seg + st) : norm;
-        uint32_t m = 0u, unk = 0u;
-        for (uint64_t k = st; k < ends[j]; k++) {      /* bound: the piece */
-            if (!dropped(ctx, seg[k])) {
-                dst[m++] = seg[k];
-                unk = 0u;
-            } else if (ctx->drop_unk != 0u) {           /* hf's unk symbol: no merge crosses it (config.c) */
-                if (m != 0u) { k5_run(ctx, h, dst, m, &m, 1u, 0u, e); }
-                if (unk == 0u || ctx->drop_fuse == 0u) { emit1(e, ctx->drop_unk - 1u); }
-                m = 0u;
-                unk = 1u;
-            }
-        }
-        if (m != 0u) { k5_run(ctx, h, dst, m, &m, 1u, 0u, e); }
-        st = ends[j];
-        i = j + 1u;
-    }
-}
-
 void toks_round(const toks_ctx *ctx, toks_scratch *h, const uint8_t *seg, uint64_t len, uint64_t pos,
                 const uint32_t *ends, uint64_t n, uint64_t base, emit *e, int ids)
 {
-    uint64_t f;
     if (ids == 0) {
         for (uint64_t i = 0u; i < n; i++) { emit1(e, (uint32_t)(base + ends[i])); }      /* bound: n */
-    } else if (ctx->has_drop != 0u && (f = find_dropped(ctx, seg + pos, ends[n - 1u] - pos)) < ends[n - 1u] - pos) {
-        run_drop(ctx, h, seg, pos, ends, n, f, e);      /* rare: the round holds a byte the vocab lacks */
+    } else if (ctx->has_drop != 0u) {
+        toks_run_drop(ctx, h, seg, len, pos, ends, n, e);   /* out of line in gen.c so toks_round stays small */
     } else {
-        k5_run(ctx, h, seg, len, ends, n, pos, e);
+        toks_k5_run(ctx, h, seg, len, ends, n, pos, e);
     }
-}
-
-/* post-ByteLevel Digits pass (falcon3: individual, falcon: contiguous + [0-9]{3}); ByteLevel maps 0x30..0x39
- * and 0xB2/B3/B9/BC/BD/BE to Unicode numeric chars */
-static int is_adig(uint8_t c) { return (uint32_t)(c - 0x30u) < 10u; }
-static int is_bdig(uint8_t c)
-{
-    return is_adig(c) || (c >= 0xB2u && c <= 0xBEu && ((0x1C83u >> (c - 0xB2u)) & 1u) != 0u);
-}
-
-static uint64_t find_bdig(const uint8_t *p, uint64_t n)
-{
-    uint64_t i = 0u;
-    for (; i + 8u <= n; i += 8u) {                      /* bound: n / 8 */
-        uint64_t w;
-        memcpy(&w, p + i, 8);
-        if (((w | ((w + 0x5050505050505050ull) ^ (w + 0x4646464646464646ull))) & 0x8080808080808080ull) != 0u) {
-            for (uint64_t j = 0u; j < 8u; j++) { if (is_bdig(p[i + j])) { return i + j; } }
-        }
-    }
-    for (; i < n; i++) { if (is_bdig(p[i])) { return i; } }   /* bound: n */
-    return n;
-}
-
-static void bdig_put(const toks_ctx *ctx, toks_scratch *h, const uint8_t *seg, uint64_t len, uint64_t base,
-                     emit *e, int ids, uint32_t ce[TOKS_CHUNK_PIECES], uint64_t *m, uint64_t *cs, uint64_t end)
-{
-    if (ids == 0) { emit1(e, (uint32_t)(base + toks_utf8_char_end(seg, len, end))); return; }
-    ce[(*m)++] = (uint32_t)end;
-    if (*m == TOKS_CHUNK_PIECES) { toks_round(ctx, h, seg, len, *cs, ce, *m, base, e, 1); *cs = end; *m = 0u; }
-}
-
-static void run_bdig(const toks_ctx *ctx, toks_scratch *h, const uint8_t *seg, uint64_t len, uint64_t pos,
-                     const uint32_t *ends, uint64_t n, uint64_t base, emit *e, int ids)
-{
-    uint64_t lim = ends[n - 1u], f = find_bdig(seg + pos, lim - pos);
-    if (f == lim - pos) { toks_round(ctx, h, seg, len, pos, ends, n, base, e, ids); return; }
-    uint32_t ce[TOKS_CHUNK_PIECES];
-    uint64_t m = 0u, cs = pos, st = pos, p = pos + f;
-    for (uint64_t i = 0u; i < n; i++) {                 /* bound: n pieces */
-        uint64_t en = ends[i];
-        if (en <= p) { bdig_put(ctx, h, seg, len, base, e, ids, ce, &m, &cs, en); st = en; continue; }
-        for (uint64_t q = st; q < en;) {                /* bound: en - st */
-            if (!is_bdig(seg[q])) { q += find_bdig(seg + q, en - q); bdig_put(ctx, h, seg, len, base, e, ids, ce, &m, &cs, q); }
-            else if (ctx->bdig == 1u) { bdig_put(ctx, h, seg, len, base, e, ids, ce, &m, &cs, ++q); }
-            else {
-                uint64_t r = q;
-                while (r < en && is_bdig(seg[r])) { r++; }   /* bound: en - q */
-                while (q < r) {                              /* bound: r - q */
-                    uint64_t d = q;
-                    while (d + 3u <= r && !(is_adig(seg[d]) && is_adig(seg[d + 1u]) && is_adig(seg[d + 2u]))) { d++; }
-                    if (d + 3u > r) { q = r; bdig_put(ctx, h, seg, len, base, e, ids, ce, &m, &cs, r); }
-                    else {
-                        if (d > q) { bdig_put(ctx, h, seg, len, base, e, ids, ce, &m, &cs, d); }
-                        q = d + 3u;
-                        bdig_put(ctx, h, seg, len, base, e, ids, ce, &m, &cs, q);
-                    }
-                }
-            }
-        }
-        st = en;
-        p = en < lim ? en + find_bdig(seg + en, lim - en) : lim;
-    }
-    if (m != 0u) { toks_round(ctx, h, seg, len, cs, ce, m, base, e, 1); }
 }
 
 /* one text segment seg[0, len) at text offset base: K3 rounds of <= TOKS_CHUNK_PIECES pieces, each followed by K5
@@ -377,7 +226,7 @@ static void run_text(const toks_ctx *ctx, toks_scratch *h, const uint8_t *seg, u
             n = 1u;
             end = len;
         }
-        if (ctx->bdig != 0u) { run_bdig(ctx, h, seg, len, pos, ends, n, base, e, ids); }
+        if (ctx->bdig != 0u) { toks_run_bdig(ctx, h, seg, len, pos, ends, n, base, e, ids); }
         else { toks_round(ctx, h, seg, len, pos, ends, n, base, e, ids); }
         pos = end;
     }
