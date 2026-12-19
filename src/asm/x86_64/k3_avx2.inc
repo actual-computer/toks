@@ -58,7 +58,8 @@
 #endif
 #else
 #define S_LF     104    /* cl100k block (NL_CUT): the LF bytes, then the cuts C (kernels.md §3 A9); 0 without */
-#define LOCALS   112
+#define S_AM     112    /* cl100k block (MARK_L): non-ascii base-P atoms carrying TOKS_C_MARK */
+#define LOCALS   128
 #define K3_TF_CJK TOKS_TF_CJK_L
 #endif
 
@@ -291,8 +292,8 @@ DATA \name
         or      \dst, rcx
 .endm
 
-/* CLASS_CP: ebx = the class of code point ebx (rdi = cls_stage1, rbp = cls_stage2); FOLD_S goes to
- * L(na_give_up); ebx = its base, flags from cmp ebx, TOKS_C_L (ja: neither L nor P). Clobbers r8. */
+/* CLASS_CP: r8d = raw class of code point ebx (rdi = cls_stage1, rbp = cls_stage2); FOLD_S goes to
+ * L(na_give_up); ebx = its base, flags from cmp ebx, TOKS_C_L (ja: neither L nor P). */
 .macro CLASS_CP
         mov     r8d, ebx
         shr     r8d, 8
@@ -300,9 +301,10 @@ DATA \name
         shl     r8d, 8
         movzx   ebx, bl
         or      ebx, r8d
-        movzx   ebx, byte ptr [rbp + rbx]
-        test    ebx, TOKS_C_FOLD_S
+        movzx   r8d, byte ptr [rbp + rbx]
+        test    r8d, TOKS_C_FOLD_S
         jnz     L(na_give_up)
+        mov     ebx, r8d
         and     ebx, TOKS_C_BASE_MASK
         cmp     ebx, TOKS_C_L
 .endm
@@ -513,6 +515,8 @@ L(classify):
         mov     qword ptr [rsp + S_AB], rcx
         mov     qword ptr [rsp + S_AM], rcx
         mov     qword ptr [rsp + S_AH], rcx
+#else
+        mov     qword ptr [rsp + S_AM], 0
 #endif
         mov     rcx, rdx                        /* the cut: none */
         test    rax, rax
@@ -751,7 +755,37 @@ L(o2_mloop):
         or      rdx, rdi
         or      rdx, r8
         andn    rax, rdx, rax                   /* P */
-        mov     rdx, rax
+        test    byte ptr [rsp + S_PARAM + 1], TOKS_TP_MARK_L >> 8
+        jz      2f
+        mov     rcx, qword ptr [rsp + S_AM]
+        and     rcx, rax                        /* M = marks in play (subset of P) */
+        jz      2f
+        /* TOKS_TP_MARK_L: marks join L unless an A4 P run started before them */
+        mov     qword ptr [rsp + S_P1], r11
+        andn    rbp, rcx, rax                   /* P0 = non-mark P */
+        mov     r11, qword ptr [rsp + S_CONT]
+        mov     rdx, rsi
+        or      rdx, rcx
+        or      rdx, r11                        /* L | M | cont */
+        shr     rdx, 1
+        andn    rdx, rdx, rbp                   /* last bytes of P0 atoms not before L | M */
+        .rept   3
+        mov     qword ptr [rsp + S_AM], rdx
+        and     rdx, r11
+        shr     rdx, 1
+        or      rdx, qword ptr [rsp + S_AM]     /* whole P0 atoms */
+        .endr
+        lea     r11, [r10 + r10]
+        and     r11, rbp                        /* and a P0 atom after ' ': A4 starts */
+        or      rdx, r11
+        lea     r11, [rax + rdx]
+        andn    r11, r11, rax
+        or      rdx, r11                        /* Q: P runs taken by A4 */
+        andn    rcx, rdx, rcx                   /* M_l = marks not in Q */
+        or      rsi, rcx                        /* L |= M_l */
+        andn    rax, rcx, rax                   /* P &= ~M_l */
+        mov     r11, qword ptr [rsp + S_P1]
+2:      mov     rdx, rax
         or      rdx, r10
         add     rdx, rdx
         andn    rdx, rdx, rax                   /* Pst: P run starts not after ' ' */
@@ -1241,9 +1275,8 @@ L(f2):  tzcnt   rcx, r9
         or      ebx, r8d                        /* cp */
         CLASS_CP
         ja      L(f2_other)
-        mov     r8d, 0
-        cmove   r8, r11
-        or      rax, r8
+        jb      L(f2_p)
+        or      rax, r11
 L(f2_next):
         test    r9, r9
         jnz     L(f2)
@@ -1272,9 +1305,8 @@ L(f3):  tzcnt   rcx, r10
         jb      L(na_give_up)                   /* ED A0-BF: surrogate */
         CLASS_CP
         ja      L(f3_other)
-        mov     r8d, 0
-        cmove   r8, r11
-        or      rdx, r8
+        jb      L(f3_p)
+        or      rdx, r11
 L(f3_next):
         test    r10, r10
         jnz     L(f3)
@@ -1286,6 +1318,19 @@ L(f_done):
         or      rsi, r8
         mov     rcx, qword ptr [rsp + S_E]      /* no cut */
         jmp     L(na_fin)
+L(f2_p):
+        test    r8d, TOKS_C_MARK
+        jz      L(f2_next)
+        lea     r8, [r11 + r11*2]
+        or      qword ptr [rsp + S_AM], r8
+        jmp     L(f2_next)
+L(f3_p):
+        test    r8d, TOKS_C_MARK
+        jz      L(f3_next)
+        lea     r8, [r11*8]
+        sub     r8, r11
+        or      qword ptr [rsp + S_AM], r8
+        jmp     L(f3_next)
 L(f2_other):                                    /* ebx = base, r11 = the lead's bit */
         lea     r8, [r11 + r11*2]
         F_OTHER L(f2_next)
@@ -1308,6 +1353,8 @@ L(na_slow):
 #if K3_O200K
         lea     r11, [rip + SYM(k3o2_slot)]
         mov     qword ptr [rsp + S_P1], r11     /* the slot table */
+#else
+        mov     qword ptr [rsp + S_AM], r9
 #endif
 L(na_loop):
         tzcnt   rcx, rax                        /* j */
@@ -1333,9 +1380,8 @@ L(na_loop):
         shlx    rbx, rbx, rcx                   /* the atom's bytes */
         cmp     r11d, TOKS_C_L
         ja      L(na_other)
-        mov     edx, 0
-        cmove   rdx, rbx
-        or      rsi, rdx                        /* L joins L, P stays P */
+        jb      L(na_p)
+        or      rsi, rbx                        /* L joins L */
 #endif
 L(na_next):
         andn    rax, rbx, rax
@@ -1358,6 +1404,11 @@ L(na_fin):
         vpextrq rbx, xmm4, 1
         jmp     L(blk_cut)
 #if !K3_O200K
+L(na_p):
+        test    edx, TOKS_C_MARK
+        jz      L(na_next)
+        or      qword ptr [rsp + S_AM], rbx
+        jmp     L(na_next)
 L(na_other):                                    /* WS joins W, N joins N */
         cmp     r11d, TOKS_C_WS
         je      1f

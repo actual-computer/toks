@@ -432,9 +432,11 @@ const char *toks_tmpl_invalid(const toks_tables *t)
     if (t->tmpl == TOKS_TMPL_NONE) {
         return (p == 0u) ? NULL : "template parameters: TOKS_TMPL_NONE takes none";
     } else if (t->tmpl == TOKS_TMPL_CL100K) {
-        if ((p & ~(uint32_t)(0x7Fu | TOKS_TP_DIGIT_CUT | TOKS_TP_NL_CUT | TOKS_TP_GB_SP)) != 0u || (p & TOKS_TP_CONTR_MASK) == TOKS_TP_CONTR_MASK ||
+        if ((p & ~(uint32_t)(0x7Fu | TOKS_TP_DIGIT_CUT | TOKS_TP_NL_CUT | TOKS_TP_GB_SP | TOKS_TP_MARK_L)) != 0u ||
+            (p & TOKS_TP_CONTR_MASK) == TOKS_TP_CONTR_MASK ||
             ((p & TOKS_TP_DIGIT_CUT) != 0u && (p & TOKS_TP_DIGITS_MASK) != TOKS_TP_DIGITS_1 &&
-             (p & TOKS_TP_DIGITS_MASK) != TOKS_TP_DIGITS_1_3)) {
+             (p & TOKS_TP_DIGITS_MASK) != TOKS_TP_DIGITS_1_3) ||
+            ((p & TOKS_TP_MARK_L) != 0u && (p & TOKS_TP_LPREFIX_ANY) == 0u)) {
             return "template parameters: undefined for cl100k (kernels.md §3)";
         }
     } else if (t->tmpl == TOKS_TMPL_O200K) {
@@ -474,8 +476,9 @@ const char *toks_tmpl_invalid(const toks_tables *t)
     if (han == 0 && (any & TOKS_C_HAN) != 0u) {
         return "class tables: the Han bit without TOKS_TP_HAN";
     }
-    if (t->tmpl == TOKS_TMPL_O200K && (toks_cls_cp(t, 0x0301u) & TOKS_C_BASE_MASK) != TOKS_C_P) {
-        return "class tables: o200k with marks folded into letters";
+    if ((t->tmpl == TOKS_TMPL_O200K || (t->tmpl == TOKS_TMPL_CL100K && (p & TOKS_TP_MARK_L) != 0u)) &&
+        (toks_cls_cp(t, 0x0301u) & TOKS_C_BASE_MASK) != TOKS_C_P) {
+        return "class tables: marks folded into letters";
     }
     return NULL;
 }

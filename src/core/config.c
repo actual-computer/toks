@@ -42,6 +42,10 @@ const toks_pattern TOKS_PATTERNS[] = {
     /* bloom (P21): ' '? and one class, \\s and 14 literals out (TOKS_CLASSES_BLOOM): A4 over P runs, A10 */
     { " ?[^(\\s|[.,!?\xE2\x80\xA6\xE3\x80\x82\xEF\xBC\x8C\xE3\x80\x81\xE0\xA5\xA4\xDB\x94\xD8\x8C])]+",
       TOKS_TP_GB_SP, TOKS_TMPL_CL100K, TOKS_CLASSES_BLOOM },
+    /* K2-Horizon: cl100k with \p{M}, U+200C and U+200D joining letters while remaining in [^\s\p{L}\p{N}] (MARK_L) */
+    { "(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\\r\\n\\p{L}\\p{N}]?(?:\\p{L}|\\p{M}|\\u200C|\\u200D)+|\\p{N}{1,3}| ?[^\\s\\p{L}\\p{N}]+[\\r\\n]*|\\s*[\\r\\n]+|\\s+(?!\\S)|\\s+",
+      TOKS_TP_CONTR_CI | TOKS_TP_LPREFIX_ANY | TOKS_TP_DIGITS_1_3 | TOKS_TP_PUNCT_NL | TOKS_TP_WS_NL | TOKS_TP_MARK_L,
+      TOKS_TMPL_CL100K, TOKS_CLASSES_ZWJ },
 };
 const uint32_t TOKS_PATTERNS_N = (uint32_t)(sizeof(TOKS_PATTERNS) / sizeof(TOKS_PATTERNS[0]));
 

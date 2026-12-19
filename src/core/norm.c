@@ -456,7 +456,9 @@ static uint32_t atom_base(const toks_tables *t, const uint8_t *g, uint64_t n, ui
     }
     uint32_t m = toks_utf8_len(g + i, n - i);
     *k = m != 0u ? m : 1u;
-    return m != 0u ? (uint32_t)(toks_cls_cp(t, toks_cp_decode(g + i, m)) & TOKS_C_BASE_MASK) : TOKS_C_P;
+    if (m == 0u) { return TOKS_C_P; }
+    uint8_t cls = toks_cls_cp(t, toks_cp_decode(g + i, m));
+    return ((t->tmpl_params & TOKS_TP_MARK_L) != 0u && (cls & TOKS_C_MARK) != 0u) ? TOKS_C_X : (uint32_t)(cls & TOKS_C_BASE_MASK);
 }
 
 /* (a) for the atom y at p < n: base(y) + 1 when p qualifies, else 0; at_change: p starts a changed run. A byte
@@ -476,9 +478,9 @@ static uint32_t y_base(const toks_tables *t, uint32_t f, const uint8_t *g, uint6
 /* (b) */
 static int restart_pair(uint32_t bx, uint32_t by)
 {
-    if (bx == TOKS_C_L) { return by != TOKS_C_L; }
+    if (bx == TOKS_C_L) { return by != TOKS_C_L && by != TOKS_C_X; }
     if (bx == TOKS_C_N) { return by != TOKS_C_N; }
-    if (bx == TOKS_C_P) { return by == TOKS_C_WS || by == TOKS_C_N; }
+    if (bx == TOKS_C_P || bx == TOKS_C_X) { return by == TOKS_C_WS || by == TOKS_C_N; }
     return 0;                                                /* WS, NL */
 }
 

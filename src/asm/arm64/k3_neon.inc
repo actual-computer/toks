@@ -61,7 +61,8 @@
 #endif
 #else
 #define S_LF     72             /* cl100k block (NL_CUT): the LF bytes, then the cuts C (kernels.md §3 A9); 0 without */
-#define LOCALS_N 80
+#define S_AM     80             /* cl100k block (MARK_L): non-ascii base-P atoms carrying TOKS_C_MARK */
+#define LOCALS_N 96
 #define K3_TF_CJK TOKS_TF_CJK_L
 #endif
 #define SLOT(x) [sp, #(FR + (x))]
@@ -335,9 +336,9 @@ DATA k3n2_plut                                  /* the page pass's nibble tables
 #elif K3_O200K                                  /* 0 AU 1 AW 2 AB 3 AH 4 AM 5 N 6 WS 7 P (K3O2_SLOT's sets) */
         .byte   0x80, 0x0A, 0x20, 0x40, 0, 0, 0, 0, 0x10, 0x0D, 0, 0, 0, 0, 0, 0
         .byte   0xE1, 0x16, 0xE1, 0x16, 0, 0, 0, 0, 0x08, 0x08, 0x08, 0x08, 0, 0, 0, 0
-#else                                           /* 0 L 5 N 6 WS 7 P, no FOLD_S (CLASS_CP's) */
-        .byte   0x80, 0x01, 0x20, 0x40, 0, 0, 0, 0, 0x80, 0x01, 0x20, 0x40, 0, 0, 0, 0
-        .byte   0xE1, 0xE1, 0xE1, 0xE1, 0, 0, 0, 0, 0xE1, 0xE1, 0xE1, 0xE1, 0, 0, 0, 0
+#else                                           /* 0 L 1 AM(P&MARK) 5 N 6 WS 7 P, no FOLD_S (CLASS_CP's) */
+        .byte   0x82, 0x01, 0x20, 0x40, 0, 0, 0, 0, 0x82, 0x01, 0x20, 0x40, 0, 0, 0, 0
+        .byte   0xE1, 0xE1, 0xE3, 0xE3, 0, 0, 0, 0, 0xE1, 0xE1, 0xE3, 0xE3, 0, 0, 0, 0
 #endif
 #if K3_O200K
 DATA k3o2_slot                                  /* [class]: its slot in the atom pass */
@@ -348,15 +349,15 @@ DATA k3o2_slot                                  /* [class]: its slot in the atom
         .endr
 #endif
         TEXT
-/* CLASS_CP (cl100k): w10 = code point -> its base (FOLD_S: L(na_give_up)); flags from cmp w10, #TOKS_C_L */
+/* CLASS_CP (cl100k): w10 = code point -> w12 = raw class (FOLD_S: L(na_give_up)), w10 = base; flags from cmp w10, #TOKS_C_L */
 .macro CLASS_CP
         lsr     w11, w10, #8
         ldrh    w11, [x26, x11, lsl #1]
         and     w10, w10, #0xFF
         add     w10, w10, w11, lsl #8
-        ldrb    w10, [x27, x10]
-        tbnz    w10, #6, L(na_give_up)
-        and     w10, w10, #TOKS_C_BASE_MASK
+        ldrb    w12, [x27, x10]
+        tbnz    w12, #6, L(na_give_up)
+        and     w10, w12, #TOKS_C_BASE_MASK
         cmp     w10, #TOKS_C_L
 .endm
 
@@ -590,6 +591,7 @@ DATA k3o2_slot                                  /* [class]: its slot in the atom
         PGSLOT  4, S_AM
 #else
         PGSLOT  0, -1
+        PGSLOT  1, S_AM
 #endif
         PGSLOT  5, S_NNA
         PGSLOT  6, S_WNA
@@ -704,6 +706,8 @@ L(classify):
         str     xzr, SLOT(S_AB)
         str     xzr, SLOT(S_AM)
         str     xzr, SLOT(S_AH)
+#else
+        str     xzr, SLOT(S_AM)
 #endif
         mov     x1, x2                          /* the cut: none */
         cbnz    x0, L(blk_na)
@@ -919,7 +923,30 @@ L(o2_mloop):
 1:      orr     x2, x4, x5
         orr     x2, x2, x6
         bic     x0, x0, x2                      /* P */
-        orr     x2, x0, x8
+        tst     x28, #TOKS_TP_MARK_L
+        b.eq    2f
+        ldr     x1, SLOT(S_AM)
+        ands    x1, x1, x0                      /* M = marks in play (subset of P) */
+        b.eq    2f
+        /* TOKS_TP_MARK_L: marks join L unless an A4 P run started before them */
+        bic     x10, x0, x1                     /* P0 = non-mark P */
+        ldr     x11, SLOT(S_CONT)
+        orr     x12, x4, x1
+        orr     x12, x12, x11                   /* L | M | cont */
+        bic     x2, x10, x12, lsr #1            /* last bytes of P0 atoms not before L | M */
+        .rept   3
+        and     x12, x2, x11
+        orr     x2, x2, x12, lsr #1             /* whole P0 atoms */
+        .endr
+        and     x12, x10, x8, lsl #1            /* and a P0 atom after ' ': A4 starts */
+        orr     x2, x2, x12
+        add     x12, x0, x2
+        bic     x12, x0, x12
+        orr     x2, x2, x12                     /* Q: P runs taken by A4 */
+        bic     x1, x1, x2                      /* M_l = marks not in Q */
+        orr     x4, x4, x1                      /* L |= M_l */
+        bic     x0, x0, x1                      /* P &= ~M_l */
+2:      orr     x2, x0, x8
         lsl     x2, x2, #1
         bic     x2, x0, x2                      /* Pst: P run starts not after ' ' */
         and     x9, x9, x2
@@ -1361,8 +1388,8 @@ L(f2):  TZ      x1, x7
         orr     w10, w10, w6                    /* cp */
         CLASS_CP
         b.hi    L(f2_other)
-        csel    x6, x9, xzr, eq
-        orr     x0, x0, x6
+        b.lo    L(f2_p)
+        orr     x0, x0, x9
 L(f2_next):
         cbnz    x7, L(f2)
 L(f3_start):
@@ -1388,8 +1415,8 @@ L(f3):  TZ      x1, x8
         b.eq    L(na_give_up)
         CLASS_CP
         b.hi    L(f3_other)
-        csel    x6, x9, xzr, eq
-        orr     x2, x2, x6
+        b.lo    L(f3_p)
+        orr     x2, x2, x9
 L(f3_next):
         cbnz    x8, L(f3)
 L(f_done):
@@ -1400,6 +1427,21 @@ L(f_done):
         orr     x4, x4, x6
         ldr     x1, SLOT(S_E)                   /* no cut */
         b       L(na_fin)
+L(f2_p):
+        tbz     w12, #5, L(f2_next)             /* TOKS_C_MARK: plain P skips */
+        add     x6, x9, x9, lsl #1
+        ldr     x11, SLOT(S_AM)
+        orr     x11, x11, x6
+        str     x11, SLOT(S_AM)
+        b       L(f2_next)
+L(f3_p):
+        tbz     w12, #5, L(f3_next)             /* TOKS_C_MARK: plain P skips */
+        lsl     x6, x9, #3
+        sub     x6, x6, x9
+        ldr     x11, SLOT(S_AM)
+        orr     x11, x11, x6
+        str     x11, SLOT(S_AM)
+        b       L(f3_next)
 L(f2_other):                                    /* w10 = base, x9 = the lead's bit */
         add     x6, x9, x9, lsl #1
         F_OTHER L(f2_next)
@@ -1420,6 +1462,8 @@ L(na_slow):
 #if K3_O200K
         ADRP_ADD x11, SYM(k3o2_slot)
         str     x11, SLOT(S_P1)                 /* the slot table */
+#else
+        str     xzr, SLOT(S_AM)
 #endif
 L(na_loop):
         TZ      x1, x0                          /* j */
@@ -1442,8 +1486,8 @@ L(na_loop):
         and     w11, w14, #TOKS_C_BASE_MASK
         cmp     w11, #TOKS_C_L
         b.hi    L(na_other)
-        csel    x11, x10, xzr, eq
-        orr     x4, x4, x11                     /* L joins L, P stays P */
+        b.lo    L(na_p)
+        orr     x4, x4, x10                     /* L joins L */
 #endif
 L(na_next):
         bic     x0, x0, x10
@@ -1468,6 +1512,12 @@ L(na_fin):
         mov     x9, v6.d[0]
         b       L(blk_cut)
 #if !K3_O200K
+L(na_p):
+        tbz     w14, #5, L(na_next)             /* plain P stays P */
+        ldr     x11, SLOT(S_AM)
+        orr     x11, x11, x10
+        str     x11, SLOT(S_AM)
+        b       L(na_next)
 L(na_other):                                    /* WS joins W, N joins N */
         cmp     w11, #TOKS_C_WS
         b.eq    1f
