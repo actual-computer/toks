@@ -317,7 +317,8 @@ REFUSE = [
     (-3, "continuing_subword_prefix", mut(B, set_(["model", "continuing_subword_prefix"], "##"))),
     (-3, "end_of_word_suffix", mut(B, set_(["model", "end_of_word_suffix"], "</w>"))),
     (-3, "dropout", mut(B, set_(["model", "dropout"], 0.1))),
-    (-3, "not dense", mut(B, lambda j: j["model"]["vocab"].update({"hello": 300}))),
+    # id holes load (tests/data/breadth holes) unless an added token is outside the vocab: hf numbers it into them
+    (-3, "id holes with an added token outside model.vocab", mut(B, lambda j: j["model"]["vocab"].update({"hello": 300}))),
     (-9, "TOKS_MAX_ADDED_BYTES", mut(B, lambda j: j["added_tokens"].append(added("<" + "x" * 300 + ">", 400)))),
     (-2, "added_tokens entry fields", mut(B, set_(["added_tokens", 0, "special"], DEL))),
     (-2, "ByteLevel fields", mut(A, set_(["pre_tokenizer", "add_prefix_space"], DEL))),

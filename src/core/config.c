@@ -218,8 +218,9 @@ uint32_t toks_token_bytes(const uint8_t *s, uint32_t n, uint8_t *out)
 
 /* ---- model: vocab, merges, BPE fields --------------------------------------------------------------------- */
 
-/* model.vocab (token -> id) by id into vx's arrays, indexed. hf allows id gaps (vocab.len() < max id + 1):
- * sentencepiece-style bpe keeps them (holes), every other model needs ids dense 0..n-1. Strings are distinct. */
+/* model.vocab (token -> id) by id into vx's arrays, indexed. hf allows id gaps (vocab.len() < max id + 1): both
+ * bpe lanes keep them (holes: no string, length 0; *n_ids = max id + 1, *n_strings = hf's vocab.len()), wordpiece
+ * needs ids dense 0..n-1. Strings are distinct. */
 static int64_t read_vocab(const jv *model, toks_arena *ar, int holes, toks_sidx *vx, uint32_t *n_ids, uint32_t *n_strings,
                           toks_err *err)
 {
@@ -1113,7 +1114,7 @@ static int64_t parse_bytelevel(const jv *root, const jv *model, toks_arena *ar, 
     cfg->ignore_merges = (uint8_t)((fl & TOKS_SPM_IGNORE_MERGES) != 0u);
     toks_sidx vx;
     const uint32_t *lro[3];
-    r = read_vocab(model, ar, 0, &vx, &cfg->n_vocab, &cfg->n_strings, err);
+    r = read_vocab(model, ar, 1, &vx, &cfg->n_vocab, &cfg->n_strings, err);   /* id holes: Xenova/gpt-4, gpt-4o */
     if (r == 0) { cfg->vocab = vx.s; cfg->vocab_len = vx.len; r = bl_alphabet(model, cfg, &vx, err); }
     if (r == 0) { r = read_merges(model, ar, &vx, lro, &cfg->n_merges, err); }
     for (uint32_t i = 0; r == 0 && cfg->drop_unk != 0u && i < cfg->n_merges; i++) {   /* bound: n_merges */
@@ -1122,6 +1123,13 @@ static int64_t parse_bytelevel(const jv *root, const jv *model, toks_arena *ar, 
         }
     }
     if (r == 0) { r = read_added(root, ar, cfg, &vx, err); }
+    /* hf numbers an added token the vocab lacks from vocab.len(): with id holes that is an id below the largest,
+     * a hole or another token's (the tables read every id below n_vocab as the model's own) */
+    for (uint32_t i = 0; r == 0 && cfg->n_strings != cfg->n_vocab && i < cfg->n_added; i++) {   /* bound: n_added */
+        if (toks_sidx_find(&vx, cfg->added[i].content, cfg->added[i].len, NULL, 0u) < 0) {
+            r = toks_fail(err, TOKS_E_UNSUPPORTED, "model.vocab id holes with an added token outside model.vocab (hf numbers it into the holes)");
+        }
+    }
     if (r != 0) { return r; }
     cfg->m_left_id = lro[0];
     cfg->m_right_id = lro[1];
