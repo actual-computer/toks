@@ -103,19 +103,24 @@ Two things cl does not have a switch for:
 `TOKS_CC_ISO` (a definition a build may add) takes the ISO C spelling of everything in `compiler.h` whatever the
 compiler is, so the fallback an unknown compiler gets is built and tested with a known one.
 
-**What is verified, and where.** This work was done on an arm64 Mac with no Windows SDK, so:
+**What is verified, and where.**
 
 | claim | verified by |
 |---|---|
-| the portable configuration is exact on arm64 and x86-64 (macOS; x86-64 under Rosetta) | the whole test suite, locally |
-| the ISO C fallback of `compiler.h` is exact | the whole test suite with `-DTOKS_CC_ISO=1`, locally |
-| gcc builds it (15.2, macOS) | the whole test suite through CMake, locally |
-| the core and the generated tables compile as C for `x86_64-pc-windows-msvc` and `aarch64-pc-windows-msvc` | clang-cl 23 with `/std:c17 /W4 /WX`, no SDK headers (the files that need none: all of src/core and src/gen), locally |
-| cl's branches of `compiler.h` and `atomic.h` (the `<intrin.h>` spellings) compile, x64 and arm64 | the same clang-cl with `__clang__` undefined, against clang's own `<intrin.h>`, locally |
-| **cl itself compiles the tree and passes the tests** | **not verified here: `.github/workflows/portable.yml`, first run pending** |
-| clang-cl compiles `src/platform`, `src/par` and the tests (they need the Windows SDK) and passes the tests | not verified here: the same workflow. clang with the GNU driver already does, in `windows.yml` |
+| cl compiles the tree and passes the tests, portable: x64 and arm64 (cl 19.52) | `portable.yml`: msvc-x64, msvc-arm64 |
+| clang-cl does, portable and with the avx2 kernels (native and scalar) | `portable.yml`: clang-cl-x64-portable, clang-cl-x64-asm |
+| cl's C with the kernels assembled by clang-cl passes the tests, native and scalar | `portable.yml`: msvc-x64-asm |
+| clang-cl targeting arm64 compiles the library | `portable.yml`: clang-cl-arm64-build (built, not run) |
+| the portable configuration is exact on linux x86-64 (`make PORTABLE=1 test`, clang 21.1.8; gcc and the ISO C fallback through CMake) | `portable.yml`: linux |
+| the same on macOS arm64, with `make PORTABLE=1 test-guard` | a developer Mac and an M2 Ultra |
+| gcc 13.3 on linux arm64 through CMake: portable and the ISO C fallback | a GB10, 45 of 45 tests each |
+| x86-64 macOS (under Rosetta), macOS universal | a developer Mac; `test_load`'s address-space check fails under Rosetta, on master too |
 
-Until `portable.yml` has run green, read "cl builds toks" as "nothing known stops it".
+Two notes from those runs. cl's first run found one error in the whole tree (a non-constant initializer in a test)
+and three warnings; one warning is left, `test_breadth.c` adding an `int64_t` into a `long` counter. And gcc on
+linux arm64 fails `test_k3_dsv3` in an **asm** build, on master as well: that test runs the C twin through the asm
+ABI checker, which requires x18 untouched, and gcc on linux uses x18 as a scratch register. The ids are right; the
+checker's rule is stricter than linux's ABI for C code. It does not arise in a portable build, which has no checker.
 
 ## 3. The asm kernels on Windows
 
@@ -214,53 +219,49 @@ faster cold on gb10c (neon) and 2.63x on tr9970x (avx2), and never slower (READM
 cells for both libraries on the same chunks, asm, portable, portable, asm a cell, with the ids of both checked
 against each other and against hf tokenizers 0.23.2 outside the timers.
 
-Measured on the machine this was written on, **a developer Mac, not a benchmark machine** (docs/machines.md: no
-receipt comes from one), so read it as indicative: Apple M5 Max, macOS 26.6.2, Apple clang 21.0.0, library at commit
-`e1b7550`, one thread, unpinned, while other builds and test runs were going on the same machine (1-minute load 4.5
-to 9.0 across the run, median 6.9). Command, with the four pinned Gutenberg files this host could verify against
-`tools/bench/corpus.sha256` (the rest of the pinned corpus is not on it):
+Measured on an Apple M2 Ultra (the `m2ultra` class of docs/machines.md; macOS 26.5, Apple clang 21.0.0), library at
+commit `5e5cc5c`, one thread, unpinned (macOS has no pin), the pinned corpus whole. The box was otherwise idle: before
+and after the run its busiest process other than the window server used under 3% of a core; the 1-minute load
+during the run was 1.4 to 8.7, median 1.8, the run's own builds and reference passes included. It is e2e.sh's kind of
+run (best of 5, no intervals): a quick look, not a certified cell.
 
 ```sh
-TOKS_HOST_KEY=dev-m5max CORPORA="en ml cjk" FILES_en="build/text/gut-en-1342.txt" \
-    FILES_ml="build/text/gut-de-2229.txt build/text/gut-fr-17489.txt" FILES_cjk="build/text/gut-zh-24264.txt" \
-    tools/bench/portable.sh
+TOKS_HOST_KEY=m2ultra CORPORA="en code ml cjk" tools/bench/portable.sh
 ```
 
-Raw log: `docs/bench/raw/portable-devmac-e1b7550.log`. 30 cells (gpt2, llama3, o200k, qwen38, gemma4; three
-texts; 4 KiB chunks and whole-file calls), all 30 exact: the asm build's ids, the portable build's and hf's are one
-sha-256 a cell.
+Raw log: `docs/bench/raw/portable-m2ultra-5e5cc5c.log`. 40 cells (gpt2, llama3, o200k, qwen38, gemma4; en, code,
+ml, cjk; 4 KiB chunks and whole-corpus calls), all 40 exact: the asm build's ids, the portable build's and hf's are
+one sha-256 a cell.
 
 | state | asm tier (neon) over portable: min / median / max | portable build, MB/s: min / median / max |
 |---|---|---|
-| cold (first sight) | 1.14x / 2.02x / 4.12x | 70 / 131 / 243 |
-| pass (after other text) | 1.19x / 2.41x / 3.85x | 88 / 130 / 248 |
-| warm (the same text again) | 1.00x / 3.92x / 6.49x | 114 / 2,646 / 29,754 |
+| cold (first sight) | 1.03x / 2.14x / 4.40x | 58 / 98 / 202 |
+| pass (after other text) | 1.00x / 2.32x / 4.07x | 73 / 99 / 191 |
+| warm (the same text again) | 0.95x / 2.71x / 6.82x | 75 / 216 / 17,668 |
 
 Cold, 4 KiB chunks, portable / asm MB/s (ratio):
 
-| tokenizer | en (gut-en-1342) | ml (gut-de-2229, gut-fr-17489) | cjk (gut-zh-24264) |
-|---|---|---|---|
-| gpt2 | 143 / 462 (3.24x) | 74 / 146 (1.95x) | 125 / 167 (1.34x) |
-| llama3 | 143 / 449 (3.13x) | 75 / 157 (2.10x) | 122 / 203 (1.66x) |
-| o200k | 146 / 488 (3.35x) | 87 / 196 (2.25x) | 139 / 218 (1.57x) |
-| qwen38 | 130 / 385 (2.96x) | 70 / 148 (2.11x) | 102 / 197 (1.93x) |
-| gemma4 | 163 / 190 (1.17x) | 88 / 101 (1.14x) | 203 / 267 (1.32x) |
+| tokenizer | en | code | ml | cjk |
+|---|---|---|---|---|
+| gpt2 | 96 / 282 (2.93x) | 90 / 306 (3.39x) | 64 / 126 (1.99x) | 91 / 129 (1.43x) |
+| llama3 | 95 / 276 (2.91x) | 106 / 373 (3.50x) | 58 / 120 (2.05x) | 88 / 154 (1.75x) |
+| o200k | 96 / 292 (3.04x) | 110 / 430 (3.93x) | 63 / 122 (1.93x) | 99 / 166 (1.67x) |
+| qwen38 | 99 / 283 (2.86x) | 104 / 354 (3.42x) | 62 / 119 (1.93x) | 88 / 151 (1.71x) |
+| gemma4 | 134 / 157 (1.17x) | 118 / 121 (1.03x) | 83 / 100 (1.20x) | 153 / 203 (1.32x) |
 
-Reading it: cold, the byte-level BPE tokenizers lose about 3.4x on English without the kernels, about 2.4x on mixed
-European text and about 1.6x on Chinese (medians over both chunk sizes); gemma4 (SentencePiece-style, where less of
-the time is in a kernel) loses 1.1x to 1.4x. The warm column is the replay of a text the scratch has seen: the memo
-answers it, and what is left is the added-token scan, a neon kernel in one build and C in the other, so a tokenizer
-with many added tokens replays about 6x slower (2.8 GB/s against 16.8 GB/s for llama3) and gpt2, with one, the same.
-The portable build and the asm build forced to `TOKS_TIER=scalar` are the same code and measure the same (llama3, en,
-4 KiB, two runs each: cold 136 and 143 MB/s against 142 and 140; warm 2,770 against 2,770).
+Reading it: cold, the byte-level BPE tokenizers lose about 3.5x on English and 3.8x on code without the kernels,
+about 2.1x on the multilingual text and about 1.7x on CJK (medians over both chunk sizes); gemma4
+(SentencePiece-style, where less of the time is in a kernel) loses 1.0x to 1.5x. Warm is the replay of text the
+scratch has seen, where the memo answers and what is left is mostly scanning: there the neon kernels are up to 6.8x
+faster on 4 KiB English (10.3 GB/s against 1.6 GB/s for llama3).
 
-Two more runs of the same command the same night, under 1-minute loads up to 11.5 and 16, gave the same medians
-(cold 2.02x and 2.08x, pass 2.42x and 2.41x, warm 3.89x and 3.88x) with lower absolute speeds in the busier one;
-only the quietest is kept as a log.
+The same command run a second time on the same box gave the same medians (2.15x, 2.32x, 2.71x). A run on a busy
+developer Mac (Apple M5 Max, a subset of the corpus, 30 cells, all exact) gave 2.02x cold and 2.41x pass. On that
+machine the portable build and the asm build forced to `TOKS_TIER=scalar` measured the same, as they should: they are
+the same code (llama3, en, 4 KiB: cold 136 and 143 MB/s against 142 and 140).
 
 So an engine that falls back to the portable configuration keeps exact ids at roughly half the speed of the asm
-tier on first sight: about 70 to 240 MB/s on one core here. A receipt for another machine is the same script on it,
-quiet and pinned.
+tier on first sight: about 60 to 200 MB/s on one M2 Ultra core.
 
 ## 6. CI
 
@@ -276,4 +277,4 @@ quiet and pinned.
 | linux | `make PORTABLE=1 test`; `make cmake-sync`; CMake with gcc; CMake with `TOKS_CC_ISO` | the whole suite each time |
 
 Each Windows job fails if CMake chose another configuration than the job is for (cl must come out portable; the asm
-jobs must not fall back). cl's warnings are counted in the log, not gated, until a first run shows them.
+jobs must not fall back). cl's warnings are counted in the log, not gated.
