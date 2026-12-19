@@ -24,7 +24,8 @@ MODELS=${MODELS:-"lp64 llp64"}
 
 # what toks_config_parse reaches (llvm-nm -u of config.o, closed over its callees)
 CONFIG_FILES="src/core/json.c src/core/config.c src/core/alloc.c src/core/precompiled.c src/core/segment.c \
-src/core/norm.c src/core/gen.c src/core/api.c src/gen/ucd_flags.c src/gen/norm_nfc.c src/gen/bert_tables.c"
+src/core/norm.c src/core/gen.c src/core/api.c src/gen/ucd_flags.c src/gen/rx_scripts.c src/gen/norm_nfc.c \
+src/gen/bert_tables.c"
 
 # job -> main|defines|precision|files (src/ paths; entries.c and plat.c are always added)
 job_def() {

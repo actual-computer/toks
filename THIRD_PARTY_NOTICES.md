@@ -9,7 +9,7 @@ public text.
 
 The generated tables `src/gen/norm_nfc.{c,h}` (NFC / NFKC), `src/gen/bert_tables.{c,h}` (categories, case,
 whitespace), `src/gen/grapheme17.c` (extended grapheme clusters), `src/gen/ucd_flags.{c,h}` (per-code-point
-properties), `src/gen/rx_word.{c,h}` (`\w`), `src/gen/han_ranges.{c,h}` (Script=Han) and the test data
+properties), `src/gen/rx_word.{c,h}` (`\w`), `src/gen/han_ranges.{c,h}` (Script=Han), `src/gen/rx_scripts.{c,h}` (eleven scripts) and the test data
 `tests/data/unigram/grapheme17.txt`, `tests/data/wordpiece/unicode.json`, `tests/norm/nfc_golden.txt` and
 `tests/norm/nfkc_golden.txt` are derived from the Unicode Character Database (Unicode versions 8.0, 9.0, 16.0
 and 17.0), Copyright © 1991-2026 Unicode, Inc., and are distributed under the Unicode License v3, reproduced

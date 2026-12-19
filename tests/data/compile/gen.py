@@ -287,10 +287,18 @@ REFUSE = [
     (-3, "ByteLevel twice", mut(A, set_(["pre_tokenizer"], {"type": "Sequence", "pretokenizers": [bytelevel(), bytelevel()]}))),
     (-3, "Split regex: a group other than", mut(B, set_(RX0, "(?<=a)b"))),
     (-3, "Split regex: an escape or property outside", mut(B, set_(RX0, "(a)\\1"))),
-    (-3, "Split regex: an escape or property outside", mut(B, set_(RX0, "\\p{Greek}+"))),
-    (-3, "Split regex: one that matches the empty string", mut(B, set_(RX0, "a*|b"))),
+    (-3, "Split regex: an escape or property outside", mut(B, set_(RX0, "\\p{Tibetan}+"))),   # not in rx_scripts.h
+    (-3, "Split regex: an escape or property outside", mut(B, set_(RX0, "\\p{Hang}+"))),      # a name's prefix
+    (-3, "Split regex: a \\u or \\x escape that is not one code point", mut(B, set_(RX0, "\\u12g"))),
+    (-3, "Split regex: a \\u or \\x escape that is not one code point", mut(B, set_(RX0, "\\xe4\\xb8\\x80"))),   # raw bytes
+    (-3, "Split regex: a \\u or \\x escape that is not one code point", mut(B, set_(RX0, "\\x{110000}"))),
+    # an empty match loads under Isolated / Removed (tests/data/breadth gen_empty), not under a merging behavior
+    (-3, "Split regex: one that matches the empty string under a merging behavior",
+     mut(B, lambda j: j["pre_tokenizer"]["pretokenizers"][0].update(pattern={"Regex": "a*|b"}, behavior="MergedWithNext"))),
+    (-3, "Split regex: an empty pattern", mut(B, set_(RX0, ""))),
     (-3, "Split regex: a possessive quantifier beyond one class", mut(B, set_(RX0, "(?:ab)++"))),
-    (-3, "Split regex: a lookahead inside a lookahead", mut(B, set_(RX0, "a(?=b(?!c))"))),
+    (-3, "Split regex: lookaheads nested deeper than two", mut(B, set_(RX0, "a(?=b(?=c(?!d)))"))),
+    (-3, "Split regex: lookaheads nested deeper than two", mut(B, set_(RX0, "a(?=b(?=c++))"))),
     (-3, "Split regex: class intersection", mut(B, set_(RX0, "[a-z&&[^aeiou]]+"))),
     (-3, "Split regex: (?i) beyond ascii letters", mut(B, set_(RX0, "(?i:\u00e9)"))),
     (-3, "Split regex: a quantifier on an assertion or on a quantifier", mut(B, set_(RX0, "a{2}{3}"))),
