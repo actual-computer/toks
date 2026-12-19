@@ -114,3 +114,9 @@ p29-dscoder-67b  gx-dscoder-67b   ef48ebdc8546c2d8092349d321f1d162de804a1c8900df
 p30-tiny-cohere2 gx-tiny-cohere2  2227ea9c52e8afb3f98bfed2679008b275f2664de69dfde174b374389eb0225d compiles
 # Qwen-1 (Qwen-72B, the census's tiktoken model directory): qwen.tiktoken + tokenization_qwen.py + tokenizer_config.json
 qwen1-72b      qwen1-72b.tiktoken b2b1b8dfb5cc5f024bafc373121c6aba3f66f9a5a0269e243470a1de16a33186 compiles
+# source repos of llama.cpp pre-tokenizer names that toks refuses, by the feature each needs: arcee-ai/Trinity-Tokenizer
+# (atomic groups, \G, 510-fold repeats), jina-reranker-v1-tiny-en (a BPE model over Whitespace words, NFC + Lowercase),
+# Minerva-7B-base-v1.0 (ByteLevel add_prefix_space=true)
+pre-afmoe        rf-trinity             606b0740c5d8940dbee3268e05beaa3e34f4e43bc7df153681122f8fcc78e134 refused a group other than
+pre-jina-v1-en   rf-jina-rerank-v1-tiny 0046da43cc8c424b317f56b092b0512aaaa65c4f925d2f16af9d9eeb4d0ef902 refused normalizer NFC
+pre-minerva-7b   rf-minerva-7b          57d3a8009b39c0e745974f13953af40b6b2852cdb32470130e82d23d10f647db refused ByteLevel add_prefix_space=true
