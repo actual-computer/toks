@@ -429,6 +429,7 @@ int64_t toks_compile(const struct toks_config *cfg, struct toks_ctx *ctx, toks_a
     memcpy(ctx->drop, cfg->drop, sizeof(ctx->drop));
     ctx->drop_unk = cfg->drop_unk;
     ctx->drop_fuse = cfg->drop_fuse;
+    ctx->bdig = cfg->bdig;
     ctx->o = cfg->o;                                        /* encode options, the WordPiece decoder */
     ctx->mem_tables = mem;
     ctx->mem_tables_len = total;
@@ -440,17 +441,19 @@ int64_t toks_compile(const struct toks_config *cfg, struct toks_ctx *ctx, toks_a
 const char *toks_tmpl_invalid(const toks_tables *t)
 {
     uint32_t p = t->tmpl_params;
-    int han = 0, dsv3 = 0;
+    int han = 0, punc = 0, dsv3 = 0;
     if (t->tmpl == TOKS_TMPL_NONE) {
         return (p == 0u) ? NULL : "template parameters: TOKS_TMPL_NONE takes none";
     } else if (t->tmpl == TOKS_TMPL_CL100K) {
-        if ((p & ~(uint32_t)(0x7Fu | TOKS_TP_DIGIT_CUT | TOKS_TP_NL_CUT | TOKS_TP_GB_SP | TOKS_TP_CJK_CUT)) != 0u ||
+        if ((p & ~(uint32_t)(0x7Fu | TOKS_TP_DIGIT_CUT | TOKS_TP_NL_CUT | TOKS_TP_GB_SP | TOKS_TP_PUNC_CUT | TOKS_TP_CJK_CUT)) != 0u ||
             (p & TOKS_TP_CONTR_MASK) == TOKS_TP_CONTR_MASK ||
             ((p & TOKS_TP_DIGIT_CUT) != 0u && (p & TOKS_TP_DIGITS_MASK) != TOKS_TP_DIGITS_1 &&
-             (p & TOKS_TP_DIGITS_MASK) != TOKS_TP_DIGITS_1_3)) {
+             (p & TOKS_TP_DIGITS_MASK) != TOKS_TP_DIGITS_1_3) ||
+            ((p & TOKS_TP_PUNC_CUT) != 0u && (p & (TOKS_TP_CJK_CUT | TOKS_TP_CONTR_MASK)) != 0u)) {
             return "template parameters: undefined for cl100k (kernels.md §3)";
         }
         han = (p & TOKS_TP_CJK_CUT) != 0u;
+        punc = (p & TOKS_TP_PUNC_CUT) != 0u;
     } else if (t->tmpl == TOKS_TMPL_O200K) {
         if ((p & ~(uint32_t)(TOKS_TP_CONTR_CI | TOKS_TP_DIGITS_1 | TOKS_TP_HAN | TOKS_TP_NO_SLASH)) != 0u) {
             return "template parameters: undefined for o200k (docs/templates/o200k.md §1, §6)";
@@ -485,7 +488,10 @@ const char *toks_tmpl_invalid(const toks_tables *t)
     if (han != 0 && (toks_cls_cp(t, 0x4E00u) & TOKS_C_HAN) == 0u) {
         return "class tables: TOKS_TP_HAN without the Han bit (TOKS_CLASSES_HAN)";
     }
-    if (han == 0 && (any & TOKS_C_HAN) != 0u) {
+    if (punc != 0 && (toks_cls_cp(t, 0x00A1u) & TOKS_C_HAN) == 0u) {
+        return "class tables: TOKS_TP_PUNC_CUT without the Punc bit (TOKS_CLASSES_PUNC)";
+    }
+    if (han == 0 && punc == 0 && (any & TOKS_C_HAN) != 0u) {
         return "class tables: the Han bit without TOKS_TP_HAN";
     }
     if (t->tmpl == TOKS_TMPL_O200K && (toks_cls_cp(t, 0x0301u) & TOKS_C_BASE_MASK) != TOKS_C_P) {

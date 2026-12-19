@@ -366,13 +366,17 @@ DATA \name
   .endif
 .endm
 
-/* F_OTHER next: WS -> W, N -> N, L|CJK -> S_AH; any other class goes to L(na_give_up) */
+/* F_OTHER next: WS -> W, N -> N, L|CJK (CJK_CUT) or P|PUNC (PUNC_CUT) -> S_AH; else L(na_give_up) */
 .macro F_OTHER next
         cmp     ebx, TOKS_C_WS
         je      77f
         cmp     ebx, TOKS_C_N
         je      78f
-        cmp     ebx, (TOKS_C_L | TOKS_C_CJK)
+        mov     ecx, (TOKS_C_L | TOKS_C_CJK)
+        test    byte ptr [rsp + S_PARAM + 1], TOKS_TP_PUNC_CUT >> 8
+        jz      79f
+        mov     ecx, TOKS_C_HAN
+79:     cmp     ebx, ecx
         jne     L(na_give_up)
         or      qword ptr [rsp + S_AH], r8
         jmp     \next
@@ -550,6 +554,16 @@ L(classify):
         xor     ecx, ecx
         mov     qword ptr [rsp + S_AB], rcx
         mov     qword ptr [rsp + S_AM], rcx
+#else
+        test    byte ptr [rsp + S_PARAM + 1], TOKS_TP_PUNC_CUT >> 8
+        jz      4f
+        MASK64  r11, r11d, k3a2_c01, k3a2_c21   /* ASCII 0x21..0x7E (PUNC_CUT: CONTR_NONE, r11 unused) */
+        shrx    r11, r11, rbp
+        andn    r11, rsi, r11
+        andn    r11, rdi, r11                   /* 32 ASCII is_punc bytes */
+        mov     qword ptr [rsp + S_AH], r11
+        xor     r11d, r11d
+4:
 #endif
         mov     rcx, rdx                        /* the cut: none */
         test    rax, rax
@@ -1434,12 +1448,16 @@ L(na_fin):
         vpextrq rbx, xmm4, 1
         jmp     L(blk_cut)
 #if !K3_O200K
-L(na_other):                                    /* WS -> W, N -> N, L|CJK -> S_AH */
+L(na_other):                                    /* WS -> W, N -> N, L|CJK or P|PUNC -> S_AH */
         cmp     r11d, TOKS_C_WS
         je      1f
         cmp     r11d, TOKS_C_N
         je      2f
-        cmp     r11d, (TOKS_C_L | TOKS_C_CJK)
+        mov     edx, (TOKS_C_L | TOKS_C_CJK)
+        test    byte ptr [rsp + S_PARAM + 1], TOKS_TP_PUNC_CUT >> 8
+        jz      3f
+        mov     edx, TOKS_C_HAN
+3:      cmp     r11d, edx
         jne     L(na_cut)
         or      qword ptr [rsp + S_AH], rbx
         jmp     L(na_next)
@@ -1537,11 +1555,12 @@ ENDFUNC K3_FN
         C32     k3a2_ca9, 0xA9
         C32     k3a2_c54, 0x54
 #if K3_DSV3 || !K3_O200K
+        C32     k3a2_c01, 0x01
         C32     k3a2_ce1, 0xE1
         C32     k3a2_c2e, 0x2E
 #endif
-#if K3_DSV3
-        C32     k3a2_c01, 0x01
+#if !K3_O200K
+        C32     k3a2_c21, 0x21
 #endif
 #if K3_O200K
         C32     k3a2_c25, 0x25

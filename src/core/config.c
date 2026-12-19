@@ -81,6 +81,12 @@ static const toks_pattern TOKS_PATTERN_P28 = {
     TOKS_TP_CONTR_CI | TOKS_TP_LPREFIX_ANY | TOKS_TP_DIGITS_1 | TOKS_TP_PUNCT_NL | TOKS_TP_WS_NL | TOKS_TP_CJK_CUT,
     TOKS_TMPL_CL100K, TOKS_CLASSES_CJK };
 
+/* Falcon / Falcon3: Punctuation(Contiguous) + ByteLevel(use_regex=true) (+ post-ByteLevel Digits) */
+static const toks_pattern TOKS_PATTERN_PUNC_GPT2 = {
+    "'s|'t|'re|'ve|'m|'ll|'d| ?\\p{L}+| ?\\p{N}+| ?[^\\s\\p{L}\\p{N}]+|\\s+(?!\\S)|\\s+",
+    TOKS_TP_CONTR_NONE | TOKS_TP_DIGITS_SP_RUN | TOKS_TP_PUNC_CUT,
+    TOKS_TMPL_CL100K, TOKS_CLASSES_PUNC };
+
 /* kimi: tokenization_kimi.py's pat_str (its eight lines joined by '|'; tiktoken.c checks the file holds them) */
 const toks_pattern TOKS_PATTERN_KIMI = {
     "[\\p{Han}]+"
@@ -1054,6 +1060,20 @@ static int64_t bl_pretok(const jv *root, toks_config *cfg, toks_arena *ar, toks_
     if (n == 2u && g[0].kind == TOKS_GS_DIGITS && g[0].beh == TOKS_GB_ISOLATED && z->kind == TOKS_GS_BYTELEVEL && z->lit) {
         cfg->pattern = &TOKS_PATTERN_DIGITS;
         return 0;
+    }
+    if ((n == 3u || n == 4u) && g[0].kind == TOKS_GS_PUNCT && g[0].beh == TOKS_GB_CONTIGUOUS &&
+        g[1].kind == TOKS_GS_BYTELEVEL && g[1].lit && g[2].kind == TOKS_GS_DIGITS) {
+        if (n == 3u && g[2].beh == TOKS_GB_ISOLATED) {
+            cfg->pattern = &TOKS_PATTERN_PUNC_GPT2;
+            cfg->bdig = 1u;
+            return 0;
+        }
+        if (n == 4u && g[2].beh == TOKS_GB_CONTIGUOUS && re[3] != NULL && g[3].beh == TOKS_GB_ISOLATED &&
+            !g[3].inv && toks_jstr(re[3], "[0-9][0-9][0-9]")) {
+            cfg->pattern = &TOKS_PATTERN_PUNC_GPT2;
+            cfg->bdig = 2u;
+            return 0;
+        }
     }
     if (n == 3u && re[0] != NULL && g[0].beh == TOKS_GB_ISOLATED && !g[0].inv &&
         g[1].kind == TOKS_GS_DIGITS && g[1].beh == TOKS_GB_ISOLATED && z->kind == TOKS_GS_BYTELEVEL && !z->lit &&

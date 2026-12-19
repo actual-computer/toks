@@ -404,13 +404,15 @@ DATA k3o2_slot                                  /* [class]: its slot in the atom
         b.eq    L(na_give_up)
 .endm
 
-/* F_OTHER next (cl100k): WS -> W, N -> N, L|CJK -> S_AH; any other class goes to L(na_give_up) */
+/* F_OTHER next (cl100k): WS -> W, N -> N, L|CJK (CJK_CUT) or P|PUNC (PUNC_CUT) -> S_AH; else L(na_give_up) */
 .macro F_OTHER next
         cmp     w10, #TOKS_C_WS
         b.eq    77f
         cmp     w10, #TOKS_C_N
         b.eq    78f
-        cmp     w10, #(TOKS_C_L | TOKS_C_CJK)
+        ubfx    w11, w28, #13, #1               /* 1 if CJK_CUT, 0 if PUNC_CUT */
+        orr     w11, w11, #TOKS_C_HAN           /* 0x81 or 0x80 */
+        cmp     w10, w11
         b.ne    L(na_give_up)
         ldr     x11, SLOT(S_AH)
         orr     x11, x11, x6
@@ -764,8 +766,17 @@ L(classify):
 #if K3_O200K
         str     xzr, SLOT(S_AB)
         str     xzr, SLOT(S_AM)
-#endif
         str     xzr, SLOT(S_AH)
+#else
+        str     xzr, SLOT(S_AH)
+        tbz     x28, #12, 3f                    /* TOKS_TP_PUNC_CUT */
+        RANGE   x10, 0x21, 0x5E                 /* ASCII 0x21..0x7E */
+        lsr     x10, x10, x3
+        orr     x11, x4, x5                     /* L | N */
+        bic     x10, x10, x11                   /* 32 ASCII is_punc bytes */
+        str     x10, SLOT(S_AH)
+3:
+#endif
         mov     x1, x2                          /* the cut: none */
         cbnz    x0, L(blk_na)
 L(blk_cut):                                     /* x1: the first atom the blocks leave to the twin */
@@ -1581,12 +1592,14 @@ L(na_fin):
         mov     x9, v6.d[0]
         b       L(blk_cut)
 #if !K3_O200K
-L(na_other):                                    /* WS -> W, N -> N, L|CJK -> S_AH */
+L(na_other):                                    /* WS -> W, N -> N, L|CJK or P|PUNC -> S_AH */
         cmp     w11, #TOKS_C_WS
         b.eq    1f
         cmp     w11, #TOKS_C_N
         b.eq    2f
-        cmp     w11, #(TOKS_C_L | TOKS_C_CJK)
+        ubfx    w12, w28, #13, #1               /* 1 if CJK_CUT, 0 if PUNC_CUT */
+        orr     w12, w12, #TOKS_C_HAN           /* 0x81 or 0x80 */
+        cmp     w11, w12
         b.ne    L(na_cut)
         ldr     x11, SLOT(S_AH)
         orr     x11, x11, x10

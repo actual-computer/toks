@@ -122,6 +122,15 @@ int main(void)
         use(&t, TOKS_TMPL_O200K, 0x182u, &CT[2]);
         t.cls_nblocks = 0x1101u;
         CHECK(toks_tmpl_invalid(&t) != NULL, "n_blocks past 0x1100");
+        static uint8_t pbuf[CLS_BYTES];
+        toks_class_tables pct;
+        CHECK(toks_classes_build(TOKS_CLASSES_PUNC, pbuf, CLS_BYTES, &pct) > 0, "TOKS_CLASSES_PUNC build");
+        use(&t, TOKS_TMPL_CL100K, TOKS_TP_DIGITS_SP_RUN | TOKS_TP_PUNC_CUT, &pct);
+        CHECK(toks_tmpl_invalid(&t) == NULL, "cl100k PUNC_CUT on PUNC build");
+        use(&t, TOKS_TMPL_CL100K, TOKS_TP_CONTR_CS | TOKS_TP_DIGITS_SP_RUN | TOKS_TP_PUNC_CUT, &pct);
+        CHECK(toks_tmpl_invalid(&t) != NULL, "cl100k PUNC_CUT with contractions refused");
+        use(&t, TOKS_TMPL_CL100K, TOKS_TP_DIGITS_SP_RUN, &pct);
+        CHECK(toks_tmpl_invalid(&t) != NULL, "cl100k without PUNC_CUT on PUNC build refused");
     }
 
     /* config.c's pattern table, built as compile.c builds it: every entry passes */
