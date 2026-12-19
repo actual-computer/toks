@@ -378,6 +378,7 @@ struct toks_ctx {
     uint32_t     drop_unk, drop_fuse;   /* config.h: an unk for a dropped byte (id + 1), else 0 */
     uint32_t     drop_im;          /* 1: the file sets ignore_merges (hf looks a piece up whole, dropped bytes' chars
                                       included, before it drops them and merges: api.c run_drop) */
+    uint32_t     bl_prefix_space;  /* 1: standalone ByteLevel(add_prefix_space=true, use_regex=true) (api.c) */
     toks_rep     rep[4];           /* config.h: the normalizer's Replace steps on every text gap (api.c run_gap) */
     uint32_t     n_rep;
 

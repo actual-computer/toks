@@ -230,7 +230,7 @@ int toks_cuts_of(const toks_ctx *ctx, uint32_t flags, toks_cuts *k)
     } else if (t->tmpl == TOKS_TMPL_DSV3) {
         fam = t->tmpl_params != 0u ? TOKS_CUT_NONE : TOKS_CUT_DSV3;
     }
-    if (fam == TOKS_CUT_NONE || (phase1 && ctx->nfc != 0u) || ctx->n_rep != 0u) { return 0; }   /* phase 1 matches NFC'd text; a Replace pattern may span a cut */
+    if (fam == TOKS_CUT_NONE || (phase1 && ctx->nfc != 0u) || ctx->n_rep != 0u || ctx->bl_prefix_space != 0u) { return 0; }
     if (tokens) {
         for (uint64_t i = 0u; i < t->add_n; i++) {        /* bound: add_n */
             if (t->add_entries[i].len > k->maxlen) { k->maxlen = t->add_entries[i].len; }

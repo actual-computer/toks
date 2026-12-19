@@ -21,7 +21,8 @@
  * the region holds a piece with its dropped bytes removed, run_drop), else 0: none */
 static uint32_t scr_x(const toks_ctx *ctx)
 {
-    return ctx->nfc != 0u ? TOKS_NORM_X(ctx->nfc) : (ctx->has_drop | ctx->n_rep) != 0u ? TOKS_NFC_X : 0u;
+    uint32_t x = ctx->nfc != 0u ? TOKS_NORM_X(ctx->nfc) : (ctx->has_drop | ctx->n_rep | ctx->bl_prefix_space) != 0u ? TOKS_NFC_X : 0u;
+    return ctx->bl_prefix_space != 0u && ctx->nfc != 0u ? x + 1u : x;
 }
 
 /* the memo's bytes (core.h): wordpiece and unigram never use one, so their scratch has none */
@@ -253,6 +254,8 @@ void toks_round(const toks_ctx *ctx, toks_scratch *h, const uint8_t *seg, uint64
 
 /* one text segment seg[0, len) at text offset base: K3 rounds of <= TOKS_CHUNK_PIECES pieces, each followed by K5
  * (ids, k5_run) or by the round's piece ends (pieces) (kernels.md §7 step 3); a chain no template compiles: gen.c */
+#define TOKS_UNIT_START 2
+
 static void run_text(const toks_ctx *ctx, toks_scratch *h, const uint8_t *seg, uint64_t len,
                      uint64_t base, emit *e, int ids, int at_start)
 {
@@ -272,6 +275,33 @@ static void run_text(const toks_ctx *ctx, toks_scratch *h, const uint8_t *seg, u
         toks_gen_run(ctx, h, seg, len, base, e, ids);
         return;
     }
+    int pfx_shift = 0;
+    if (ctx->bl_prefix_space != 0u && (at_start & TOKS_UNIT_START) != 0 && len > 0u && seg[0] != 0x20u) {
+        uint8_t b0 = seg[0] < 0x80u ? (uint8_t)(ctx->t.cls_ascii[seg[0]] & TOKS_C_BASE_MASK) : 0xFFu;
+        if (ids != 0 && (b0 == TOKS_C_L || b0 == TOKS_C_N || b0 == TOKS_C_P)) {
+            uint64_t c = 1u;
+            while (c < len && c < 255u && seg[c] < 0x80u && (ctx->t.cls_ascii[seg[c]] & TOKS_C_BASE_MASK) == b0) { c++; }
+            if (c == len || (seg[c] < 0x80u && (ctx->t.cls_ascii[seg[c]] & TOKS_C_BASE_MASK) != b0)) {
+                uint8_t pbuf[256];
+                pbuf[0] = 0x20u;
+                toks_cpy(pbuf + 1u, seg, c);
+                uint32_t e1 = (uint32_t)(c + 1u);
+                toks_round(ctx, h, pbuf, c + 1u, 0u, &e1, 1u, base, e, 1);
+                seg += c;
+                len -= c;
+                base += c;
+                if (len == 0u) { return; }
+                goto scan_loop;
+            }
+        }
+        uint8_t *norm = toks_scr_p(h, s + h->off_bounce + toks_scr_bounce(toks_scr_tmax(h->max_len, scr_x(ctx))));
+        for (uint64_t i = len; i-- != 0u; ) { norm[i + 1u] = seg[i]; }   /* bound: len (handles seg == norm) */
+        norm[0] = 0x20u;
+        seg = norm;
+        len += 1u;
+        pfx_shift = 1;
+    }
+scan_loop:;
     uint64_t pos = 0u;
     uint32_t tier = (ctx->t.flags & TOKS_TF_TWIN) != 0u ? TOKS_TIER_SCALAR : ctx->tier;   /* layout.h TOKS_TF_TWIN */
     while (pos < len) {                     /* bound: len; every round covers >= 1 byte (K3 contract) */
@@ -296,7 +326,11 @@ static void run_text(const toks_ctx *ctx, toks_scratch *h, const uint8_t *seg, u
             n = 1u;
             end = len;
         }
-        toks_round(ctx, h, seg, len, pos, ends, n, base, e, ids);
+        if (ids == 0 && pfx_shift != 0) {
+            for (uint64_t i = 0u; i < n; i++) { emit1(e, (uint32_t)(base + ends[i] - 1u)); }   /* bound: n */
+        } else {
+            toks_round(ctx, h, seg, len, pos, ends, n, base, e, ids);
+        }
         pos = end;
     }
 }
@@ -322,7 +356,8 @@ static void run_units(const toks_ctx *ctx, toks_scratch *h, const uint8_t *seg, 
             emit1(e, ids ? v.id : (uint32_t)(nb + v.end));
         } else {
             run_text(ctx, h, seg + v.start, v.end - v.start, nb + v.start, e, ids,
-                     (at_start && v.start == 0u) | (pfx && v.start != 0u ? (int)TOKS_SPM_NOPFX : 0));
+                     ((at_start & 1) && v.start == 0u) | (v.start == 0u ? (at_start & TOKS_UNIT_START) : TOKS_UNIT_START) |
+                     (pfx && v.start != 0u ? (int)TOKS_SPM_NOPFX : 0));
         }
     }
 }
@@ -385,17 +420,17 @@ static int64_t run_gap(const toks_ctx *ctx, toks_scratch *h, const uint8_t *g, u
     uint64_t r = 0u, o = nb, s, t;                      /* g[0, r) is done, its normalized form ends at o */
     while (toks_nfc_plan_next(&pl, &ctx->t, g, n, &s, &t)) {    /* bound: every stretch takes >= 1 changed run */
         if (s > r) {                                    /* in place */
-            run_text(ctx, h, g + r, s - r, o, e, ids, at_start && r == 0u);
+            run_text(ctx, h, g + r, s - r, o, e, ids, r == 0u ? at_start : 0);
             o += s - r;
         }
         m = toks_norm(ctx->nfc, g + s, t - s, buf, TOKS_NORM_BOUND(ctx->nfc, t - s));   /* [s, t): the norm region */
         if (m < 0) { return m; }                        /* unreachable */
-        run_text(ctx, h, buf, (uint64_t)m, o, e, ids, at_start && s == 0u);
+        run_text(ctx, h, buf, (uint64_t)m, o, e, ids, s == 0u ? at_start : 0);
         o += (uint64_t)m;
         r = t;
     }
     if (r < n) {                                        /* in place */
-        run_text(ctx, h, g + r, n - r, o, e, ids, at_start && r == 0u);
+        run_text(ctx, h, g + r, n - r, o, e, ids, r == 0u ? at_start : 0);
         o += n - r;
     }
     return (int64_t)(o - nb);
@@ -621,7 +656,7 @@ static int64_t run_seg(const toks_ctx *ctx, toks_scratch *h, const uint8_t *g, u
 {
     uint64_t mb = 0u, hash = 0u, n0 = e->n;
     uint8_t *m = ids != 0 && n >= MEMO_MIN ? toks_scr_memo(h, &mb) : NULL;
-    uint32_t key = flags | (uint32_t)at_start << 8 | (uint32_t)cut << 9 | mode << 10;
+    uint32_t key = flags | (uint32_t)at_start << 8 | (uint32_t)cut << 10 | mode << 11;
     int got = 0;
     memo_rec *mk = NULL;                                /* got 2: the mark's slot */
     if (m != NULL) {
@@ -715,7 +750,7 @@ static int64_t run(const toks_ctx *ctx, const void *text_v, uint64_t len, uint32
         }
     } else if (mode == TOKS_ADDED_NONE || ctx->t.add_n == 0u ||
                (mode == TOKS_ADDED_NONSPECIAL && ctx->n_nonspecial == 0u)) {
-        int64_t r = run_seg(ctx, h, text, len, 0u, flags, TOKS_ADDED_NONE, &e, ids, !cont, 0);   /* no token can match */
+        int64_t r = run_seg(ctx, h, text, len, 0u, flags, TOKS_ADDED_NONE, &e, ids, !cont ? (1 | TOKS_UNIT_START) : 0, 0);   /* no token can match */
         if (r < 0) { return r; }
     } else {
         /* (re, nb): the furthest unit end in the input, its normalized offset (docs/notes/c-core.md §api.c.5) */
@@ -730,7 +765,7 @@ static int64_t run(const toks_ctx *ctx, const void *text_v, uint64_t len, uint32
                 emit1(&e, ids ? u.id : (uint32_t)e_nb);
             } else {
                 int64_t r = run_seg(ctx, h, text + u.start, u.end - u.start, s_nb, flags, mode, &e, ids,
-                                    !cont && u.start == 0u, 0);
+                                    (!cont && u.start == 0u) | ((!cont || u.start != 0u) ? TOKS_UNIT_START : 0), 0);
                 if (r < 0) { return r; }
                 e_nb = s_nb + (uint64_t)r;
             }

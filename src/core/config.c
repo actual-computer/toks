@@ -998,12 +998,12 @@ static int64_t bl_normalizer(const jv *root, toks_config *cfg, toks_err *err)
     return r;
 }
 
-/* ByteLevel: add_prefix_space is a required bool (hf) and must be false; use_regex defaults to true. */
-static int64_t bl_bytelevel(const jv *bl, int *use_regex, toks_err *err)
+/* ByteLevel: add_prefix_space is a required bool (hf); use_regex defaults to true. */
+static int64_t bl_bytelevel(const jv *bl, int *use_regex, int *aps_out, toks_err *err)
 {
     const jv *aps = toks_jv_get(bl, "add_prefix_space"), *ur = toks_jv_get(bl, "use_regex");
     if (!toks_jbool(aps) || (ur != NULL && ur->type != JV_BOOL)) { return toks_fail(err, TOKS_E_FORMAT, "pre_tokenizer ByteLevel fields"); }
-    if (aps->num != 0) { return toks_fail(err, TOKS_E_UNSUPPORTED, "pre_tokenizer ByteLevel add_prefix_space=true"); }
+    *aps_out = aps->num != 0;
     *use_regex = (ur == NULL || ur->num != 0);
     return 0;
 }
@@ -1044,6 +1044,7 @@ static int64_t bl_pretok(const jv *root, toks_config *cfg, toks_arena *ar, toks_
     int v = 0, bl = 0;
     int64_t r = read_steps(root, C_PRE, BIT(P_BYTELEVEL) | BIT(P_SPLIT) | BIT(P_DIGITS) | BIT(P_PUNCT), &s, err);
     uint32_t n = s.n, k = 0;
+    int aps_any = 0;
     for (uint32_t i = 0; r == 0 && i < n; i++) {                /* bound: 16 steps */
         memset(&g[i], 0, sizeof g[i]);
         re[i] = NULL;
@@ -1051,9 +1052,11 @@ static int64_t bl_pretok(const jv *root, toks_config *cfg, toks_arena *ar, toks_
             g[i].kind = TOKS_GS_SPLIT;
             r = bl_split(s.o[i], &g[i], &re[i], err);
         } else if (s.k[i] == P_BYTELEVEL) {
+            int aps = 0;
             g[i].kind = TOKS_GS_BYTELEVEL;
-            r = bl_bytelevel(s.o[i], &v, err);
+            r = bl_bytelevel(s.o[i], &v, &aps, err);
             g[i].lit = (uint32_t)v;
+            aps_any |= aps;
             bl = 1;
         } else if (s.k[i] == P_DIGITS) {
             g[i].kind = TOKS_GS_DIGITS;
@@ -1084,6 +1087,10 @@ static int64_t bl_pretok(const jv *root, toks_config *cfg, toks_arena *ar, toks_
     /* the compiled templates first (kernels.md §3): gpt-2, digits-gpt2, one known Split (Isolated, or Removed +
      * invert: docs/breadth.md §1.1), MiniCPM5's two, dsv3's three; else the generic engine */
     const toks_gen_spec *z = &g[n - 1u];
+    if (aps_any && !(n == 1u && z->kind == TOKS_GS_BYTELEVEL && z->lit)) {
+        return toks_fail(err, TOKS_E_UNSUPPORTED, "pre_tokenizer ByteLevel add_prefix_space=true");
+    }
+    cfg->bl_prefix_space = (uint8_t)(aps_any != 0);
     if (n == 1u && z->kind == TOKS_GS_BYTELEVEL) { cfg->pattern = z->lit ? &TOKS_PATTERNS[0] : NULL; return 0; }
     if (n == 3u && re[0] != NULL && re[1] != NULL && g[0].beh == TOKS_GB_NEXT && !g[0].inv && g[1].beh == TOKS_GB_ISOLATED &&
         z->kind == TOKS_GS_BYTELEVEL && !z->lit && toks_jstr(re[0], "(?:\\r?\\n)+(?!\\r?\\n)") && toks_jstr(re[1], TOKS_PATTERN_P20.regex)) {
@@ -1158,7 +1165,17 @@ static int64_t bl_alphabet(const jv *model, toks_config *cfg, const toks_sidx *v
     if (n_seen == 256u) { return 0; }
     const jv *unk = toks_jv_get(model, "unk_token");
     if (toks_jtrue(toks_jv_get(model, "byte_fallback"))) {
-        return toks_fail(err, TOKS_E_UNSUPPORTED, "model.vocab lacks byte-level alphabet chars (with byte_fallback)");
+        static const char H[] = "0123456789ABCDEF";
+        uint8_t tag[6] = { '<', '0', 'x', 0, 0, '>' };
+        int any_bf = !toks_jnull(unk);
+        for (uint32_t b = 0; !any_bf && b < 256u; b++) {        /* bound: 256 */
+            tag[3] = (uint8_t)H[b >> 4];
+            tag[4] = (uint8_t)H[b & 15u];
+            if (toks_sidx_find(vx, tag, 6u, NULL, 0u) >= 0) { any_bf = 1; }
+        }
+        if (any_bf) {
+            return toks_fail(err, TOKS_E_UNSUPPORTED, "model.vocab lacks byte-level alphabet chars (with byte_fallback)");
+        }
     }
     if (!toks_jnull(unk)) {                                      /* hf puts unk_token's id in the word for the char */
         int64_t id = (unk->type == JV_STR) ? toks_sidx_find(vx, unk->s, unk->s_len, NULL, 0u) : -1;

@@ -420,6 +420,7 @@ int64_t toks_compile(const struct toks_config *cfg, struct toks_ctx *ctx, toks_a
     memcpy(ctx->drop, cfg->drop, sizeof(ctx->drop));
     ctx->drop_unk = cfg->drop_unk;
     ctx->drop_fuse = cfg->drop_fuse;
+    ctx->bl_prefix_space = cfg->bl_prefix_space;
     ctx->o = cfg->o;                                        /* encode options, the WordPiece decoder */
     ctx->mem_tables = mem;
     ctx->mem_tables_len = total;
@@ -631,6 +632,7 @@ void toks_bound_terms_of(const toks_ctx *c, toks_bound_terms *b)
         b->pfirst = b->p0;
     } else if (c->wp == NULL) {
         b->x = c->nfc != 0u ? TOKS_NORM_X(c->nfc) : 1u;
+        if (c->bl_prefix_space != 0u) { b->p0 = 1u; b->p1 = 1u; b->pfirst = 1u; }
     }
     b->num = b->x * b->f;
     b->den = b->xd;
