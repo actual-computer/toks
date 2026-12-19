@@ -95,6 +95,11 @@ const toks_pattern TOKS_PATTERN_DSV3 = {
     "[!\"#$%&'()*+,\\-./:;<=>?@\\[\\\\\\]^_`{|}~][A-Za-z]+|[^\r\n\\p{L}\\p{P}\\p{S}]?[\\p{L}\\p{M}]+|"
     " ?[\\p{P}\\p{S}]+[\r\n]*|\\s*[\r\n]+|\\s+(?!\\S)|\\s+",
     0u, TOKS_TMPL_DSV3, TOKS_CLASSES_DSV3 };
+/* spark 2.5: dsv3 splits + no punct NL tail, single [\r\n], trailing Digits(individual_digits) */
+const toks_pattern TOKS_PATTERN_SPARK = {
+    "[!\"#$%&'()*+,\\-./:;<=>?@\\[\\\\\\]^_`{|}~][A-Za-z]+|[^\r\n\\p{L}\\p{P}\\p{S}]?[\\p{L}\\p{M}]+|"
+    " ?[\\p{P}\\p{S}]+|[\r\n]|\\s+(?!\\S)|\\s+",
+    TOKS_TP_DIGITS_1, TOKS_TMPL_DSV3, TOKS_CLASSES_DSV3 | TOKS_CLASSES_DIGITS };
 
 #define META_UTF8 "\xE2\x96\x81"   /* U+2581 */
 
@@ -1051,6 +1056,14 @@ static int64_t bl_pretok(const jv *root, toks_config *cfg, toks_arena *ar, toks_
         g[1].kind == TOKS_GS_DIGITS && g[1].beh == TOKS_GB_ISOLATED && z->kind == TOKS_GS_BYTELEVEL && !z->lit &&
         toks_jstr(re[0], TOKS_PATTERN_VIKING.regex)) {
         cfg->pattern = &TOKS_PATTERN_VIKING;
+        return 0;
+    }
+    if (n == 5u && re[0] != NULL && re[1] != NULL && re[2] != NULL &&
+        g[0].beh == TOKS_GB_ISOLATED && !g[0].inv && g[1].beh == TOKS_GB_ISOLATED && !g[1].inv &&
+        g[2].beh == TOKS_GB_ISOLATED && !g[2].inv && g[3].kind == TOKS_GS_DIGITS && g[3].beh == TOKS_GB_ISOLATED &&
+        z->kind == TOKS_GS_BYTELEVEL && !z->lit && toks_jstr(re[0], TOKS_DSV3_SPLITS[0]) &&
+        toks_jstr(re[1], TOKS_DSV3_SPLITS[1]) && toks_jstr(re[2], TOKS_PATTERN_SPARK.regex)) {
+        cfg->pattern = &TOKS_PATTERN_SPARK;
         return 0;
     }
     while (k + 1u < n && re[k] != NULL && (g[k].beh == TOKS_GB_ISOLATED || (n == 2u && g[k].beh == TOKS_GB_REMOVED && g[k].inv)) &&

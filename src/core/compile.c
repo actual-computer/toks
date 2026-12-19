@@ -459,7 +459,7 @@ const char *toks_tmpl_invalid(const toks_tables *t)
         }
         han = (p & TOKS_TP_HAN) != 0u;
     } else if (t->tmpl == TOKS_TMPL_DSV3) {
-        if (p != 0u) { return "template parameters: dsv3 takes none (docs/templates/dsv3.md)"; }
+        if (p != 0u && p != TOKS_TP_DIGITS_1) { return "template parameters: undefined for dsv3 (docs/templates/dsv3.md)"; }
         dsv3 = 1;
     } else {
         return "template: unknown";

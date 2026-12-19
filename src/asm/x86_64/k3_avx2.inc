@@ -437,6 +437,9 @@ FUNC K3_FN
 #if K3_DSV3
         mov     eax, dword ptr [r8 + TT_FLAGS]
         shl     rax, 32
+        mov     ecx, dword ptr [r8 + TT_TMPL_PARAMS]
+        and     ecx, TOKS_TP_DIGITS_1           /* dsv3 reads only DIGITS_1 (spark) */
+        or      rax, rcx
         or      rax, TOKS_TP_NO_SLASH           /* dsv3.md §4: o200k's variant without contractions */
 #else
         mov     rax, qword ptr [r8 + TT_TMPL_PARAMS]    /* tmpl_params, flags (adjacent dwords) */
@@ -621,6 +624,12 @@ L(blk_cut):                                     /* rcx: the first atom the block
         jnz     L(o2_marks)
         lea     rcx, [rdx + rdx]
         and     rcx, r9                         /* no marks: a P run that a CR or LF follows is O3's */
+#if K3_DSV3
+        test    byte ptr [rsp + S_PARAM], TOKS_TP_DIGITS_1
+        jz      1f
+        xor     ecx, ecx                        /* spark: no CR/LF punct tail */
+1:
+#endif
         .p2align 5
 L(o2_tail):                                     /* rcx: the tails' first bytes; rdx P, rbp C (every case atom) */
         lea     rax, [rsi + rcx]
@@ -875,6 +884,22 @@ L(ddone):
         lea     rax, [r8 + r8]
         andn    rax, rax, r8
         or      rsi, rax                        /* W* run starts */
+#if K3_DSV3
+        test    byte ptr [rsp + S_PARAM], TOKS_TP_DIGITS_1
+        jz      1f
+        mov     rdx, rax
+        and     rdx, r9                         /* spark: W runs starting with NL split each leading NL */
+        lea     r11, [rdx + r9]
+        andn    r11, r9, r11                    /* byte right after each leading NL run */
+        mov     rax, r11
+        sub     rax, rdx                        /* every byte in those leading NL runs */
+        and     r11, r8                         /* byte right after if still in W */
+        or      rsi, rax
+        or      rsi, r11
+        and     rcx, r8                         /* \s+(?!\S) give-back over all W (including NL) */
+        jmp     L(w_gb)
+1:
+#endif
 #if !K3_O200K
         test    byte ptr [rsp + S_PARAM], TOKS_TP_WS_NL
         jz      L(w_plain)
