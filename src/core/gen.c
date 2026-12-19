@@ -213,6 +213,7 @@ static int quant(rx *r, uint32_t s, uint32_t lo, uint32_t hi, uint32_t lazy, uin
         if (L != 1u || c.op != G_CHAR || lo > 1u || (hi != 1u && hi != G_INF) || hi == lo) {
             return rx_fail(r, MISS("a possessive quantifier beyond one class"));
         }
+        if (r->inlook) { return rx_fail(r, MISS("a lookahead inside a lookahead")); }   /* it compiles to one */
         int bad = (lo == 0u) ? insert(r, s, G_SPLIT, 1, 3) || emit(r, G_JMP, 0u, hi == 1u ? 4 : -2, 0) : emit(r, G_SPLIT, 0u, -1, 1);
         return bad || emit(r, G_LOOK, 1u, 2, 0) || emit(r, G_CHAR, 0u, c.x, 0) ? -1 : emit(r, G_MATCH, 0u, 0, 0);
     }

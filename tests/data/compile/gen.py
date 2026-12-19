@@ -298,6 +298,8 @@ REFUSE = [
     (-3, "Split regex: one that matches the empty string", mut(B, set_(RX0, "a*|b"))),
     (-3, "Split regex: a possessive quantifier beyond one class", mut(B, set_(RX0, "(?:ab)++"))),
     (-3, "Split regex: a lookahead inside a lookahead", mut(B, set_(RX0, "a(?=b(?!c))"))),
+    # a possessive quantifier compiles to a lookahead of its own: inside a lookahead it is refused like one
+    (-3, "Split regex: a lookahead inside a lookahead", mut(B, set_(RX0, "x(?=y++z)"))),
     (-3, "Split regex: class intersection", mut(B, set_(RX0, "[a-z&&[^aeiou]]+"))),
     (-3, "Split regex: (?i) beyond ascii letters", mut(B, set_(RX0, "(?i:\u00e9)"))),
     (-3, "Split regex: a quantifier on an assertion or on a quantifier", mut(B, set_(RX0, "a{2}{3}"))),
