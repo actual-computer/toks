@@ -1,0 +1,240 @@
+# .github/workflows/portable.yml: the portable configuration and the compilers the other workflows do not run
+# (docs/portable.md, docs/ci.md). Every job builds through CMakeLists.txt or `make PORTABLE=1` and runs the whole test
+# suite, with every pinned tokenizer file present, so a compiler that toks is embedded with either passes the same
+# exactness tests as the asm tiers or fails here:
+#   windows   cl (x64 and arm64) and clang-cl (x64): the portable configuration; clang-cl (x64) once more with the avx2
+#             kernels, and cl's C with the kernels clang-cl assembled; clang-cl targeting arm64: the library, built
+#             only (the x64 runner cannot run it)
+#   linux     `make PORTABLE=1 test` with the pinned clang; `make cmake-sync` (CMakeLists.txt against the Makefile);
+#             gcc and the ISO C spelling of src/platform/compiler.h through CMake, portable, with ctest
+# GitHub-hosted runners: Blacksmith has no Windows arm64 runner, and nothing here is a speed number (docs/ci.md).
+# Reported, not required. Actions are pinned by commit.
+name: portable
+
+on:
+  push:
+    branches: [master]
+    paths-ignore: ['**.md', 'docs/**', 'LICENSE*']
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'include/**'
+      - 'tests/c/**'
+      - 'tests/common/**'
+      - 'CMakeLists.txt'
+      - 'Makefile'
+      - 'tools/win/**'
+      - 'tools/ci/**'
+      - '.github/workflows/portable.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: portable-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # expect: what CMakeLists.txt must say it chose; tiers: tools\win\test.cmd once per tier ('' = build only)
+          - { name: msvc-x64,              os: windows-2025,   cmake: '-A x64',                                expect: 'portable, C only',    tiers: 'native' }
+          - { name: clang-cl-x64-portable, os: windows-2025,   cmake: '-A x64 -T ClangCL -DTOKS_PORTABLE=ON',  expect: 'portable, C only',    tiers: 'native' }
+          - { name: clang-cl-x64-asm,      os: windows-2025,   cmake: '-A x64 -T ClangCL -DTOKS_PORTABLE=OFF', expect: 'asm tier for x86_64', tiers: 'native scalar' }
+          - { name: msvc-arm64,            os: windows-11-arm, cmake: '-A ARM64',                              expect: 'portable, C only',    tiers: 'native' }
+          # cl's C with the avx2 kernels assembled by the image's clang-cl (CMakeLists.txt's TOKS_ASM_COMPILER)
+          - { name: msvc-x64-asm,          os: windows-2025,   cmake: '-A x64 -DTOKS_PORTABLE=OFF -DTOKS_ASM_COMPILER=clang-cl', expect: 'asm tier for x86_64', tiers: 'native scalar' }
+          - { name: clang-cl-arm64-build,  os: windows-2025,   cmake: '-A ARM64 -T ClangCL',                   expect: 'portable, C only',    tiers: '' }
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      PYTHONUTF8: '1'    # python's stdio is cp1252 on Windows otherwise; the logs suites.py prints back are utf-8
+    steps:
+      - name: start
+        run: |
+          # the bytes as committed (windows.yml has the story: CRLF data files fail the tests that read bytes)
+          git config --global core.autocrlf false
+          # the tests' default paths read $HOME/.cache/toks/...: Windows has USERPROFILE
+          "HOME=$env:USERPROFILE" >> $env:GITHUB_ENV
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: tokenizers (key)
+        if: matrix.tiers != ''
+        id: tokkey
+        run: '"key=tokenizers-v1-${{ runner.os }}-$(python tools/ci/fetch_tokenizers.py --key)" >> $env:GITHUB_OUTPUT'
+
+      - name: tokenizers (cache)
+        if: matrix.tiers != ''
+        id: tok
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25  # v5.1.0
+        with:
+          path: |
+            ~/.cache/toks/tokenizers
+            ~/.cache/toks/kimik3
+            ~/.cache/toks/kimik31
+          key: ${{ steps.tokkey.outputs.key }}
+
+      - name: tokenizers
+        if: matrix.tiers != ''
+        run: |
+          New-Item -ItemType Directory -Force build\ci | Out-Null
+          python tools/ci/fetch_tokenizers.py | Tee-Object -FilePath build\ci\fetch.log
+          exit $LASTEXITCODE
+
+      - name: tokenizers (save)
+        if: matrix.tiers != '' && steps.tok.outputs.cache-hit != 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25  # v5.1.0
+        with:
+          path: |
+            ~/.cache/toks/tokenizers
+            ~/.cache/toks/kimik3
+            ~/.cache/toks/kimik31
+          key: ${{ steps.tokkey.outputs.key }}
+
+      - name: configure (CMakeLists.txt)
+        run: |
+          New-Item -ItemType Directory -Force build\ci | Out-Null
+          cmake --version
+          cmd /c "cmake -S . -B build\cmake ${{ matrix.cmake }} -DTOKS_BUILD_TESTS=ON -DTOKS_WARNINGS=ON 2>&1" |
+              Tee-Object -FilePath build\ci\configure.log
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          # the configuration this job is for, in CMakeLists.txt's own words (cl must come out portable; the asm job
+          # must not fall back)
+          $said = Select-String -Path build\ci\configure.log -Pattern '-- toks \S+: (.*)$' | Select-Object -First 1
+          if (-not $said -or -not $said.Matches[0].Groups[1].Value.StartsWith('${{ matrix.expect }}')) {
+              "configure chose '$($said.Line)', not '${{ matrix.expect }}'"; exit 1
+          }
+
+      - name: build
+        id: build
+        run: |
+          $target = if ('${{ matrix.tiers }}') { '' } else { ' --target toks' }       # no tiers: the library alone
+          cmd /c "cmake --build build\cmake --config Release --parallel$target 2>&1" |
+              Tee-Object -FilePath build\ci\build.log
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          # reported, not gated: cl builds with /W3 and its warnings are read here until the log is clean
+          $w = @(Select-String -Path build\ci\build.log -Pattern 'warning (C|LNK)\d+')
+          "compiler warnings: $($w.Count)"
+          $w | Group-Object { $_.Matches[0].Value } | Sort-Object Count -Descending |
+              ForEach-Object { "  $($_.Count) x $($_.Name)" }
+
+      - name: test (tools\win\test.cmd on the CMake build)
+        if: matrix.tiers != ''
+        timeout-minutes: 15
+        run: |
+          $env:TOKS_TESTS_DIR = 'build\cmake\tests'
+          ./tools/ci/win_test.ps1 ${{ matrix.tiers }}
+
+      - name: suites
+        if: matrix.tiers != '' && (success() || failure()) && steps.build.outcome == 'success'
+        run: python tools/ci/suites.py @('${{ matrix.tiers }}'.Split(' ') | ForEach-Object { "build\ci\$_.log" })
+
+      - name: logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+        with:
+          name: portable-${{ matrix.name }}-logs
+          path: build/ci/*.log
+          retention-days: 7
+
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash                                    # -eo pipefail: `fetch_tokenizers.py | tee` fails with the fetch
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: llvm 21.1.8 (cache)
+        id: llvm
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25  # v5.1.0
+        with:
+          path: ~/.cache/toks-llvm/21.1.8
+          key: llvm-21.1.8-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/ci/llvm.sh') }}
+
+      - name: llvm 21.1.8
+        run: tools/ci/llvm.sh && echo "$HOME/.cache/toks-llvm/21.1.8/bin" >> "$GITHUB_PATH"
+
+      - name: llvm 21.1.8 (save)
+        if: steps.llvm.outputs.cache-hit != 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25  # v5.1.0
+        with:
+          path: ~/.cache/toks-llvm/21.1.8
+          key: ${{ steps.llvm.outputs.cache-primary-key }}
+
+      - name: tokenizers (key)
+        id: tokkey
+        run: echo "key=tokenizers-v1-${{ runner.os }}-$(python3 tools/ci/fetch_tokenizers.py --key)" >> "$GITHUB_OUTPUT"
+
+      - name: tokenizers (cache)
+        id: tok
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25  # v5.1.0
+        with:
+          path: |
+            ~/.cache/toks/tokenizers
+            ~/.cache/toks/kimik3
+            ~/.cache/toks/kimik31
+          key: ${{ steps.tokkey.outputs.key }}
+
+      - name: tokenizers
+        run: mkdir -p build/ci && python3 tools/ci/fetch_tokenizers.py | tee build/ci/fetch.log
+
+      - name: tokenizers (save)
+        if: steps.tok.outputs.cache-hit != 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25  # v5.1.0
+        with:
+          path: |
+            ~/.cache/toks/tokenizers
+            ~/.cache/toks/kimik3
+            ~/.cache/toks/kimik31
+          key: ${{ steps.tokkey.outputs.key }}
+
+      - name: make PORTABLE=1 test
+        run: |
+          rc=0
+          make -j"$(nproc)" PORTABLE=1 test > build/ci/native.log 2>&1 || rc=$?
+          cat build/ci/native.log
+          python3 tools/ci/suites.py build/ci/native.log || rc=1
+          exit $rc
+
+      - name: make cmake-sync
+        if: ${{ !cancelled() }}
+        run: cmake --version && make cmake-sync
+
+      - name: cmake, gcc, portable (ctest)
+        if: ${{ !cancelled() }}
+        run: |
+          gcc --version | head -1
+          cmake -S . -B build/cmake-gcc -DCMAKE_C_COMPILER=gcc -DCMAKE_BUILD_TYPE=Release -DTOKS_PORTABLE=ON
+          cmake --build build/cmake-gcc -j"$(nproc)" > build/ci/cmake-gcc.log 2>&1 || { cat build/ci/cmake-gcc.log; exit 1; }
+          ctest --test-dir build/cmake-gcc -j"$(nproc)" --output-on-failure
+
+      - name: cmake, the ISO C spelling (TOKS_CC_ISO), portable (ctest)
+        if: ${{ !cancelled() }}
+        run: |
+          cmake -S . -B build/cmake-iso -DCMAKE_C_COMPILER=clang -DCMAKE_BUILD_TYPE=Release -DTOKS_PORTABLE=ON \
+              -DCMAKE_C_FLAGS=-DTOKS_CC_ISO=1
+          cmake --build build/cmake-iso -j"$(nproc)" > build/ci/cmake-iso.log 2>&1 || { cat build/ci/cmake-iso.log; exit 1; }
+          ctest --test-dir build/cmake-iso -j"$(nproc)" --output-on-failure
+
+      - name: logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+        with:
+          name: portable-linux-logs
+          path: build/ci/*.log
+          retention-days: 7
