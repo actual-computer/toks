@@ -204,7 +204,7 @@ static inline uint64_t put_wide(const uint8_t *v, uint32_t *out, uint64_t cap, u
 
 /* a word the inline probe did not answer (no short entry: a wide entry, the model, or no cache): out of line, so
  * the scan's flush keeps only the short probe. bucket: the word's short bucket (NULL: no cache or len > 15). */
-static __attribute__((noinline)) uint64_t word_slow(const toks_tables *t, const toks_spm *s, const uint8_t *p, uint64_t len,
+static TOKS_NOINLINE uint64_t word_slow(const toks_tables *t, const toks_spm *s, const uint8_t *p, uint64_t len,
                                                     const uint8_t *end, int wp, uint32_t *out, uint64_t cap, uint64_t n,
                                                     uint8_t *cache, uint64_t cm, uint8_t *bucket, bpe_key k, uint64_t tw,
                                                     uint8_t *work)
@@ -265,7 +265,7 @@ static inline bpe_key skey(const uint8_t *p, uint64_t len, const uint8_t *end, i
 /* the word p[0, len) of a unit whose bytes run to end, k its key when len <= 15 (read in place, never past end); tw:
  * the scratch epoch's tag word (layout.h): an entry of another epoch is a miss, a fill writes it (kernels.md §6-7).
  * *miss counts the words the static word table answered (toks_spm_encode batches the next window) */
-static inline __attribute__((always_inline)) uint64_t word_k(const toks_tables *t, const toks_spm *s, const uint8_t *p,
+static TOKS_INLINE_ALWAYS uint64_t word_k(const toks_tables *t, const toks_spm *s, const uint8_t *p,
                                                              uint64_t len, const uint8_t *end, int wp, uint32_t *out,
                                                              uint64_t cap, uint64_t n, uint8_t *cache, uint64_t cm,
                                                              uint64_t tw, uint8_t *work, uint32_t *miss, bpe_key k)
@@ -290,7 +290,7 @@ static inline __attribute__((always_inline)) uint64_t word_k(const toks_tables *
     return r & ~(UINT64_C(1) << 63);
 }
 
-static inline __attribute__((always_inline)) uint64_t word(const toks_tables *t, const toks_spm *s, const uint8_t *p,
+static TOKS_INLINE_ALWAYS uint64_t word(const toks_tables *t, const toks_spm *s, const uint8_t *p,
                                                            uint64_t len, const uint8_t *end, int wp, uint32_t *out,
                                                            uint64_t cap, uint64_t n, uint8_t *cache, uint64_t cm,
                                                            uint64_t tw, uint8_t *work, uint32_t *miss)
@@ -303,7 +303,7 @@ static inline __attribute__((always_inline)) uint64_t word(const toks_tables *t,
 /* a window's words (the set bits of m end them; the first starts at *wsp) batched: their keys and both lines (the
  * word cache's, the static word table's) asked for first, then each word in order, so the misses overlap
  * (spm_bpe.md 6.6). Out of line: toks_spm_encode enters it only for a window after one with a word-cache miss. */
-static __attribute__((noinline)) uint64_t window_batch(const toks_tables *t, const toks_spm *s, const uint8_t *text,
+static TOKS_NOINLINE uint64_t window_batch(const toks_tables *t, const toks_spm *s, const uint8_t *text,
                                                        uint64_t len, uint64_t base, uint64_t m, uint64_t x,
                                                        const uint32_t *one, uint64_t *wsp, int *wpp, uint32_t *out,
                                                        uint64_t cap, uint64_t n, uint8_t *c, uint64_t cm, uint64_t tw,
@@ -317,7 +317,7 @@ static __attribute__((noinline)) uint64_t window_batch(const toks_tables *t, con
         bpe_key wk[32];
         uint32_t nw = 0, one_w = 0;                         /* one_w: bit j = word j is one vocab char (its id) */
         while (m != 0u && nw < 32u) {                       /* bound: 32 */
-            uint64_t at = base + (uint64_t)__builtin_ctzll(m);
+            uint64_t at = base + (uint64_t)toks_ctz64(m);
             m &= m - 1u;
             uint64_t wl = at - ws;
             wst[nw] = ws;
@@ -329,8 +329,8 @@ static __attribute__((noinline)) uint64_t window_batch(const toks_tables *t, con
             } else if (wl <= (uint64_t)TOKS_KEY_MAXLEN) {
                 wk[nw] = skey(text + ws, wl, text + len, wp && nw == 0u);
                 uint32_t h = toks_spm_whash(wk[nw].lo, wk[nw].hi);
-                __builtin_prefetch(c + ((uint64_t)h & cm) * TOKS_BUCKET);
-                if (t->words != NULL) { __builtin_prefetch(t->words + ((uint64_t)h & t->words_mask) * TOKS_BUCKET); }
+                toks_prefetch(c + ((uint64_t)h & cm) * TOKS_BUCKET);
+                if (t->words != NULL) { toks_prefetch(t->words + ((uint64_t)h & t->words_mask) * TOKS_BUCKET); }
             }
             nw++;
             ws = at;
@@ -356,7 +356,7 @@ static __attribute__((noinline)) uint64_t window_batch(const toks_tables *t, con
 
 /* K7's c twin (spm_bpe.md §5.5 "the compiled rule", kernels.md §8): a window's word starts as a bit mask (8 ASCII
  * bytes per step through cut_ab, any other char by the per-char rule); the unit's first char gets one too */
-static inline __attribute__((always_inline)) uint64_t k7_spm_c_in(const toks_spm *s, toks_k7_args *a)
+static TOKS_INLINE_ALWAYS uint64_t k7_spm_c_in(const toks_spm *s, toks_k7_args *a)
 {
     const uint8_t *text = a->text;
     uint64_t len = a->len, i = a->pos, base = i, m = 0, cuts = a->flags & 1u;
@@ -424,14 +424,14 @@ uint64_t toks_spm_encode(const toks_tables *t, const toks_spm *s, const uint8_t 
         }
         miss = 0u;
         while (m != 0u && (x == 0u || c == NULL)) {         /* bound: 64 (one word per set bit) */
-            uint64_t at = base + (uint64_t)__builtin_ctzll(m);
+            uint64_t at = base + (uint64_t)toks_ctz64(m);
             m &= m - 1u;
             n = word(t, s, text + ws, at - ws, text + len, wp, out, cap, n, c, cm, tw, w, &miss);
             ws = at;
             wp = 0;
         }
         while (m != 0u) {                                   /* bound: 64 (one word per set bit) */
-            uint64_t at = base + (uint64_t)__builtin_ctzll(m);
+            uint64_t at = base + (uint64_t)toks_ctz64(m);
             m &= m - 1u;
             /* a word of one 2-4 byte vocab char is its id (docs/notes/c-core.md §spm_c.c.3) */
             uint32_t o = (text[ws] >= 0xC0u && ws >= base) ? one[ws - base] : 0u;

@@ -361,14 +361,14 @@ static inline int run8(uint64_t w, uint32_t *run, int *sp_run, uint32_t cut_run)
     uint64_t s = (((w + 0x7777777777777777ull) & ~(w + 0x7272727272727272ull)) |      /* py_isspace: 09-0D, 1C-20 */
                   ((w + 0x6464646464646464ull) & ~(w + 0x5F5F5F5F5F5F5F5Full))) & 0x8080808080808080ull;
     uint64_t o = (*sp_run != 0 ? ~s : s) & 0x8080808080808080ull;                    /* the bytes that end the run */
-    if (cut_run < 8u || *run + (o != 0u ? (uint32_t)__builtin_ctzll(o) >> 3 : 8u) > cut_run) { return 0; }
+    if (cut_run < 8u || *run + (o != 0u ? (uint32_t)toks_ctz64(o) >> 3 : 8u) > cut_run) { return 0; }
     if (o == 0u) {
         *run += 8u;
         return 1;
     }
     *sp_run = (int)(s >> 63);                           /* it ends inside: the last byte's class, and its stretch */
     o = (*sp_run != 0 ? ~s : s) & 0x8080808080808080ull;
-    *run = o != 0u ? (uint32_t)__builtin_clzll(o) >> 3 : 8u;
+    *run = o != 0u ? (uint32_t)toks_clz64(o) >> 3 : 8u;
     return 1;
 }
 

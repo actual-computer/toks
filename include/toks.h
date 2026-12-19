@@ -40,8 +40,10 @@ extern "C" {
 #  else
 #    define TOKS_API
 #  endif
-#else
+#elif defined(__GNUC__) || defined(__clang__)
 #  define TOKS_API __attribute__((visibility("default")))
+#else
+#  define TOKS_API
 #endif
 
 /* ---- errors (fixed for the life of the major version, SPEC §4.9) ------------------------------------ */

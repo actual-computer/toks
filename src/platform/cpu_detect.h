@@ -115,7 +115,7 @@ static inline uint64_t toks_detect_cpu(uint64_t mask)
     return f & mask;
 }
 
-#elif defined(TOKS_ARCH_ARM64)  /* linux */
+#elif defined(TOKS_ARCH_ARM64) && defined(__linux__)
 
 #include <sys/auxv.h>
 #ifndef HWCAP_ASIMD
@@ -146,6 +146,15 @@ static inline uint64_t toks_detect_cpu(uint64_t mask)
     /* Linux arm64 HWCAP2_I8MM is bit 13, including on older build headers. */
     if ((mask & TOKS_ARM64_I8MM) && (getauxval(AT_HWCAP2) & (1ul << 13))) f |= TOKS_ARM64_I8MM;
     return f & mask;
+}
+
+#else  /* another isa, or arm64 on an os whose probe is not written: no feature is claimed, so only the scalar tier
+        * binds (the portable configuration, docs/portable.md; the asm tiers are built for linux, macos and windows) */
+
+static inline uint64_t toks_detect_cpu(uint64_t mask)
+{
+    (void)mask;
+    return 0u;
 }
 
 #endif
