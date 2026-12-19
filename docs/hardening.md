@@ -203,9 +203,10 @@ not failed):
   **R2**  thr_main (src/par): the thread entry toks_par hands pthread_create / CreateThread; toks_par is outside the proof
           boundary (§2.4) and the os calls it.
 
-  **R4**  rx_node (compile.c, depth <= 255), parse_alt (gen.c, <= 32), cls_items (gen.c, <= 8), add <-> search (gen.c,
-          2: no lookahead inside a lookahead), elem <-> piece (gen.c, <= 16 steps): bounded, and still violations of §9's
-          letter (maintainers' ruling, 2026-10-05): the explicit-stack PR removes all five; until then each is a dated debt.
+  **R4**  rx_node (compile.c, depth <= 255), parse_alt (gen.c, <= 32), cls_items (gen.c, <= 8), elem <-> piece (gen.c,
+          <= 16 steps): bounded, and still violations of §9's letter (maintainers' ruling, 2026-10-05): the explicit-stack
+          PR removes all four; until then each is a dated debt. (The Pike VM's add <-> search cycle is gone: gen.c has a
+          copy of the search per lookahead level, the step's calling a lookahead's calling the one inside it.)
 
   **R6**  toks_scratch_init -> toks_plat_hint_huge (madvise): the first init of a scratch only, only when
           TOKS_SCRATCH_CACHE_MIB(n) != 0, never on the default scratch; a syscall after load, tied to decision 8.
@@ -240,7 +241,7 @@ linux-arm64 and tr9970x linux-x86_64 (LLVM 21.1.8); 49 library objects, 274-275 
     binding test): every first init of a fresh buffer reads indeterminate bytes. C17: an unspecified value; sound by
     the epoch tags; but no MSan user can run toks clean (open with the scratch code's owners: mark the read for MSan
     only, or a toks.h sentence that the header's bytes are zero on first use).
-  - §9 recursion: the five cycles of §3, until the explicit-stack PR.
+  - §9 recursion: the four cycles of §3, until the explicit-stack PR.
   - §7.3: the giant-piece curve of §2 (31x en at 1 MiB, exponent ~1.25), and test_stall's 16-44x classes.
   - §4.1: the madvise after load (decision 8).
 

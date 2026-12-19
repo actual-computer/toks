@@ -34,6 +34,17 @@ docs/coverage.md §3's patterns no template compiles, all over byte-level bpe:
   P30 tiny-Cohere2       Split \d{1,3}(?=(?:\d{3})*\b) > Split (o200k) > ByteLevel
 ```
 
+Read since, from the source repos of llama.cpp's pre-tokenizer names:
+
+```
+  K2-Horizon         Split (cl100k with (?:\p{L}|\p{M}|\u200C|\u200D)+ for its letter run) > ByteLevel, under NFC
+  Youtu-LLM          Split \p{Hangul}+|[fullwidth and CJK punctuation]+|[bopomofo]+|[han, kana]+ > Split (o200k with
+                     \p{N}) > ByteLevel
+  Raon               Split  ?[han, kana]+| ?(?:(?:(?![han, kana])\p{L})\p{M}*)+(?: (..)+)*|\p{N}{1,3}(?=(?:\p{N}{3})*(?!\p{N}))|
+                     (o200k's tail) > ByteLevel, under NFC
+  OLMo2-SuperBPE     Digits(contiguous) > Split (?=(\d{3})+(?!\d)) > ByteLevel
+```
+
 P16, P20, P21, P22 and P25 compile onto the cl100k template since (kernels.md §3: P16 with A8 / DIGITS_1_3, P20
 with A9, P21 with A10 on bloom's tables, P22 and P25 as qwen 2 spellings), so they leave this engine; the engine still
 runs them when a file spells them otherwise.
@@ -68,21 +79,28 @@ Supported, with oniguruma's semantics (ONIG_SYNTAX_ONIGURUMA, ONIG_OPTION_NONE, 
 builds), each probed through hf:
 
 ```
-  - literals (utf-8), escapes \t \n \r \f \v \a \e and any escaped non-alphanumeric char
+  - literals (utf-8), escapes \t \n \r \f \v \a \e and any escaped non-alphanumeric char; a code point as \uHHHH
+    (four digits), \x{H..} or \xH / \xHH below 0x80 (from 0x80 on oniguruma reads \xHH as a raw byte: a miss)
   - classes [...]: ranges, negation, escapes, nested classes (a union: bloom's [^(\s|[.,!?…])] excludes neither '['
     nor ']'), \s \d \w \p{L Lu Ll Lt Lm Lo M N P S Nd} and their negations \S \D \W \P{..} outside a class
+  - the scripts of src/gen/rx_scripts.h, spelled as there (\p{Han} \p{Hangul} \p{Hiragana} \p{Katakana} \p{Latin}
+    \p{Cyrillic} \p{Greek} \p{Arabic} \p{Hebrew} \p{Thai} \p{Devanagari}): oniguruma's own script data, probed
+    through hf over every scalar value (tools/gen/scripts.py); in a class, alone, or negated (\P{..}) alone
   - . (every char but LF), alternation, (?:..), (..) (a capture splits like (?:..)), (?i:..) on ascii letters
     (their other case; s also folds U+017F, k U+212A: the only non-ascii folds onto ascii letters, probed)
   - quantifiers ? * + {n} {n,} {n,m} {,m}, lazy ?? *? +? {..}?, possessive ?+ *+ ++ on one class (§4)
-  - (?=..) and (?!..) (not nested), ^ $ (line anchors: $ also matches before every LF), \A \z \Z, \b \B (onig's
-    \w: L M Nd Pc ..., src/gen/ucd_flags.h TOKS_UCD_WORD)
+  - (?=..) and (?!..), one inside another at most (a possessive quantifier counts as the lookahead it compiles
+    to, §4), ^ $ (line anchors: $ also matches before every LF), \A \z \Z, \b \B (onig's \w: L M Nd Pc ...,
+    src/gen/ucd_flags.h TOKS_UCD_WORD)
+  - a pattern that can match the empty string, under Isolated or Removed (§5)
 ```
 
 Anything else is a named miss at load ("pre_tokenizer Split regex: `<what>` (generic engine)"): lookbehind, atomic
 groups, backreferences, named groups, inline flags other than (?i:..), (?i) on non-ascii letters or on a class
-escape, class intersection, POSIX brackets, \x \u \h escapes, a quantifier on a quantifier or on an assertion, a
-pattern that can match the empty string (hf's empty matches: no census pattern has one), more than 512
-instructions in one step. The sets that are not oniguruma's come from hf's own code, probed too: Digits' rust
+escape, class intersection, POSIX brackets, \h and \G, a script or property outside the lists above, a quantifier
+on a quantifier or on an assertion, a lookahead nested three deep, a pattern that can match the empty string
+under MergedWithPrevious, MergedWithNext or Contiguous (the behaviors that read an element by its neighbours), an
+empty pattern, more than 512 instructions in one step. The sets that are not oniguruma's come from hf's own code, probed too: Digits' rust
 char::is_numeric (TOKS_UCD_RNUM: \p{N} plus 13 unicode-17 code points) and Punctuation's is_punc (TOKS_UCD_PUNC:
 ascii punctuation plus an old category table, not \p{P}).
 
@@ -94,7 +112,9 @@ x? x* x+ are one G_SPLIT (+ a G_JMP for x*) around x's code; {n,m} copies x's co
 copies whose skip jumps past all of them (skipping one skips the rest, the order of nested optionals); {n,} is n
 copies and x*. Lazy swaps the split's targets. A possessive quantifier on one class C is rewritten with a one-class
 negative lookahead: C?+ = (?:C|(?!C)), C*+ = C*(?!C), C++ = C+(?!C) -- exactly onig's (C never gives back a char it
-can take); on anything longer it is a miss.
+can take); on anything longer it is a miss. The rewrite is a lookahead: inside one it is the inner of two, inside
+two a miss (until 0.4.0 it was accepted inside any lookahead and ran on its parent's thread lists: `x(?=y++z)` cut
+other pieces than hf; tests/data/breadth gen_nested holds it).
 
 
 5\. the steps: hf's split behaviors
@@ -113,6 +133,18 @@ to step i + 1; past the last step a piece is final. A step's elements are its ma
   Contiguous  neighbours with the same flag join (only matches can be neighbours)
 ```
 
+Empty matches. hf's find_matches takes oniguruma's find_iter as it comes: an empty match (s, s) is an element
+like any other, flagged a match, so it ends the gap before it at s and is itself an empty piece, which vanishes. So
+`(?=(\d{3})+(?!\d))` Isolated (OLMo2-SuperBPE) cuts a digit run before every group of three counted from its end and
+matches no char. find_iter's own rule (onig 6.5.3 find.rs): a search starts where the last match ended; an empty
+match at that very position is not a match, and the search starts again one char later (so after an empty match at
+s, the next match starts past s's char, never at s; after `zz` ends at s, an empty match at s is skipped). piece()
+runs exactly that loop for a step whose code can reach G_MATCH without a char (the compiler's nullable test). An
+empty match at the piece's end cuts nothing, so the loop stops at the end as before. Under Isolated and Removed
+every element is kept or dropped on its own flag, so the empty ones change no piece; MergedWithPrevious,
+MergedWithNext and Contiguous fold neighbours by flag, an empty element included, and stay a named miss for such a
+pattern. reach.c gets no proof from a step with empty matches (toks_gen_piece: any string can be a piece of it).
+
 Empty pieces vanish (hf drops them). Final pieces leave in rounds of TOKS_CHUNK_PIECES consecutive pieces
 (api.c toks_round: their ends, or K5 / the dropped-byte path); a removed span between two pieces closes a round.
 toks_pieces reports a piece as hf's offsets do: ByteLevel aligns each alphabet char with the whole char it came from,
@@ -125,7 +157,8 @@ match is found; a G_MATCH cuts every thread after it; the search ends when no th
 leftmost-first match onig's backtracking finds (the threads are its alternatives in its order; a thread is dropped
 only when a higher-priority one holds the same position, which would reach every match it could). Assertions are
 checked at the position; a lookahead runs its body as an anchored search at the position (any thread reaching its
-G_MATCH), with its own lists and marks.
+G_MATCH), with its own lists, marks and closure stack; a lookahead inside it runs the same way one level further
+(three levels in all: the step, a lookahead, a lookahead in a lookahead).
 
 
 6\. integration (driver, scratch, NFC)
@@ -133,7 +166,7 @@ G_MATCH), with its own lists and marks.
 
 config.c reads the chain into toks_gen_spec steps (it stays the only json reader) and gen.c compiles them into the
 parse arena; load.c copies the blob (ctx->gen). api.c run_text hands a text unit to toks_gen_run, which calls
-toks_round per round. The VM's memory (two mark arrays, the thread lists, two closure stacks: 48 bytes per
+toks_round per round. The VM's memory (per level, three levels: a mark array, two thread lists, a closure stack: 84 bytes per
 instruction of the longest step) is the scratch's extra region (ctx->scr_extra, between K5's work region and the
 bounce; K5's work_bytes stops before it, so a round's K5 call never touches the lists of the step that called it).
 Under NFC the driver normalizes the whole gap first (run_gap's phase-1 path): its restart points are the templates'
@@ -170,6 +203,11 @@ Pike VM pays a thread closure per position and step. The census's heavy chains w
       parameter like A8 / A9).
   P30 tiny-Cohere2 (0.02%): a lookahead digit-grouping split before o200k.
 ```
+The rows read later (§1) were not measured: K2-Horizon and Youtu-LLM are cl100k / o200k variants (a letter-run
+class with two more code points; a script split in front), Raon pays a one-char lookahead per letter, and
+OLMo2-SuperBPE's bare lookahead is searched from every position of a digit run (O(r²) over a run of r digits, as
+P30's).
+
 Then, for whatever stays: a first-char prefilter per step (a class scan where matches are rare), then a lazy DFA
 (RE2's) for the cl100k-like steps.
 
@@ -184,6 +222,21 @@ alphabet of every pattern's edge characters (each contraction and fold, letters 
 whitespace kind and newline run), compared by piece ends (hf's offsets as bytes) and by ids; plus the light hf
 check (tests/parity) per pinned file. make test carries three breadth fixtures (tests/data/breadth gen_falcon,
 gen_behaviors, gen_groups: every behavior, invert, a String pattern, the lookaheads, folds, possessives, digit
-groups, nested classes, a cut inside a char) against hf; each of these mutants fails them: MergedWithNext dropped,
+groups, nested classes, a cut inside a char; then gen_escapes, gen_scripts, gen_nested, gen_empty: \u and \x, every
+script's first and last range, lookaheads in lookaheads, empty matches) against hf; each of these mutants fails them: MergedWithNext dropped,
 MergedWithPrevious after a match, $ as end of string only, \b inverted, x? lazy, Contiguous as Isolated, cuts
 inside a char reported as such.
+
+The later rows (§1), each file as its repo ships it (K2-Horizon-36B and -0.9B, Youtu-LLM-2B, Raon-1-mini-preview,
+OLMo2-8B-SuperBPE-t180k), against hf 0.23.2 on an arm64 mac, neon and TOKS_TIER=scalar: tests/generic/diff.py
+--n 100000 --seed 1 (pieces and ids, the alphabet grown by the joiners, hangul and jamo, bopomofo, the scripts and
+digit runs): 0 mismatches in 200,000 cases a file and tier. tests/generic/constructs.py, pattern by pattern: 34
+patterns that can match the empty string (bare assertions and lookaheads, x* x? x*? x{0,2}, empty alternatives,
+possessives) under Isolated and Removed, with and without invert, alone and in two chains, and 13 lookahead patterns
+(nested, possessives inside, escapes and scripts in them) under all five behaviors: 798 files, 1,197,000 texts by
+pieces and ids, 0 mismatches on each tier; the 612 files with an empty match under a merging behavior are refused.
+The mutants of the new code, each failed by make test's
+fixtures: an empty match taken where the last match ended (the loop never ends), the retry one byte on instead of
+one char, an inner lookahead on its parent's lists or on its parent's closure stack, an inner (?! read as (?=,
+\u of three digits, \x{..} off by one, \xHH of one digit, a script without its first or its last range, \P{..}
+not negated.

@@ -321,6 +321,17 @@ GENERIC = {
         "ef48ebdc8546c2d8092349d321f1d162de804a1c8900df2b615c7dc8b02ce141"),
     "gx-tiny-cohere2": ("https://huggingface.co/trl-internal-testing/tiny-Cohere2ForCausalLM/resolve/11632b48cc25820056f7cc5730b1a2f0a89ce47e/tokenizer.json",
         "2227ea9c52e8afb3f98bfed2679008b275f2664de69dfde174b374389eb0225d"),
+    # later rows (docs/algorithms/generic.md §1), from the source repos of llama.cpp's pre-tokenizer names
+    "gx-k2-horizon-36b": ("https://huggingface.co/IFM/K2-Horizon-36B/resolve/920c221b923a368a4d293c4652f6686b4c7fdb13/tokenizer.json",
+        "2fa69519ff1ee3ee55ac50927b00058e88b9eb90802fabaf3c6b05804601c53b"),
+    "gx-k2-horizon-09b": ("https://huggingface.co/IFM/K2-Horizon-0.9B/resolve/d667db32e733f611f7451679bda97bbd1baa710f/tokenizer.json",
+        "7a42bd219df0b747f000ca3e39f8eca9b93e965707e8be0b6603cac56aaad738"),
+    "gx-youtu-2b": ("https://huggingface.co/tencent/Youtu-LLM-2B/resolve/d69af0fc88814aafe7528eda55b63283c7790931/tokenizer.json",
+        "2885591ad59de23306329eb64e179951e6f21ea1a6d1f9dc1dca83cf558ef31c"),
+    "gx-raon-mini": ("https://huggingface.co/KRAFTON/Raon-1-mini-preview/resolve/1397fd82fa2a526f3a7150c3728f72944c4e4269/tokenizer.json",
+        "47752d33008f5dd7cc91d875f1b798d1f1ad8f6a0e84aac9e67cbb49f9da16af"),
+    "gx-olmo2-superbpe": ("https://huggingface.co/UW/OLMo2-8B-SuperBPE-t180k/resolve/695ddc45fcb484a86f75e6c7ccd38e9aab3a4b50/tokenizer.json",
+        "c59b266e1dc9a768b2d69493c3f6eb3e46db7deb723411c958fe65ee06c28533"),
 }
 for _k, (_u, _s) in GENERIC.items():
     TOKENIZERS[_k] = {"url": _u, "sha256": _s}

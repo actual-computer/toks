@@ -112,5 +112,12 @@ p26-falcon7b     gx-falcon7b      d6c5cdac1421ea998722aa88ea1cb630b2a9ec63bf8a85
 p28-ax-k2        gx-ax-k2         4d565a2103b2e69fabc9f1c2dda96c6ba26555c6dc05464e00fafc6467b08b2f compiles
 p29-dscoder-67b  gx-dscoder-67b   ef48ebdc8546c2d8092349d321f1d162de804a1c8900df2b615c7dc8b02ce141 compiles
 p30-tiny-cohere2 gx-tiny-cohere2  2227ea9c52e8afb3f98bfed2679008b275f2664de69dfde174b374389eb0225d compiles
+# later rows (docs/algorithms/generic.md 1): K2-Horizon (\u escapes), Youtu-LLM (\p{Hangul}), Raon (a lookahead in a
+# lookahead), OLMo2-SuperBPE (empty matches)
+pre-k2-horizon   gx-k2-horizon-36b      2fa69519ff1ee3ee55ac50927b00058e88b9eb90802fabaf3c6b05804601c53b compiles
+pre-k2-horizon-s gx-k2-horizon-09b      7a42bd219df0b747f000ca3e39f8eca9b93e965707e8be0b6603cac56aaad738 compiles
+pre-youtu        gx-youtu-2b            2885591ad59de23306329eb64e179951e6f21ea1a6d1f9dc1dca83cf558ef31c compiles
+pre-raon         gx-raon-mini           47752d33008f5dd7cc91d875f1b798d1f1ad8f6a0e84aac9e67cbb49f9da16af compiles
+pre-superbpe     gx-olmo2-superbpe      c59b266e1dc9a768b2d69493c3f6eb3e46db7deb723411c958fe65ee06c28533 compiles
 # Qwen-1 (Qwen-72B, the census's tiktoken model directory): qwen.tiktoken + tokenization_qwen.py + tokenizer_config.json
 qwen1-72b      qwen1-72b.tiktoken b2b1b8dfb5cc5f024bafc373121c6aba3f66f9a5a0269e243470a1de16a33186 compiles
