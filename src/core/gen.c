@@ -546,7 +546,9 @@ static int assert_ok(const gvm *v, uint32_t kind, uint64_t p)
     }
 }
 
-static int search(gvm *v, uint32_t pc0, uint64_t p, uint32_t lk, uint64_t *ms, uint64_t *me);
+/* noinline: inlined into piece and add (the compiler's choice once a level is no longer a constant), the step loop ran
+ * 9-10% slower on falcon's and DeepSeek-Coder-V2's chains */
+static __attribute__((noinline)) int search(gvm *v, uint32_t pc0, uint64_t p, uint32_t lk, uint64_t *ms, uint64_t *me);
 
 /* the threads pc reaches at p without a character, appended (pc, start) to L in priority order; lk: a lookahead's */
 static uint32_t add(gvm *v, uint32_t *L, uint32_t n, uint32_t pc, uint32_t st, uint64_t p, uint32_t lk)
