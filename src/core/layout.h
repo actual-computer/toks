@@ -61,9 +61,10 @@
 #define TOKS_TP_NL_CUT         0x400u /* a newline run's start ends the regex's input (kernels.md §3 A9: Laguna) */
 #define TOKS_TP_GB_SP          0x800u /* A6 gives back only a U+0020 (kernels.md §3 A10: bloom) */
 
-/* TOKS_TMPL_O200K only (the kimi variant, docs/templates/o200k.md §6) */
+/* TOKS_TMPL_O200K only (docs/templates/o200k.md §6, §7) */
 #define TOKS_TP_HAN            0x80u /* rule O0 ([\p{Han}]+ first); TOKS_C_HAN atoms leave both case groups */
 #define TOKS_TP_NO_SLASH       0x100u /* the punctuation tail is [\r\n]*, not [\r\n/]* */
+#define TOKS_TP_PUNC_CUT       0x1000u /* hf Punctuation(Contiguous) runs first: PUNC runs are their own regions */
 
 /* ---- toks_tables.flags ---------------------------------------------------------------------------------- */
 #define TOKS_TF_IGNORE_MERGES  0x01u /* bpe: a whole piece found in vhash encodes as that token (K6's probe is on) */

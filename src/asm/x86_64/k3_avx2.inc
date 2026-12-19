@@ -52,7 +52,8 @@
 #define K3_TF_CJK TOKS_TF_CJK_D /* U+4E00..U+9EFF atoms: Han letters */
 #define S_CJK    S_AH
 #else
-#define LOCALS   144
+#define S_DM     144    /* o200k block (PUNC_CUT): the ascii bytes 20-7E */
+#define LOCALS   160
 #define K3_TF_CJK TOKS_TF_CJK_B /* CJK / hangul atoms: letters in both case groups */
 #define S_CJK    S_AB
 #endif
@@ -220,6 +221,12 @@
         or      r11, r8
         not     r11
         mov     qword ptr [rsp + S_DX], r11
+#elif K3_O200K
+        test    byte ptr [rsp + S_PARAM + 1], TOKS_TP_PUNC_CUT >> 8
+        jz      97f
+        MASK64  r11, r11d, k3a2_c01, k3a2_c20   /* 20-7E (ascii PUNC) */
+        mov     qword ptr [rsp + S_DM], r11
+97:
 #endif
         vpcmpeqb ymm2, ymm0, ymmword ptr [rip + SYM(k3a2_c0a)]
         vpcmpeqb ymm3, ymm1, ymmword ptr [rip + SYM(k3a2_c0a)]
@@ -538,7 +545,13 @@ L(classify):
         mov     qword ptr [rsp + S_DM], rcx
         shrx    rcx, qword ptr [rsp + S_DX], rbp
         mov     qword ptr [rsp + S_DX], rcx
-#elif !K3_O200K
+#elif K3_O200K
+        test    byte ptr [rsp + S_PARAM + 1], TOKS_TP_PUNC_CUT >> 8
+        jz      98f
+        shrx    rcx, qword ptr [rsp + S_DM], rbp
+        mov     qword ptr [rsp + S_DM], rcx
+98:
+#else
         shrx    rcx, qword ptr [rsp + S_LF], rbp
         mov     qword ptr [rsp + S_LF], rcx
 #endif
@@ -615,6 +628,19 @@ L(blk_cut):                                     /* rcx: the first atom the block
         or      rcx, rdi
         or      rcx, r8
         andn    rdx, rcx, rax                   /* P */
+#if !K3_DSV3
+        test    byte ptr [rsp + S_PARAM + 1], TOKS_TP_PUNC_CUT >> 8
+        jz      99f
+        mov     rcx, qword ptr [rsp + S_DM]
+        and     rcx, rdx                        /* ascii PUNC: P & [20..7E] */
+        andn    rdx, rcx, rdx
+        or      rcx, qword ptr [rsp + S_AH]     /* H = non-ascii PUNC | ascii PUNC */
+        mov     qword ptr [rsp + S_AH], rcx
+        shr     rcx, 1
+        andn    rcx, rcx, qword ptr [rsp + S_NWN]
+        mov     qword ptr [rsp + S_NWN], rcx    /* no O5 give-back before any PUNC atom */
+99:
+#endif
         test    byte ptr [rsp + S_PARAM + 1], TOKS_TP_NO_SLASH >> 8
         jz      1f
         xor     esi, esi
@@ -1526,11 +1552,11 @@ ENDFUNC K3_FN
         C32     k3a2_ca9, 0xA9
         C32     k3a2_c54, 0x54
 #if K3_DSV3
-        C32     k3a2_c01, 0x01
         C32     k3a2_ce1, 0xE1
         C32     k3a2_c2e, 0x2E
 #endif
 #if K3_O200K
+        C32     k3a2_c01, 0x01
         C32     k3a2_c25, 0x25
         C32     k3a2_c2f, 0x2F
 #else

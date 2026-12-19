@@ -153,15 +153,22 @@ static inline int toks_k3_nlcut(const uint8_t *x, uint64_t len, uint64_t q)
     return x[q - 1u] != 0x0Au && (x[q] == 0x0Au ? x[q - 1u] != 0x0Du : x[q] == 0x0Du && q + 1u < len && x[q + 1u] == 0x0Au);
 }
 
+/* TOKS_TP_PUNC_CUT (docs/templates/o200k.md §7): non-ascii is_punc carries TOKS_C_HAN; ascii is_punc is 0x21..0x7E P */
+static inline int toks_k3_punc(uint32_t cp, uint8_t bc)
+{
+    return (bc & TOKS_C_HAN) != 0u || (cp - 0x21u < 0x5Eu && (bc & TOKS_C_BASE_MASK) == TOKS_C_P);
+}
+
 /* rationale: docs/notes/c-core.md §kernels.h.4; p: cl100k's DIGIT_CUT (A8), NL_CUT (A9) and GB_SP (A10) bits, and
  * bit 7: an atom with class bit 7 after the run ends the input too (dsv3's D5: its CJK bit) */
 static inline uint64_t toks_k3_ws(const toks_tables *t, const uint8_t *text, uint64_t len, uint64_t pos,
                                   int ws_nl, uint8_t strip, uint32_t p)
 {
     uint64_t e = pos, last_nl = 0u, last_start = pos;
+    uint32_t cp = 0u;
     uint8_t c = 0u, b = 0u;                             /* the class and base of the atom after R (when e < len) */
     while (e < len) {                                   /* bound: len - e (>= 1 byte per atom) */
-        uint32_t cp, k;
+        uint32_t k;
         if ((p & TOKS_TP_NL_CUT) != 0u && e > pos && toks_k3_nlcut(text, len, e)) { len = e; break; }   /* A9 */
         c = toks_k3_atom(t, text + e, len - e, &cp, &k, strip);
         b = (uint8_t)(c & TOKS_C_BASE_MASK);
@@ -172,6 +179,7 @@ static inline uint64_t toks_k3_ws(const toks_tables *t, const uint8_t *text, uin
     }
     if (ws_nl && last_nl != 0u) { return last_nl; }
     return e == len || last_start == pos || ((p & TOKS_TP_DIGIT_CUT) != 0u && b == TOKS_C_N) || (c & p & 0x80u) != 0u ||
+           ((p & TOKS_TP_PUNC_CUT) != 0u && toks_k3_punc(cp, c)) ||
            ((p & TOKS_TP_GB_SP) != 0u && text[last_start] != 0x20u) ? e : last_start;
 }
 
