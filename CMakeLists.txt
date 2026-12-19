@@ -455,6 +455,9 @@ endif()
 # stand in for the platform layer), and runs from this directory. The executables land in <build>/tests.
 if (TOKS_BUILD_TESTS)
     enable_testing()
+    # the tests run from the source root and keep their scratch files under its build/ (ignored by git), which a
+    # Makefile build creates on the way: test_par's fake cgroup tree needs it to exist
+    file(MAKE_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/build)
     if (TOKS_LIBRARY_TYPE STREQUAL "STATIC")
         set(TOKS_TEST_LIB toks)
     else()

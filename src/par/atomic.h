@@ -56,9 +56,9 @@ typedef volatile uint64_t toks_a64;
 #  define TOKS_A_BARRIER() ((void)0)
 #endif
 
-static inline uint32_t toks_a32_load_relaxed(toks_a32 *a) { return *a; }
-static inline uint32_t toks_a32_load(toks_a32 *a) { uint32_t v = *a; TOKS_A_BARRIER(); return v; }
-static inline uint32_t toks_a32_load_acquire(toks_a32 *a) { return toks_a32_load(a); }
+static inline uint32_t toks_a32_load_relaxed(const toks_a32 *a) { return *a; }
+static inline uint32_t toks_a32_load(const toks_a32 *a) { uint32_t v = *a; TOKS_A_BARRIER(); return v; }
+static inline uint32_t toks_a32_load_acquire(const toks_a32 *a) { return toks_a32_load(a); }
 static inline void toks_a32_store(toks_a32 *a, uint32_t v) { (void)_InterlockedExchange((volatile long *)a, (long)v); }
 static inline void toks_a32_store_relaxed(toks_a32 *a, uint32_t v) { toks_a32_store(a, v); }
 static inline void toks_a32_store_release(toks_a32 *a, uint32_t v) { toks_a32_store(a, v); }
@@ -75,9 +75,9 @@ static inline int toks_a32_cas_weak(toks_a32 *a, uint32_t *expect, uint32_t v)
     return was == e;
 }
 
-static inline uint64_t toks_a64_load_relaxed(toks_a64 *a) { return *a; }
-static inline uint64_t toks_a64_load(toks_a64 *a) { uint64_t v = *a; TOKS_A_BARRIER(); return v; }
-static inline uint64_t toks_a64_load_acquire(toks_a64 *a) { return toks_a64_load(a); }
+static inline uint64_t toks_a64_load_relaxed(const toks_a64 *a) { return *a; }
+static inline uint64_t toks_a64_load(const toks_a64 *a) { uint64_t v = *a; TOKS_A_BARRIER(); return v; }
+static inline uint64_t toks_a64_load_acquire(const toks_a64 *a) { return toks_a64_load(a); }
 static inline void toks_a64_store(toks_a64 *a, uint64_t v)
 {
     (void)_InterlockedExchange64((volatile __int64 *)a, (__int64)v);
