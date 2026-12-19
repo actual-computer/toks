@@ -25,7 +25,7 @@ OUT=build/dsv3
 mkdir -p "$OUT"
 rm -f "$OUT"/check.*.log "$OUT"/gen.*.log
 # the c twin; K3_SCAN=toks_k3_scan_dsv3_<tier> K3_LIB=build/<dir>/libtoks.a checks that tier (its part + the twin)
-SRCS="src/core/classes.c src/core/k3_dsv3_c.c src/gen/ucd_flags.c src/gen/han_ranges.c"
+SRCS="src/core/classes.c src/core/k3_dsv3_c.c src/gen/ucd_flags.c src/gen/han_ranges.c src/gen/dsc_tables.c"
 [ -n "${K3_SCAN:-}" ] && SRCS="-DK3_SCAN=$K3_SCAN -DK3_CLS_FLAGS $K3_LIB"
 clang -std=c17 -O2 -fno-strict-aliasing -fwrapv -Wall -Wextra -Werror -Iinclude -Isrc/core -Isrc/platform \
   -o "$OUT/check" tests/k3/dsv3_check.c $SRCS
