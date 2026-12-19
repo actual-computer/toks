@@ -62,9 +62,6 @@ ALLOW = {
     ("R4", "cls_items", "cls_items"): ("2026-10-05",
         "gen.c, a class inside a class (load time): depth <= 8 (r->depth). Debt: removed by the explicit-stack PR "
         "(toks/hardening-norec)"),
-    ("R4", "add", "add -> search"): ("2026-10-05",
-        "gen.c, the Pike VM's closure and a lookahead's search (after load): depth 2, a lookahead inside a "
-        "lookahead is refused at compile. Debt: removed by the explicit-stack PR (toks/hardening-norec)"),
     ("R4", "elem", "elem -> piece"): ("2026-10-05",
         "gen.c, the generic program's nested steps (after load): depth <= 16 steps (toks_gen step[16]). Debt: "
         "removed by the explicit-stack PR (toks/hardening-norec)"),

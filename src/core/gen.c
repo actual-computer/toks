@@ -546,15 +546,12 @@ static int assert_ok(const gvm *v, uint32_t kind, uint64_t p)
     }
 }
 
-/* noinline: inlined into piece and add (the compiler's choice once a level is no longer a constant), the step loop ran
- * 9-10% slower on falcon's and DeepSeek-Coder-V2's chains */
-static __attribute__((noinline)) int search(gvm *v, uint32_t pc0, uint64_t p, uint32_t lk, uint64_t *ms, uint64_t *me);
+static int look1(gvm *v, uint32_t pc0, uint64_t p), look2(gvm *v, uint32_t pc0, uint64_t p);
 
 /* the threads pc reaches at p without a character, appended (pc, start) to L in priority order; lk: a lookahead's */
-static uint32_t add(gvm *v, uint32_t *L, uint32_t n, uint32_t pc, uint32_t st, uint64_t p, uint32_t lk)
+static inline __attribute__((always_inline)) uint32_t add(gvm *v, uint32_t *L, uint32_t n, uint32_t pc, uint32_t st, uint64_t p, uint32_t lk)
 {
     uint32_t sp = 0u, *mark = v->mark[lk], stamp = v->stamp[lk];
-    uint64_t d0, d1;
     v->stk[sp++] = pc;
     while (sp > 0u) {                                                   /* bound: 2 len pushes (each pc once) */
         pc = v->stk[--sp];
@@ -567,7 +564,7 @@ static uint32_t add(gvm *v, uint32_t *L, uint32_t n, uint32_t pc, uint32_t st, u
         } else if (in->op == G_ASSERT) {
             if (assert_ok(v, in->a, p)) { v->stk[sp++] = pc + 1u; }
         } else if (in->op == G_LOOK) {
-            if ((uint32_t)search(v, pc + 1u, p, lk + 1u, &d0, &d1) != in->a) { v->stk[sp++] = pc + 1u + (uint32_t)in->x; }
+            if ((uint32_t)(lk == 0u ? look1(v, pc + 1u, p) : lk == 1u ? look2(v, pc + 1u, p) : 0) != in->a)   /* none in two (the compiler) */ { v->stk[sp++] = pc + 1u + (uint32_t)in->x; }
         } else {
             L[2u * n] = pc;
             L[2u * n++ + 1u] = st;
@@ -586,7 +583,7 @@ static void next_stamp(gvm *v, uint32_t lk)
 
 /* code pc0 over [p, b): a lookahead body (lk: anchored, 1 when a thread reaches its G_MATCH), else the leftmost-first
  * match [*ms, *me) of the step (1 when there is one) */
-static int search(gvm *v, uint32_t pc0, uint64_t p, uint32_t lk, uint64_t *ms, uint64_t *me)
+static inline __attribute__((always_inline)) int search_at(gvm *v, uint32_t pc0, uint64_t p, uint32_t lk, uint64_t *ms, uint64_t *me)
 {
     uint32_t *cl = v->list[lk][0], *nl = v->list[lk][1], *t, *stk = v->stk, nc = 0u, nn, k = 0u, cp = 0u, found = 0u;
     v->stk += (lk != 0u ? 1u : 0u) * (2u * v->g->max_ins + 2u);   /* a lookahead's closures above the one that asked */
@@ -616,6 +613,12 @@ static int search(gvm *v, uint32_t pc0, uint64_t p, uint32_t lk, uint64_t *ms, u
     v->stk = stk;
     return (int)found;
 }
+
+/* a copy of the search per level, its level a constant in each (one function for all three ran the chains 9-10% slower
+ * once the level was a variable), and no call cycle: the step's calls a lookahead's, which calls the one inside it */
+static int search(gvm *v, uint32_t pc0, uint64_t p, uint64_t *ms, uint64_t *me) { return search_at(v, pc0, p, 0u, ms, me); }
+static int look1(gvm *v, uint32_t pc0, uint64_t p) { uint64_t d0, d1; return search_at(v, pc0, p, 1u, &d0, &d1); }
+static int look2(gvm *v, uint32_t pc0, uint64_t p) { uint64_t d0, d1; return search_at(v, pc0, p, 2u, &d0, &d1); }
 
 /* ---- the steps, nested as hf applies them; final pieces leave in rounds of TOKS_CHUNK_PIECES ------------- */
 
@@ -688,7 +691,7 @@ static void piece(gvm *v, uint32_t i, uint64_t s, uint64_t e)
         v->b = e;
         v->bytes = st->bytes;
         v->pc0 = st->pc0;
-        if (st->kind == GS_RX && (p >= e || !search(v, st->pc0, p, 0u, &ms, &me))) { break; }   /* (an empty match at e cuts nothing) */
+        if (st->kind == GS_RX && (p >= e || !search(v, st->pc0, p, &ms, &me))) { break; }   /* (an empty match at e cuts nothing) */
         if (empty && ms == me && me == last) {     /* onig's find_iter: an empty match where the last match ended is */
             (void)atom(v, p, &k);                  /* not one; it searches again one char on */
             p += k;
