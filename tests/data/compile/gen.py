@@ -307,7 +307,9 @@ REFUSE = [
     (-3, "decoder Strip", mut(B, set_(["decoder"], {"type": "Sequence", "decoders": [bytelevel(), {"type": "Strip", "content": " ", "start": 1, "stop": 0}]}))),
     (-3, "decoder Fuse", mut(B, set_(["decoder"], {"type": "Fuse"}))),
     (-3, "without ByteLevel", mut(fixture_dsv3style, set_(["pre_tokenizer", "pretokenizers", 3], split(CL100K)))),
-    (-3, "lacks byte-level alphabet chars (under ignore_merges)", mut(B, lambda j: renumber(j, alpha([0x41])))),
+    # under ignore_merges a missing char loads without an unk_token (tests/data/breadth drop_im), not with one
+    (-3, "lacks byte-level alphabet chars (under ignore_merges, with unk_token)", mut(B, lambda j: (renumber(j, alpha([0x41])),
+                                                                                           j["model"].update(unk_token="h")))),
     (-3, "lacks byte-level alphabet chars (with byte_fallback)", mut(B, lambda j: (renumber(j, alpha([0x41])),
                                                                              j["model"].update(ignore_merges=False, byte_fallback=True)))),
     (-3, "unk_token not in model.vocab", mut(B, lambda j: (renumber(j, alpha([0x41])),

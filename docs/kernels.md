@@ -1270,8 +1270,10 @@ such a byte inside the model, per word (merge_word), so a piece holding one is e
 and a piece of them alone emits nothing. Runs of clean pieces go through K5 as usual; a dirty piece is compacted
 into the scratch's norm region -- the one copy, only for these pieces -- or in place when the segment already lies
 there (NFC wrote it; compaction only rewrites the piece's own bytes, forward). The compacted piece is one K5 piece:
-K5's answer for its bytes is their bpe (ignore_merges is refused with dropped bytes), so caching it is right; an
-empty one never reaches K5.
+K5's answer for its bytes is their bpe, so caching it is right; an empty one never reaches K5. Under the file's
+ignore_merges that does not hold (K5 answers a vocab string's bytes with its id; hf looked the piece up before it
+dropped anything): there a dirty piece is looked up whole in vhash and else its compacted bytes go through K6's c
+twin with the whole-piece probes off, past K5 and its caches (docs/breadth.md §4).
 NFC gaps (api.c run_gap): text is materialized only for the spans NFC changes (maintainer doctrine, speed). An already-NFC
 gap is scanned in place, no byte copied; otherwise the plan's stretches (norm.h; cut at K3 restart points, proof in
 norm.c) are normalized into the norm region and scanned there, everything between them in place. Phase-1 tokens
