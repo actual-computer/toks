@@ -12,6 +12,7 @@ Every receipt below names its command and host; the scripts live in tests/data/b
   1.3 padding BatchLongest                      accepted                   source + fixtures
   1.5 truncation, padding Fixed / multiple      accepted (also spm)        fixtures + real files vs hf
   1.4 vocab strings outside the byte alphabet   decode-only ids            fixtures + real files
+  1.6 model.vocab ids with holes                accepted (added in vocab)  fixture + real files vs hf
   2   added tokens lstrip / rstrip / single_word / normalized   driver policy   36.5M synthetic cases
   3   RobertaProcessing (and the Bert shape)    accepted                   fixtures + real files
   4   vocabularies missing byte chars           dropped in the driver      fixtures + real files vs hf
@@ -115,6 +116,33 @@ fixtures trunc_pad (RobertaProcessing, max_length 9, Fixed 12) and trunc_left (n
 stride 2, a multiple of 4 on the Left) against hf in every mode, and the census's truncation group pinned in
 tests/data/targets/ledger.txt (all-distilroberta-v1, gte-reranker-modernbert, jina v5 omni small,
 Llama-3.2-3B FP8, Giga-Embeddings, OTel-LLM-E4B) through the parity harness.
+
+
+1.6 model.vocab ids with holes
+
+hf: model.vocab is a map from string to id and nothing asks the ids to be 0..n-1. BPE keeps the ids as written
+(vocab, and vocab_r by id), so an id no string has is never emitted, and decode drops it (id_to_token is None).
+An added token whose content the vocab holds takes that id; one it does not hold is numbered from vocab.len()
+(added_vocabulary.rs add_tokens: get_vocab_size(), the count of strings), which with holes lies below the largest
+id: a hole, or an id another string already has.
+
+Census: `Xenova/gpt-4` (100,263 strings, ids to 100,276: the cl100k specials' places) and `Xenova/gpt-4o` (200,000
+strings, ids to 200,018), each with every added token in its vocab.
+
+toks: config.c read_vocab keeps the holes for both bpe lanes (an id without a string: length 0; cfg->n_vocab is the
+largest id + 1, cfg->n_strings hf's vocab.len()). The byte-level tables skip an id without bytes already (byte2id,
+vhash, words, premerge take ids by their length), decode writes nothing for it, toks_token returns NULL and
+toks_id_flags 0. Refused by name: a file with holes and an added token outside the vocab ("model.vocab id holes
+with an added token outside model.vocab": hf would number it into the holes, and the byte-level tables read every id
+below n_vocab as the model's own), and two strings on one id ("model.vocab: two strings share an id"). WordPiece
+still needs dense ids.
+
+Proof: tests/data/breadth/holes.json (ids with gaps inside the merge products and before the last added token;
+every id decoded alone, the holes included); tests/data/compile/refuse.txt holds the refused shape. The two real
+files against hf 0.23.2 on an apple m-series arm64 host, neon and TOKS_TIER=scalar, 0 diffs each:
+`sh tests/data/breadth/diff.sh real <file> --texts 200000 --seed 11 --corpus build/text/*` (800,000 encodes, 400,000
+decodes), tests/parity/run.py on gen_cases.py --quick's cases (2,008,378 / 2,008,460 compared), and
+tests/parity/vocab_sweep.py (every id's string, content and flags).
 
 
 2\. added tokens: lstrip, rstrip, single_word, normalized

@@ -80,7 +80,7 @@ static const struct { const char *path; uint32_t why, num, den, f, g; } PINNED[]
 /* the tokenizer cache's files that load: the fetchers' pins (tools/ci/fetch_tokenizers.py) and a few hub copies */
 static const char *const CACHED[] = {
     "Qwen_Qwen3-0.6B", "bpe-distilroberta", "bpe-giga-emb", "bpe-gte-rerank-mbert", "bpe-jina5-omni",
-    "bpe-llama32-fp8", "codellama", "deepseek-ai_DeepSeek-V3", "dg-exaone35", "dg-mellum2", "dg-powermoe",
+    "bpe-llama32-fp8", "bpe-xenova-gpt4", "bpe-xenova-gpt4o", "codellama", "deepseek-ai_DeepSeek-V3", "dg-exaone35", "dg-mellum2", "dg-powermoe",
     "dg-smollm-17b-w4", "dg-smollm2", "dg-smolvlm2", "dg-tiny-cohere", "dsr1", "dsv3", "dsv31", "dsv32", "dsv4",
     "dsv41flash", "embeddinggemma", "gemma1", "gemma2", "gemma3", "gemma3n", "gemma4", "gemma4-base", "glm53", "gpt2",
     "gptoss", "granite-emb", "gx-ax-k2", "gx-bloom", "gx-dscoder-67b", "gx-dscoder-7b15", "gx-dscoder2-lite",

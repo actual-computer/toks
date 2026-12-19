@@ -242,6 +242,19 @@ def fx_dup_added():
     return tokenizer(bpe_model(), toks, {"type": "Sequence", "pretokenizers": [split(CL100K), bytelevel()]})
 
 
+def fx_holes():
+    """model.vocab ids with holes (Xenova/gpt-4 and gpt-4o: ids up to 200018 over 200000 strings, their two added
+    tokens in the vocab, one past the holes): hf keeps the ids as written, numbers nothing new, and decode skips an
+    id without a string. The split is gpt-4o's spelling (Removed + invert)."""
+    m = bpe_model(extra_vocab=["<|endoftext|>", "<|endofprompt|>"])
+    v, n = m["vocab"], len(m["vocab"])
+    for s, i in list(v.items()):                             # holes: three ids inside the merge products, a run at the end
+        v[s] = i + (3 if i >= 270 else 0) + (2 if i >= 281 else 0) + (19 if s == "<|endofprompt|>" else 0)
+    assert len(set(v.values())) == n and max(v.values()) > n
+    toks = [added("<|endoftext|>"), added("<|endofprompt|>")]
+    return tokenizer(m, toks, {"type": "Sequence", "pretokenizers": [split(CL100K, "Removed", True), bytelevel()]})
+
+
 def fx_drop_gpt2():
     """a byte-level vocab missing some byte chars (docs/breadth.md §4: SmolLM2 / falcon / bloom / PowerMoE shapes):
     VT (0B), EOT (04), the continuation byte A9 (the second byte of e-acute, U+00A9), the lead F1 (U+40000..); the
@@ -364,7 +377,7 @@ FIXTURES = {"added_opts": fx_added_opts, "spell_removed": fx_spell_removed, "spe
             "drop_gpt2": fx_drop_gpt2, "drop_nfc": fx_drop_nfc, "drop_unk": lambda: fx_drop_unk(False),
             "drop_unk_fuse": lambda: fx_drop_unk(True), "trunc_pad": fx_trunc_pad,
             "trunc_left": fx_trunc_left, "digits_gpt2": fx_digits_gpt2, "digits_p16": fx_digits_p16, "gen_falcon": fx_gen_falcon,
-            "gen_behaviors": fx_gen_behaviors, "gen_groups": fx_gen_groups, "gen_bytes": fx_gen_bytes}
+            "gen_behaviors": fx_gen_behaviors, "gen_groups": fx_gen_groups, "gen_bytes": fx_gen_bytes, "holes": fx_holes}
 FIXTURES.update({k: (lambda k=k: fx_tmpl_chains()[k]) for k in ("tmpl_p20", "tmpl_p21", "tmpl_p22", "tmpl_p25")})
 
 HAND = [

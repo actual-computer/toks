@@ -85,6 +85,9 @@ jina5-omni     bpe-jina5-omni   7bbf567d9e053a72f0bd8ea475e672d10d537578f6adb521
 llama32-fp8    bpe-llama32-fp8  4745787bf5429f4558dbadb95086d68ccc290ca1fac62bdb3d05c233fab5bc40 compiles
 giga-emb       bpe-giga-emb     0ec0a1cffcc9192f5ee3d7b273673a062918055238bda3d23cfb6d2512e947ff compiles
 otel-e4b       spm-otel-e4b     c8c1be090333d4535bdcdb49d883b4aed36c290598b56244ad5e357b37e08883 compiles
+# model.vocab ids with holes (docs/breadth.md 1.6): Xenova/gpt-4 (cl100k_base) and Xenova/gpt-4o (o200k_base)
+pre-gpt-4        bpe-xenova-gpt4        239eb2359f79c38497476671aaa835e01fb43d42743c612a8514a0dfa2ac93a2 compiles
+pre-gpt-4o       bpe-xenova-gpt4o       43a3ad4618a6a938f8c2614154ea10c31ad53a62d5683ae0b0e6133575cef07e compiles
 # the census's digits-gpt2 group (kernels.md §3 A8): SmolLM / SmolLM2 / SmolVLM2, PowerMoE + tiny_starcoder, Mellum2,
 # tiny-CohereForCausalLM; EXAONE 3.5 also has an NFKC normalizer
 smollm2        dg-smollm2       9ca9acddb6525a194ec8ac7a87f24fbba7232a9a15ffa1af0c1224fcd888e47c compiles

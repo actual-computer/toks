@@ -1,7 +1,7 @@
 # fuzz finding 3 (release's campaign 2, master ac1a5f5): small files that ran the parse arena out (TOKS_E_NOMEM),
 # mostly through the generic engine's compile memory. The code toks_load_mem_copy returns now (tests/c/test_load.c):
 # 0 loads; a refusal names a real limit or feature (hf 0.23.2 loads 9 of the 19 files; never TOKS_E_NOMEM).
-tests/fuzz/regress/load/nomem-generic-f40f43b2.json -3
+tests/fuzz/regress/load/nomem-generic-f40f43b2.json -2
 tests/fuzz/regress/load_json/nomem-added-arrays.json 0
 tests/fuzz/regress/load_json/nomem-generic-051fe215.json -9
 tests/fuzz/regress/load_json/nomem-generic-29cbb5d8.json -3
@@ -9,7 +9,7 @@ tests/fuzz/regress/load_json/nomem-generic-40af39dc.json -2
 tests/fuzz/regress/load_json/nomem-generic-4f43b782.json 0
 tests/fuzz/regress/load_json/nomem-generic-6df17496.json -2
 tests/fuzz/regress/load_json/nomem-generic-88da384b.json -2
-tests/fuzz/regress/load_json/nomem-generic-8ede53f8.json -3
+tests/fuzz/regress/load_json/nomem-generic-8ede53f8.json -2
 tests/fuzz/regress/load_json/nomem-generic-ac00421e.json 0
 # hf 0.23.2 refuses these two, and toks for the same reason (config.c hf_refuses): b2647122 for a top-level key outside
 # hf's nine, e292a45e for an added_tokens entry giving 'special' twice
