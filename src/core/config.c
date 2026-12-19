@@ -64,6 +64,13 @@ const toks_pattern TOKS_PATTERN_P20 = {
     TOKS_TP_CONTR_CI | TOKS_TP_LPREFIX_ANY | TOKS_TP_DIGITS_1 | TOKS_TP_PUNCT_NL | TOKS_TP_WS_NL | TOKS_TP_NL_CUT,
     TOKS_TMPL_CL100K, 0u };
 
+/* cohere 2: [Split \d{1,3}(?=(?:\d{3})*\b), Split o200k, ByteLevel] */
+const toks_pattern TOKS_PATTERN_COHERE2 = {
+    "[^\\r\\n\\p{L}\\p{N}]?[\\p{Lu}\\p{Lt}\\p{Lm}\\p{Lo}\\p{M}]*[\\p{Ll}\\p{Lm}\\p{Lo}\\p{M}]+(?i:'s|'t|'re|'ve|'m|'ll|'d)?"
+    "|[^\\r\\n\\p{L}\\p{N}]?[\\p{Lu}\\p{Lt}\\p{Lm}\\p{Lo}\\p{M}]+[\\p{Ll}\\p{Lm}\\p{Lo}\\p{M}]*(?i:'s|'t|'re|'ve|'m|'ll|'d)?"
+    "|\\p{N}{1,3}| ?[^\\s\\p{L}\\p{N}]+[\\r\\n/]*|\\s*[\\r\\n]+|\\s+(?!\\S)|\\s+",
+    TOKS_TP_CONTR_CI | TOKS_TP_DIGITS_1_3 | TOKS_TP_R2L_DIGITS, TOKS_TMPL_O200K, 0u };
+
 /* kimi: tokenization_kimi.py's pat_str (its eight lines joined by '|'; tiktoken.c checks the file holds them) */
 const toks_pattern TOKS_PATTERN_KIMI = {
     "[\\p{Han}]+"
@@ -1046,6 +1053,10 @@ static int64_t bl_pretok(const jv *root, toks_config *cfg, toks_arena *ar, toks_
         if (n == 4u) { cfg->pattern = &TOKS_PATTERN_DSV3; return 0; }
         if (n == 3u && toks_jstr(re[0], TOKS_DSV3_SPLITS[0]) && toks_jstr(re[1], TOKS_PATTERN_P16.regex)) {
             cfg->pattern = &TOKS_PATTERN_P16;
+            return 0;
+        }
+        if (n == 3u && toks_jstr(re[0], "\\d{1,3}(?=(?:\\d{3})*\\b)") && toks_jstr(re[1], TOKS_PATTERN_COHERE2.regex)) {
+            cfg->pattern = &TOKS_PATTERN_COHERE2;
             return 0;
         }
         for (uint32_t i = 0; n == 2u && i < TOKS_PATTERNS_N; i++) {   /* bound: TOKS_PATTERNS_N */

@@ -505,7 +505,7 @@ int main(void)
             memset(&a, 0, sizeof a);
             a.text = (const uint8_t *)soup; a.len = len; a.ends = e0; a.cap = MAXCASE;
             uint64_t n0 = k3_scan(&TT[vi], &a);
-            t2.tmpl_params |= TOKS_TP_LPREFIX_ANY | TOKS_TP_PUNCT_NL | TOKS_TP_WS_NL | 0xFFFFFE00u;
+            t2.tmpl_params |= TOKS_TP_LPREFIX_ANY | TOKS_TP_PUNCT_NL | TOKS_TP_WS_NL | 0xFFFFDE00u;
             memset(&a, 0, sizeof a);
             a.text = (const uint8_t *)soup; a.len = len; a.ends = e1; a.cap = MAXCASE;
             uint64_t n1 = k3_scan(&t2, &a);
@@ -513,6 +513,36 @@ int main(void)
             if (n0 != n1 || memcmp(e0, e1, (size_t)n0 * 4u) != 0) {
                 fprintf(stderr, "FAIL %s: ignored parameter bits change the pieces\n", VARIANTS[vi].name);
                 failures++;
+            }
+        }
+    }
+
+    /* TOKS_TP_R2L_DIGITS (cohere 2): tier vs c twin across digits, \w/\b, whitespace, caps, guard pages */
+    {
+        toks_tables rt = TT[0];
+        rt.tmpl_params |= TOKS_TP_R2L_DIGITS;
+        uint64_t seed = 0x434F4832ull;
+        static const uint8_t rpool[] =
+            "aAs'5012349_!/ \t\r\n\xC2\xB2\xD9\xA0\xCC\x81\xE4\xB8\xAD\xC2\xA0\x80\xFF";
+        static uint32_t e0[512], e1[512];
+        uint8_t buf[256];
+        for (uint64_t len = 0; len <= 255; len++) {
+            for (uint64_t i = 0; i < len; i++) { buf[i] = rpool[guard_rng(&seed) % (sizeof rpool - 1u)]; }
+            for (int where = 0; where < 2; where++) {
+                guard_buf g = { 0 };
+                uint8_t *p = guard_alloc(&g, (size_t)len, where, 0);
+                if (!p) { fprintf(stderr, "guard_alloc failed\n"); return 2; }
+                memcpy(p, buf, (size_t)len);
+                toks_k3_args a0 = { 0 }, a1 = { 0 };
+                a0.text = p; a0.len = len; a0.ends = e0; a0.cap = 512;
+                a1.text = p; a1.len = len; a1.ends = e1; a1.cap = 512;
+                uint64_t n0 = toks_k3_scan_o200k_c(&rt, &a0), n1 = k3_scan(&rt, &a1);
+                checks++;
+                if (n0 != n1 || (n0 != 0u && memcmp(e0, e1, (size_t)n0 * 4u) != 0)) {
+                    fprintf(stderr, "FAIL: r2l len %" PRIu64 " n0=%" PRIu64 " n1=%" PRIu64 "\n", len, n0, n1);
+                    failures++;
+                }
+                guard_free(&g);
             }
         }
     }

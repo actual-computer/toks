@@ -713,6 +713,13 @@ L(blk_cut):                                     /* x1: the first atom the blocks
         TZ      x0, x0
         cmp     x0, x1
         csel    x1, x0, x1, lo                  /* an ascii X atom (D7's gaps are the twin's) */
+#elif K3_O200K
+        tst     x28, #TOKS_TP_R2L_DIGITS
+        b.eq    1f
+        TZ      x0, x5                          /* first N atom: cut to twin for r2l \d{1,3}(?=(?:\d{3})*\b) */
+        cmp     x0, x1
+        csel    x1, x0, x1, lo
+1:
 #endif
         ldr     x0, SLOT(S_UNTIL)
         add     x3, x22, x1
