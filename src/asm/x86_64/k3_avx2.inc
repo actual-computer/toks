@@ -16,6 +16,9 @@
 #ifndef K3_DSV3
 #define K3_DSV3 0
 #endif
+#ifndef K3_DSC
+#define K3_DSC 0
+#endif
 
 /* private labels: L-prefixed on mach-o (where .L names are symbols that break the cfi), .L elsewhere */
 #if defined(TOKS_MACHO)
@@ -56,9 +59,20 @@
 #define K3_TF_CJK TOKS_TF_CJK_B /* CJK / hangul atoms: letters in both case groups */
 #define S_CJK    S_AB
 #endif
+#elif K3_DSC
+#define S_DL     40     /* dsc block: non-ascii L atoms (cl100k's S_CAND) */
+#define S_DL2    104    /* dsc block: non-ascii L2 atoms (P19 only; 0 for P29) */
+#define S_DH     112    /* dsc block: non-ascii H atoms */
+#define S_DX     120    /* dsc block: ascii X_ctrl cut mask (P19 only; 0 for P29) */
+#define S_DP     128    /* dsc block: non-ascii P atoms */
+#define S_DNOP   136    /* dsc block: scratch slot for non-ascii X=0 (P29) */
+#define LOCALS   144
+#define K3_TF_CJK TOKS_TF_CJK_D
+#define S_CJK    S_DH
 #else
 #define S_LF     104    /* cl100k block (NL_CUT): the LF bytes, then the cuts C (kernels.md §3 A9); 0 without */
-#define LOCALS   112
+#define S_AH     112    /* cl100k block (CJK_CUT / PUNC_CUT): isolated H atoms; 0 without */
+#define LOCALS   128
 #define K3_TF_CJK TOKS_TF_CJK_L
 #endif
 
@@ -234,7 +248,7 @@
 #endif
         vpcmpeqb ymm2, ymm0, ymmword ptr [rip + SYM(k3a2_c0a)]
         vpcmpeqb ymm3, ymm1, ymmword ptr [rip + SYM(k3a2_c0a)]
-#if !K3_O200K
+#if !K3_O200K && !K3_DSC
         test    byte ptr [rsp + S_PARAM + 1], TOKS_TP_NL_CUT >> 8
         jz      96f
         vpmovmskb ecx, ymm3
@@ -252,12 +266,50 @@
         vpmovmskb ecx, ymm3
         shl     rcx, 32
         or      r9, rcx
+#if K3_DSC
+        MASK64  r10, r10d, k3a2_c01, k3a2_c21   /* ASCII 0x21..0x7E */
+        mov     r11, r10
+        or      r11, r8
+        or      r11, rax
+        not     r11                             /* X_ctrl: 28 ASCII controls */
+        andn    r8, r9, r8                      /* S: \t \v \f ' ' */
+        andn    r10, rsi, r10
+        andn    r10, rdi, r10                   /* P_all: all 32 ASCII punct/sym */
+        test    byte ptr [rsp + S_PARAM], TOKS_TP_DSC_P19
+        jnz     97f
+        mov     qword ptr [rsp + S_DX], 0       /* P29: no ASCII cut */
+        vmovdqa ymm4, ymmword ptr [rip + SYM(k3a2_dsym_lo)]
+        vmovdqa ymm5, ymmword ptr [rip + SYM(k3a2_dsym_hi)]
+        vpshufb ymm2, ymm4, ymm0
+        vpshufb ymm4, ymm4, ymm1
+        vpsrlw  ymm3, ymm0, 4
+        vpand   ymm3, ymm3, ymmword ptr [rip + SYM(k3a2_c0f)]
+        vpshufb ymm3, ymm5, ymm3
+        vpand   ymm2, ymm2, ymm3
+        vpsrlw  ymm3, ymm1, 4
+        vpand   ymm3, ymm3, ymmword ptr [rip + SYM(k3a2_c0f)]
+        vpshufb ymm3, ymm5, ymm3
+        vpand   ymm4, ymm4, ymm3
+        vpxor   ymm5, ymm5, ymm5
+        vpcmpeqb ymm2, ymm2, ymm5
+        vpcmpeqb ymm4, ymm4, ymm5
+        vpmovmskb ecx, ymm2
+        vpmovmskb r11d, ymm4
+        shl     r11, 32
+        or      rcx, r11
+        not     rcx                             /* 9 ASCII symbols: $+<=>^`|~ */
+        andn    r10, rcx, r10                   /* P_p29: 23 ASCII \p{P} */
+        jmp     98f
+97:     mov     qword ptr [rsp + S_DX], r11     /* P19: X_ctrl cuts */
+98:     xor     r11d, r11d
+#else
         vpcmpeqb ymm2, ymm0, ymmword ptr [rip + SYM(k3a2_c27)]
         vpcmpeqb ymm3, ymm1, ymmword ptr [rip + SYM(k3a2_c27)]
         vpmovmskb r11d, ymm2
         vpmovmskb ecx, ymm3
         shl     rcx, 32
         or      r11, rcx
+#endif
 .endm
 
 /* C32 name, v: 32 copies of byte v (a ymm operand) */
@@ -303,7 +355,7 @@ DATA \name
 .endm
 
 /* CLASS_CP: ebx = the class of code point ebx (rdi = cls_stage1, rbp = cls_stage2); FOLD_S goes to
- * L(na_give_up); ebx = its base, flags from cmp ebx, TOKS_C_L (ja: neither L nor P). Clobbers r8. */
+ * L(na_give_up); ebx = its base | bit 7, flags from cmp ebx, TOKS_C_L (ja: neither L nor P). Clobbers r8. */
 .macro CLASS_CP
         mov     r8d, ebx
         shr     r8d, 8
@@ -314,7 +366,7 @@ DATA \name
         movzx   ebx, byte ptr [rbp + rbx]
         test    ebx, TOKS_C_FOLD_S
         jnz     L(na_give_up)
-        and     ebx, TOKS_C_BASE_MASK
+        and     ebx, (TOKS_C_BASE_MASK | TOKS_C_HAN)
         cmp     ebx, TOKS_C_L
 .endm
 
@@ -376,13 +428,54 @@ DATA \name
   .endif
 .endm
 
-/* F_OTHER next: a WS atom (bytes r8) joins W, an N atom joins N; any other class goes to L(na_give_up) */
+/* K3DSC_SLOT c, p19: frame slot offset of dsc class byte c, 0xFF = cut */
+.macro K3DSC_SLOT c, p19
+  .if (\p19) != 0
+    .if (\c) == 0x02
+        .byte   S_WNA
+    .elseif (\c) == 0x0C
+        .byte   S_DL
+    .elseif (\c) == 0x04
+        .byte   S_DL2
+    .elseif (\c) == 0x08
+        .byte   S_DP
+    .elseif (\c) == 0x10
+        .byte   S_DH
+    .elseif (\c) == 0x20 || (\c) == 0x30
+        .byte   S_NNA
+    .else
+        .byte   0xFF
+    .endif
+  .else
+    .if (\c) == 0x00
+        .byte   S_DNOP
+    .elseif (\c) == 0x02
+        .byte   S_WNA
+    .elseif (\c) == 0x04
+        .byte   S_DL
+    .elseif (\c) == 0x08
+        .byte   S_DP
+    .elseif (\c) == 0x14
+        .byte   S_DH
+    .elseif (\c) == 0x20 || (\c) == 0x30
+        .byte   S_NNA
+    .else
+        .byte   0xFF
+    .endif
+  .endif
+.endm
+
+/* F_OTHER next: WS -> W, N -> N, L|HAN (CJK_CUT / PUNC_CUT) -> S_AH; else L(na_give_up) */
 .macro F_OTHER next
         cmp     ebx, TOKS_C_WS
         je      77f
         cmp     ebx, TOKS_C_N
+        je      78f
+        cmp     ebx, (TOKS_C_L | TOKS_C_HAN)
         jne     L(na_give_up)
-        or      qword ptr [rsp + S_NNA], r8
+        or      qword ptr [rsp + S_AH], r8
+        jmp     \next
+78:     or      qword ptr [rsp + S_NNA], r8
         jmp     \next
 77:     or      qword ptr [rsp + S_WNA], r8
         jmp     \next
@@ -461,7 +554,7 @@ FUNC K3_FN
         mov     rax, qword ptr [r8 + TT_CLS_STAGE2]
         mov     qword ptr [rsp + S_STG2], rax
         mov     qword ptr [rsp + S_UNTIL], 0
-#if !K3_O200K
+#if !K3_O200K && !K3_DSC
         mov     qword ptr [rsp + S_LF], 0       /* C stays 0 without NL_CUT */
 #endif
         mov     rax, r14
@@ -497,7 +590,7 @@ L(block):
         vmovdqu ymm1, ymmword ptr [r10 + 32]
 L(classify):
         CLASSIFY
-#if !K3_O200K
+#if !K3_O200K && !K3_DSC
         test    byte ptr [rsp + S_PARAM + 5], (TOKS_TF_BLOOM >> 8)
         jz      3f
         xor     esi, esi                        /* bloom: no ascii letters */
@@ -555,6 +648,9 @@ L(classify):
         shrx    rcx, qword ptr [rsp + S_TAILS], rbp
         mov     qword ptr [rsp + S_TAILS], rcx
 98:
+#elif K3_DSC
+        shrx    rcx, qword ptr [rsp + S_DX], rbp
+        mov     qword ptr [rsp + S_DX], rcx
 #else
         shrx    rcx, qword ptr [rsp + S_LF], rbp
         mov     qword ptr [rsp + S_LF], rcx
@@ -565,16 +661,33 @@ L(classify):
         mov     qword ptr [rsp + S_AB], rcx
         mov     qword ptr [rsp + S_AM], rcx
         mov     qword ptr [rsp + S_AH], rcx
+#elif K3_DSC
+        xor     ecx, ecx
+        mov     qword ptr [rsp + S_DL], rcx
+        mov     qword ptr [rsp + S_DL2], rcx
+        mov     qword ptr [rsp + S_DP], rcx
+        mov     qword ptr [rsp + S_DH], rcx
+#else
+        mov     qword ptr [rsp + S_AH], 0
+        test    byte ptr [rsp + S_PARAM + 1], TOKS_TP_PUNC_CUT >> 8
+        jz      4f
+        MASK64  r11, r11d, k3a2_c01, k3a2_c21   /* ASCII 0x21..0x7E (PUNC_CUT: CONTR_NONE, r11 unused) */
+        shrx    r11, r11, rbp
+        andn    r11, rsi, r11
+        andn    r11, rdi, r11                   /* 32 ASCII is_punc bytes */
+        mov     qword ptr [rsp + S_AH], r11
+        xor     r11d, r11d
+4:
 #endif
         mov     rcx, rdx                        /* the cut: none */
         test    rax, rax
         jnz     L(blk_na)
         .p2align 5
 L(blk_cut):                                     /* rcx: the first atom the blocks leave to the twin */
-#if K3_DSV3
+#if K3_DSV3 || K3_DSC
         tzcnt   rax, qword ptr [rsp + S_DX]
         cmp     rax, rcx
-        cmovb   rcx, rax                        /* an ascii X atom (D7's gaps are the twin's) */
+        cmovb   rcx, rax                        /* an ascii X atom (cut to the twin) */
 #elif K3_O200K
         test    byte ptr [rsp + S_PARAM + 1], (TOKS_TP_R2L_DIGITS | TOKS_TP_FLINT) >> 8
         jz      1f
@@ -596,8 +709,93 @@ L(blk_cut):                                     /* rcx: the first atom the block
         jz      L(stuck)                        /* the block starts with that atom */
         mov     qword ptr [rsp + S_E], rdx
         mov     rax, -1
-        bzhi    rax, rax, rdx                   /* V: bits >= e of the other masks only reach B bits >= e,
-                                                   which the bzhi before q (or V at the end) drops */
+        bzhi    rax, rax, rdx                   /* V */
+#if K3_DSC
+        and     r9, rax                         /* NL */
+        and     r8, rax                         /* S */
+        and     rdi, rax                        /* N */
+        or      rsi, qword ptr [rsp + S_DL]
+        and     rsi, rax                        /* L */
+        or      r10, qword ptr [rsp + S_DP]
+        and     r10, rax                        /* P */
+        mov     r11, qword ptr [rsp + S_DH]
+        and     r11, rax                        /* H */
+        mov     rbp, qword ptr [rsp + S_DL2]
+        and     rbp, rax                        /* L2 (P19 only) */
+        mov     rdx, qword ptr [rsp + S_CONT]
+        and     rdx, rax                        /* cont */
+        mov     ecx, 1                          /* B */
+        or      rcx, r9
+        add     r9, r9
+        or      rcx, r9                         /* NL | (NL << 1) */
+        lea     r9, [rdi + rdi]
+        or      r9, rdi
+        andn    r9, rdx, r9
+        or      rcx, r9                         /* (N | (N << 1)) & ~cont */
+        lea     r9, [r11 + r11]
+        andn    rdi, r9, r11
+        or      rcx, rdi                        /* H & ~(H << 1) */
+        andn    rdi, r11, r9
+        or      rcx, rdi                        /* (H << 1) & ~H */
+        mov     r9, rsi
+        or      r9, r8
+        add     r9, r9
+        andn    rdi, r9, rsi
+        or      rcx, rdi                        /* L & ~((L | S) << 1) */
+        lea     r9, [rsi + rsi]
+        andn    rdi, rsi, r9
+        or      rcx, rdi                        /* (L << 1) & ~L */
+        mov     r9, r10
+        or      r9, r8
+        add     r9, r9
+        andn    rdi, r9, r10
+        or      rcx, rdi                        /* P & ~((P | S) << 1) */
+        lea     r9, [r10 + r10]
+        andn    rdi, r10, r9
+        or      rcx, rdi                        /* (P << 1) & ~P */
+        test    rbp, rbp
+        jz      1f
+        mov     r9, rbp
+        or      r9, r8
+        add     r9, r9
+        andn    rdi, r9, rbp
+        or      rcx, rdi                        /* L2 & ~((L2 | S) << 1) */
+        lea     r9, [rbp + rbp]
+        andn    rdi, rbp, r9
+        or      rcx, rdi                        /* (L2 << 1) & ~L2 */
+1:      mov     r9, rsi
+        or      r9, r10
+        test    byte ptr [rsp + S_PARAM], TOKS_TP_DSC_P19
+        cmovz   rbp, r11                        /* P19: L2; P29: H */
+        or      r9, rbp                         /* ATTACH */
+        shr     r9, 1
+        and     r9, r8                          /* gb = S & (ATTACH >> 1) */
+        test    rdx, rdx
+        jz      2f
+        .rept   3
+        mov     rdi, r9
+        and     rdi, rdx
+        andn    r9, rdx, r9
+        shr     rdi, 1
+        or      r9, rdi
+        .endr
+2:      or      rcx, r9
+        and     rcx, rax
+        mov     rsi, rcx                        /* B in [0, e) */
+        mov     rdx, qword ptr [rsp + S_E]
+        lea     rax, [r13 + rdx]
+        cmp     rax, r14
+        je      L(final)
+        mov     rax, rsi
+        lzcnt   rcx, rax
+        xor     ecx, 63                         /* q */
+        jz      L(stuck)
+        lea     r9, [r13 + rcx]
+        and     rax, -2
+        EMIT
+        mov     r13, r9
+        jmp     L(main)
+#else
         and     r9, rax
         andn    rcx, r8, rax
 #if K3_DSV3
@@ -615,7 +813,10 @@ L(blk_cut):                                     /* rcx: the first atom the block
         test    byte ptr [rsp + S_PARAM + 1], TOKS_TP_DIGIT_CUT >> 8
         jz      1f
         andn    rcx, rdi, rcx                   /* A8: an N atom ends the regex's input, no give-back before it */
-1:
+1:      mov     rbp, qword ptr [rsp + S_AH]
+        and     rbp, rax                        /* H (in play) */
+        mov     qword ptr [rsp + S_AH], rbp
+        andn    rcx, rbp, rcx                   /* CJK_CUT / PUNC_CUT: H ends the non-H region, no give-back before it */
 #endif
         shr     rcx, 1
         mov     qword ptr [rsp + S_NWN], rcx    /* a non-W byte follows */
@@ -849,6 +1050,7 @@ L(o2_mloop):
 1:      mov     rdx, rsi
         or      rdx, rdi
         or      rdx, r8
+        or      rdx, qword ptr [rsp + S_AH]
         andn    rax, rdx, rax                   /* P */
         mov     rdx, rax
         or      rdx, r10
@@ -880,6 +1082,10 @@ L(o2_mloop):
         andn    rsi, r11, rsi
         or      rsi, rdx
         or      rsi, 1                          /* B */
+        mov     rcx, qword ptr [rsp + S_AH]
+        lea     rdx, [rcx + rcx]
+        andn    rcx, rdx, rcx                   /* H run starts */
+        or      rsi, rcx
         or      rsi, qword ptr [rsp + S_LF]     /* A9: every cut starts a piece */
         test    byte ptr [rsp + S_PARAM], TOKS_TP_PUNCT_NL
         jz      L(digits)
@@ -1173,6 +1379,7 @@ L(c_part):
         EMIT
         mov     r13, r9
         jmp     L(main)
+#endif
 L(final):                                       /* the block ends the segment: B in (0, e), then len */
         mov     rax, -1
         bzhi    rax, rax, rdx
@@ -1194,10 +1401,13 @@ L(blk_na):
         popcnt  rcx, rax
         cmp     ecx, 8
         jb      L(na_sparse)
-        /* a dense block under TOKS_TF_CJK_L: for every byte, the cp >> 8 it would give as the lead of a
-         * 3-byte atom, tested against the CJK ideograph / Yi (4E-A3) and hangul (AC-D6) blocks (dsv3: 4E-9E);
-         * S_NWN holds the mask until the leads are known */
+        /* a dense block under TOKS_TF_CJK_L / TOKS_TF_CJK_D: for every byte, the cp >> 8 it would give as the
+         * lead of a 3-byte atom, tested against 4E-A3 and AC-D6 (dsv3 / CJK_CUT: 4E-9E); S_NWN holds the mask */
+#if !K3_O200K && !K3_DSC
+        test    byte ptr [rsp + S_PARAM + 4], TOKS_TF_CJK_L | TOKS_TF_CJK_D
+#else
         test    byte ptr [rsp + S_PARAM + 4], K3_TF_CJK
+#endif
         jz      2f
         vperm2i128 ymm5, ymm0, ymm1, 0x21
         vpalignr ymm4, ymm5, ymm0, 1            /* bytes 1-32 */
@@ -1218,7 +1428,28 @@ L(blk_na):
         vpaddb  ymm3, ymm3, ymmword ptr [rip + SYM(k3a2_ce1)]
         vpcmpgtb ymm2, ymm2, ymmword ptr [rip + SYM(k3a2_c2e)]
         vpcmpgtb ymm3, ymm3, ymmword ptr [rip + SYM(k3a2_c2e)]
+#elif K3_DSC
+        vpaddb  ymm4, ymm2, ymmword ptr [rip + SYM(k3a2_ce1)]
+        vpaddb  ymm5, ymm3, ymmword ptr [rip + SYM(k3a2_ce1)]
+        vpcmpgtb ymm4, ymm4, ymmword ptr [rip + SYM(k3a2_c2e)]
+        vpcmpgtb ymm5, ymm5, ymmword ptr [rip + SYM(k3a2_c2e)]
+        vpaddb  ymm2, ymm2, ymmword ptr [rip + SYM(k3a2_ca9)]
+        vpaddb  ymm3, ymm3, ymmword ptr [rip + SYM(k3a2_ca9)]
+        vpcmpgtb ymm2, ymm2, ymmword ptr [rip + SYM(k3a2_c54)]
+        vpcmpgtb ymm3, ymm3, ymmword ptr [rip + SYM(k3a2_c54)]
+        vpor    ymm2, ymm2, ymm4
+        vpor    ymm3, ymm3, ymm5
 #else
+#if !K3_O200K
+        test    byte ptr [rsp + S_PARAM + 4], TOKS_TF_CJK_D
+        jz      3f
+        vpaddb  ymm2, ymm2, ymmword ptr [rip + SYM(k3a2_ce1)]
+        vpaddb  ymm3, ymm3, ymmword ptr [rip + SYM(k3a2_ce1)]
+        vpcmpgtb ymm2, ymm2, ymmword ptr [rip + SYM(k3a2_c2e)]
+        vpcmpgtb ymm3, ymm3, ymmword ptr [rip + SYM(k3a2_c2e)]
+        jmp     4f
+3:
+#endif
         vpaddb  ymm4, ymm2, ymmword ptr [rip + SYM(k3a2_cdc)]
         vpaddb  ymm5, ymm3, ymmword ptr [rip + SYM(k3a2_cdc)]
         vpcmpgtb ymm4, ymm4, ymmword ptr [rip + SYM(k3a2_c29)]
@@ -1229,6 +1460,7 @@ L(blk_na):
         vpcmpgtb ymm3, ymm3, ymmword ptr [rip + SYM(k3a2_c54)]
         vpor    ymm2, ymm2, ymm4
         vpor    ymm3, ymm3, ymm5
+4:
 #endif
         vpmovmskb ecx, ymm3
         shl     rcx, 32
@@ -1276,12 +1508,16 @@ L(blk_na):
         mov     qword ptr [rsp + S_P1], rax     /* kept for L(na_give_up) */
         mov     qword ptr [rsp + S_CONT], r8
         xor     edx, edx                        /* leads of 3-byte L atoms */
+#if !K3_O200K && !K3_DSC
+        test    byte ptr [rsp + S_PARAM + 4], TOKS_TF_CJK_L | TOKS_TF_CJK_D
+#else
         test    byte ptr [rsp + S_PARAM + 4], K3_TF_CJK
+#endif
         jz      L(uni_done)
         mov     rdx, qword ptr [rsp + S_NWN]
         and     rdx, r10                        /* 3-byte leads in those blocks: L (bloom: P), no lookup */
         andn    r10, rdx, r10
-#if !K3_O200K
+#if !K3_O200K && !K3_DSC
         test    byte ptr [rsp + S_PARAM + 5], (TOKS_TF_BLOOM >> 8)
         jz      L(uni_done)
         xor     edx, edx                        /* bloom: those blocks are P (not L) */
@@ -1289,11 +1525,19 @@ L(blk_na):
 L(uni_done):
         mov     rdi, qword ptr [rsp + S_STG1]
         mov     rbp, qword ptr [rsp + S_STG2]
-#if K3_O200K
+#if K3_O200K || K3_DSC
         lea     r8, [rdx*8]
         sub     r8, rdx
-        or      qword ptr [rsp + S_CJK], r8     /* the CJK leads' atoms: letters in both groups (dsv3: Han) */
+        or      qword ptr [rsp + S_CJK], r8     /* the CJK leads' atoms */
+#if K3_DSC
+        lea     rax, [rip + SYM(k3dsc_slot_p29)]
+        test    byte ptr [rsp + S_PARAM], TOKS_TP_DSC_P19
+        jz      1f
+        lea     rax, [rip + SYM(k3dsc_slot_p19)]
+1:
+#else
         lea     rax, [rip + SYM(k3o2_slot)]
+#endif
         xor     edx, edx
         mov     qword ptr [rsp + S_NNA], rdx
         mov     qword ptr [rsp + S_WNA], rdx
@@ -1353,7 +1597,13 @@ L(o2f_done):
         xor     eax, eax                        /* leads of 2-byte L atoms */
         mov     qword ptr [rsp + S_NNA], rax
         mov     qword ptr [rsp + S_WNA], rax
-        test    r9, r9
+        test    byte ptr [rsp + S_PARAM + 4], TOKS_TF_CJK_D
+        jz      1f
+        lea     r8, [rdx*8]
+        sub     r8, rdx
+        or      qword ptr [rsp + S_AH], r8      /* CJK_CUT: 4E-9E leads go to S_AH, not L */
+        xor     edx, edx
+1:      test    r9, r9
         jz      L(f3_start)
 L(f2):  tzcnt   rcx, r9
         blsi    r11, r9
@@ -1435,13 +1685,19 @@ L(na_slow):
 #if K3_O200K
         lea     r11, [rip + SYM(k3o2_slot)]
         mov     qword ptr [rsp + S_P1], r11     /* the slot table */
+#elif K3_DSC
+        lea     r11, [rip + SYM(k3dsc_slot_p29)]
+        test    byte ptr [rsp + S_PARAM], TOKS_TP_DSC_P19
+        jz      1f
+        lea     r11, [rip + SYM(k3dsc_slot_p19)]
+1:      mov     qword ptr [rsp + S_P1], r11     /* the slot table */
 #endif
 L(na_loop):
         tzcnt   rcx, rax                        /* j */
         lea     r8, [r13 + rcx]
         movzx   r11d, byte ptr [r15 + r8]
         NA_ATOM r8, edx, r10d, r11d, r11, ebx, rbx
-#if K3_O200K
+#if K3_O200K || K3_DSC
         mov     rbx, -1
         bzhi    rbx, rbx, r10
         shlx    rbx, rbx, rcx                   /* the atom's bytes */
@@ -1454,7 +1710,7 @@ L(na_loop):
         test    edx, TOKS_C_FOLD_S
         jnz     L(na_cut)
         mov     r11d, edx
-        and     r11d, TOKS_C_BASE_MASK
+        and     r11d, (TOKS_C_BASE_MASK | TOKS_C_HAN)
         mov     rbx, -1
         bzhi    rbx, rbx, r10
         shlx    rbx, rbx, rcx                   /* the atom's bytes */
@@ -1484,13 +1740,17 @@ L(na_fin):
         vmovq   r11, xmm4
         vpextrq rbx, xmm4, 1
         jmp     L(blk_cut)
-#if !K3_O200K
-L(na_other):                                    /* WS joins W, N joins N */
+#if !K3_O200K && !K3_DSC
+L(na_other):                                    /* WS -> W, N -> N, L|HAN (CJK_CUT / PUNC_CUT) -> S_AH */
         cmp     r11d, TOKS_C_WS
         je      1f
         cmp     r11d, TOKS_C_N
+        je      2f
+        cmp     r11d, (TOKS_C_L | TOKS_C_HAN)
         jne     L(na_cut)
-        or      qword ptr [rsp + S_NNA], rbx
+        or      qword ptr [rsp + S_AH], rbx
+        jmp     L(na_next)
+2:      or      qword ptr [rsp + S_NNA], rbx
         jmp     L(na_next)
 1:      or      qword ptr [rsp + S_WNA], rbx
         jmp     L(na_next)
@@ -1583,14 +1843,24 @@ ENDFUNC K3_FN
         C32     k3a2_c29, 0x29
         C32     k3a2_ca9, 0xA9
         C32     k3a2_c54, 0x54
-#if K3_DSV3
+        C32     k3a2_c01, 0x01
+#if K3_DSV3 || !K3_O200K
         C32     k3a2_ce1, 0xE1
         C32     k3a2_c2e, 0x2E
 #endif
+#if !K3_O200K
+        C32     k3a2_c21, 0x21
+#endif
 #if K3_O200K
-        C32     k3a2_c01, 0x01
         C32     k3a2_c25, 0x25
         C32     k3a2_c2f, 0x2F
+#elif K3_DSC
+DATA k3a2_dsym_lo                               /* shufti nibble tables for 9 ascii symbols: $ + < = > ^ ` | ~ */
+        .byte   0x08, 0, 0, 0, 0x01, 0, 0, 0, 0, 0, 0, 0x01, 0x12, 0x02, 0x16, 0
+        .byte   0x08, 0, 0, 0, 0x01, 0, 0, 0, 0, 0, 0, 0x01, 0x12, 0x02, 0x16, 0
+DATA k3a2_dsym_hi
+        .byte   0, 0, 0x01, 0x02, 0, 0x04, 0x08, 0x10, 0, 0, 0, 0, 0, 0, 0, 0
+        .byte   0, 0, 0x01, 0x02, 0, 0x04, 0x08, 0x10, 0, 0, 0, 0, 0, 0, 0, 0
 #else
 DATA k3a2_blo_lo                                /* shufti nibble tables for bloom's 7 ascii punct: ! ( ) , . ? | */
         .byte   0, 1, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 5, 0, 1, 2
@@ -1620,6 +1890,19 @@ DATA k3o2_slot                                  /* [class]: its slot in the atom
         .set    k3o2_c, 0
         .rept   256
         K3O2_SLOT k3o2_c
+        .set    k3o2_c, k3o2_c + 1
+        .endr
+#elif K3_DSC
+DATA k3dsc_slot_p29                             /* [class]: slot in the atom pass (P29) */
+        .set    k3o2_c, 0
+        .rept   256
+        K3DSC_SLOT k3o2_c, 0
+        .set    k3o2_c, k3o2_c + 1
+        .endr
+DATA k3dsc_slot_p19                             /* [class]: slot in the atom pass (P19) */
+        .set    k3o2_c, 0
+        .rept   256
+        K3DSC_SLOT k3o2_c, 1
         .set    k3o2_c, k3o2_c + 1
         .endr
 #endif

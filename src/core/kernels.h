@@ -16,6 +16,9 @@
 #ifndef TOKS_HAVE_K3_DSV3_NEON
 #define TOKS_HAVE_K3_DSV3_NEON 0
 #endif
+#ifndef TOKS_HAVE_K3_DSC_NEON
+#define TOKS_HAVE_K3_DSC_NEON 0
+#endif
 #ifndef TOKS_HAVE_K5_NEON
 #define TOKS_HAVE_K5_NEON 0
 #endif
@@ -30,6 +33,9 @@
 #endif
 #ifndef TOKS_HAVE_K3_DSV3_AVX2
 #define TOKS_HAVE_K3_DSV3_AVX2 0
+#endif
+#ifndef TOKS_HAVE_K3_DSC_AVX2
+#define TOKS_HAVE_K3_DSC_AVX2 0
 #endif
 #ifndef TOKS_HAVE_K5_AVX2
 #define TOKS_HAVE_K5_AVX2 0
@@ -46,6 +52,9 @@
 #ifndef TOKS_HAVE_K3_DSV3_AVX512
 #define TOKS_HAVE_K3_DSV3_AVX512 0
 #endif
+#ifndef TOKS_HAVE_K3_DSC_AVX512
+#define TOKS_HAVE_K3_DSC_AVX512 0
+#endif
 #ifndef TOKS_HAVE_K5_AVX512
 #define TOKS_HAVE_K5_AVX512 0
 #endif
@@ -58,11 +67,11 @@
 
 /* a tier is offered when at least one of its own kernels is built (load.c) */
 #define TOKS_HAVE_NEON   (TOKS_HAVE_K1_NEON | TOKS_HAVE_K3_CL100K_NEON | TOKS_HAVE_K3_O200K_NEON | TOKS_HAVE_K3_DSV3_NEON | \
-                          TOKS_HAVE_K5_NEON | TOKS_HAVE_K7_SPM_NEON)
+                          TOKS_HAVE_K3_DSC_NEON | TOKS_HAVE_K5_NEON | TOKS_HAVE_K7_SPM_NEON)
 #define TOKS_HAVE_AVX2   (TOKS_HAVE_K1_AVX2 | TOKS_HAVE_K3_CL100K_AVX2 | TOKS_HAVE_K3_O200K_AVX2 | TOKS_HAVE_K3_DSV3_AVX2 | \
-                          TOKS_HAVE_K5_AVX2 | TOKS_HAVE_K7_SPM_AVX2)
+                          TOKS_HAVE_K3_DSC_AVX2 | TOKS_HAVE_K5_AVX2 | TOKS_HAVE_K7_SPM_AVX2)
 #define TOKS_HAVE_AVX512 (TOKS_HAVE_K1_AVX512 | TOKS_HAVE_K3_CL100K_AVX512 | TOKS_HAVE_K3_O200K_AVX512 | \
-                          TOKS_HAVE_K3_DSV3_AVX512 | TOKS_HAVE_K5_AVX512)
+                          TOKS_HAVE_K3_DSV3_AVX512 | TOKS_HAVE_K3_DSC_AVX512 | TOKS_HAVE_K5_AVX512)
 
 /* rationale: docs/notes/c-core.md §kernels.h.2 */
 #define TOKS_RUN(K, tier)                                                                             \
@@ -91,6 +100,11 @@ uint64_t toks_k3_scan_dsv3_c(const toks_tables *t, toks_k3_args *a);
 uint64_t toks_k3_scan_dsv3_neon(const toks_tables *t, toks_k3_args *a);
 uint64_t toks_k3_scan_dsv3_avx2(const toks_tables *t, toks_k3_args *a);
 uint64_t toks_k3_scan_dsv3_avx512(const toks_tables *t, toks_k3_args *a);
+
+uint64_t toks_k3_scan_dsc_c(const toks_tables *t, toks_k3_args *a);
+uint64_t toks_k3_scan_dsc_neon(const toks_tables *t, toks_k3_args *a);
+uint64_t toks_k3_scan_dsc_avx2(const toks_tables *t, toks_k3_args *a);
+uint64_t toks_k3_scan_dsc_avx512(const toks_tables *t, toks_k3_args *a);
 
 uint64_t toks_k5_encode_c(const toks_tables *t, toks_k5_args *a);
 uint64_t toks_k5_encode_neon(const toks_tables *t, toks_k5_args *a);
@@ -323,6 +337,24 @@ static inline uint64_t toks_k3_dsv3(const toks_tables *t, toks_k3_args *a, uint3
     case TOKS_TIER_AVX512: return toks_k3_parts(toks_k3_scan_dsv3_avx512, toks_k3_scan_dsv3_c, t, a);
 #endif
     default: return toks_k3_scan_dsv3_c(t, a);
+    }
+}
+
+static inline uint64_t toks_k3_dsc(const toks_tables *t, toks_k3_args *a, uint32_t tier)
+{
+    uint64_t n;
+    if (toks_k3_short(toks_k3_scan_dsc_c, t, a, &n)) { return n; }   /* every tier */
+    switch (TOKS_RUN(K3_DSC, tier)) {
+#if TOKS_HAVE_K3_DSC_NEON
+    case TOKS_TIER_NEON: return toks_k3_parts(toks_k3_scan_dsc_neon, toks_k3_scan_dsc_c, t, a);
+#endif
+#if TOKS_HAVE_K3_DSC_AVX2
+    case TOKS_TIER_AVX2: return toks_k3_parts(toks_k3_scan_dsc_avx2, toks_k3_scan_dsc_c, t, a);
+#endif
+#if TOKS_HAVE_K3_DSC_AVX512
+    case TOKS_TIER_AVX512: return toks_k3_parts(toks_k3_scan_dsc_avx512, toks_k3_scan_dsc_c, t, a);
+#endif
+    default: return toks_k3_scan_dsc_c(t, a);
     }
 }
 

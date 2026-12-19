@@ -267,6 +267,79 @@ void toks_round(const toks_ctx *ctx, toks_scratch *h, const uint8_t *seg, uint64
     }
 }
 
+/* post-ByteLevel Digits pass (falcon3: individual, falcon: contiguous + [0-9]{3}); ByteLevel maps 0x30..0x39
+ * and 0xB2/B3/B9/BC/BD/BE to Unicode numeric chars */
+static int is_bdig(uint8_t c)
+{
+    return (uint32_t)(c - 0x30u) < 10u || (c >= 0xB2u && c <= 0xBEu && ((0x1C83u >> (c - 0xB2u)) & 1u) != 0u);
+}
+
+static uint64_t find_bdig(const uint8_t *p, uint64_t n)
+{
+    uint64_t i = 0u;
+    for (; i + 8u <= n; i += 8u) {                      /* bound: n / 8 */
+        uint64_t w;
+        memcpy(&w, p + i, 8);
+        if (((w | ((w + 0x5050505050505050ull) ^ (w + 0x4646464646464646ull))) & 0x8080808080808080ull) != 0u) {
+            for (uint64_t j = 0u; j < 8u; j++) { if (is_bdig(p[i + j])) { return i + j; } }
+        }
+    }
+    for (; i < n; i++) { if (is_bdig(p[i])) { return i; } }   /* bound: n */
+    return n;
+}
+
+static void bdig_put(const toks_ctx *ctx, toks_scratch *h, const uint8_t *seg, uint64_t len, uint64_t base,
+                     emit *e, int ids, uint32_t ce[TOKS_CHUNK_PIECES], uint64_t *m, uint64_t *cs, uint64_t end)
+{
+    if (ids == 0) {                                     /* ByteLevel piece alignment: finish split UTF-8 char */
+        uint64_t s = end - 1u, out = end;
+        if (end < len && (seg[end] & 0xC0u) == 0x80u) {
+            while (s > 0u && end - s < 3u && (seg[s] & 0xC0u) == 0x80u) { s--; }   /* bound: 3 */
+            uint32_t k = toks_utf8_len(seg + s, len - s);
+            if (k != 0u && s + k > end) { out = s + k; }
+        }
+        emit1(e, (uint32_t)(base + out));
+        return;
+    }
+    ce[(*m)++] = (uint32_t)end;
+    if (*m == TOKS_CHUNK_PIECES) { toks_round(ctx, h, seg, len, *cs, ce, *m, base, e, 1); *cs = end; *m = 0u; }
+}
+
+static void run_bdig(const toks_ctx *ctx, toks_scratch *h, const uint8_t *seg, uint64_t len, uint64_t pos,
+                     const uint32_t *ends, uint64_t n, uint64_t base, emit *e, int ids)
+{
+    uint64_t lim = ends[n - 1u], f = find_bdig(seg + pos, lim - pos);
+    if (f == lim - pos) { toks_round(ctx, h, seg, len, pos, ends, n, base, e, ids); return; }
+    uint32_t ce[TOKS_CHUNK_PIECES];
+    uint64_t m = 0u, cs = pos, st = pos, p = pos + f;
+    for (uint64_t i = 0u; i < n; i++) {                 /* bound: n pieces */
+        uint64_t en = ends[i];
+        if (en <= p) { bdig_put(ctx, h, seg, len, base, e, ids, ce, &m, &cs, en); st = en; continue; }
+        for (uint64_t q = st; q < en;) {                /* bound: en - st */
+            if (!is_bdig(seg[q])) { q += find_bdig(seg + q, en - q); bdig_put(ctx, h, seg, len, base, e, ids, ce, &m, &cs, q); }
+            else if (ctx->bdig == 1u) { bdig_put(ctx, h, seg, len, base, e, ids, ce, &m, &cs, ++q); }
+            else {
+                uint64_t r = q;
+                while (r < en && is_bdig(seg[r])) { r++; }   /* bound: en - q */
+                while (q < r) {                              /* bound: r - q */
+                    uint64_t d = q;
+                    while (d + 3u <= r && !((uint32_t)(seg[d] - 0x30u) < 10u && (uint32_t)(seg[d + 1u] - 0x30u) < 10u &&
+                                            (uint32_t)(seg[d + 2u] - 0x30u) < 10u)) { d++; }
+                    if (d + 3u > r) { q = r; bdig_put(ctx, h, seg, len, base, e, ids, ce, &m, &cs, r); }
+                    else {
+                        if (d > q) { bdig_put(ctx, h, seg, len, base, e, ids, ce, &m, &cs, d); }
+                        q = d + 3u;
+                        bdig_put(ctx, h, seg, len, base, e, ids, ce, &m, &cs, q);
+                    }
+                }
+            }
+        }
+        st = en;
+        p = en < lim ? en + find_bdig(seg + en, lim - en) : lim;
+    }
+    if (m != 0u) { toks_round(ctx, h, seg, len, cs, ce, m, base, e, 1); }
+}
+
 /* one text segment seg[0, len) at text offset base: K3 rounds of <= TOKS_CHUNK_PIECES pieces, each followed by K5
  * (ids, k5_run) or by the round's piece ends (pieces) (kernels.md §7 step 3); a chain no template compiles: gen.c */
 static void run_text(const toks_ctx *ctx, toks_scratch *h, const uint8_t *seg, uint64_t len,
@@ -304,6 +377,7 @@ static void run_text(const toks_ctx *ctx, toks_scratch *h, const uint8_t *seg, u
             k.rsv = 0u;
             n = (ctx->t.tmpl == TOKS_TMPL_O200K) ? toks_k3_o200k(&ctx->t, &k, tier)
               : (ctx->t.tmpl == TOKS_TMPL_DSV3)  ? toks_k3_dsv3(&ctx->t, &k, tier)
+              : (ctx->t.tmpl == TOKS_TMPL_DSC)   ? toks_k3_dsc(&ctx->t, &k, tier)
                                                  : toks_k3(&ctx->t, &k, tier);
             end = k.pos;
             if (n == 0u || end <= pos || end > len) { return; }   /* unreachable for a correct K3 */
@@ -312,7 +386,8 @@ static void run_text(const toks_ctx *ctx, toks_scratch *h, const uint8_t *seg, u
             n = 1u;
             end = len;
         }
-        toks_round(ctx, h, seg, len, pos, ends, n, base, e, ids);
+        if (ctx->bdig != 0u) { run_bdig(ctx, h, seg, len, pos, ends, n, base, e, ids); }
+        else { toks_round(ctx, h, seg, len, pos, ends, n, base, e, ids); }
         pos = end;
     }
 }

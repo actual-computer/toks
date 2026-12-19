@@ -372,6 +372,7 @@ struct toks_ctx {
                                       the scratch then has the norm region whatever nfc says (api.c) */
     uint8_t      drop[32];         /* the dropped bytes: bit b & 7 of drop[b >> 3] */
     uint32_t     drop_unk, drop_fuse;   /* config.h: an unk for a dropped byte (id + 1), else 0 */
+    uint32_t     bdig;             /* config.h: post-ByteLevel Digits pass (api.c), 0 none */
 
     /* ---- the wordpiece lane (docs/algorithms/wordpiece.md §7, §8, §12; wp_api.c): appended ------------- */
     const struct toks_wp_tables *wp;   /* the WordPiece model + normalizer tables (in mem_wp), else NULL */
