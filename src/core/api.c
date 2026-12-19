@@ -170,25 +170,66 @@ static void k5_run(const toks_ctx *ctx, toks_scratch *h, const uint8_t *text, ui
 
 static int dropped(const toks_ctx *ctx, uint8_t c) { return (ctx->drop[c >> 3] >> (c & 7u)) & 1u; }
 
-static int any_dropped(const toks_ctx *ctx, const uint8_t *p, uint64_t n)
+/* first offset in p[0, n) holding a dropped byte, or n when clean; skips 8 ASCII (or 8 printable-ASCII) bytes at a
+ * time when ctx->drop leaves that range clear */
+static uint64_t find_dropped(const toks_ctx *ctx, const uint8_t *p, uint64_t n)
 {
-    for (uint64_t i = 0; i < n; i++) {                  /* bound: n */
-        if (dropped(ctx, p[i])) { return 1; }
+    uint64_t i = 0u, lo, hi;
+    memcpy(&lo, ctx->drop, 8);
+    memcpy(&hi, ctx->drop + 8, 8);
+    int mode = (lo | hi) == 0u ? 1 : ((lo >> 32) | hi) == 0u ? 2 : 0;
+    while (mode != 0 && i + 8u <= n) {                  /* bound: n / 8 */
+        uint64_t w;
+        memcpy(&w, p + i, 8);
+        int bad = mode == 1 ? (w & 0x8080808080808080ull) != 0u
+                            : ((((w & 0x7F7F7F7F7F7F7F7Full) + 0x6060606060606060ull) & ~w & 0x8080808080808080ull) !=
+                               0x8080808080808080ull);
+        if (bad) {
+            for (uint64_t j = 0u; j < 8u; j++) { if (dropped(ctx, p[i + j])) { return i + j; } }
+        }
+        i += 8u;
     }
-    return 0;
+    for (; i < n; i++) { if (dropped(ctx, p[i])) { return i; } }   /* bound: n */
+    return n;
 }
 
-/* a K3 round seg[pos, ends[n - 1]) holding a byte the vocab lacks (ctx->has_drop; config.c): clean pieces through
- * K5 as usual, a dirty one compacted (the norm region, or in place) into one K5 piece (kernels.md §7 "Dropped") */
+/* a K3 round seg[pos, ends[n - 1]) holding a byte the vocab lacks at pos + first (ctx->has_drop; config.c): without
+ * unk, compact all n pieces into norm (or in place in norm) and run K5 once; with unk, clean runs through K5 and dirty
+ * pieces split around unk (kernels.md §7 "Dropped") */
 static void run_drop(const toks_ctx *ctx, toks_scratch *h, const uint8_t *seg, uint64_t pos, const uint32_t *ends,
-                     uint64_t n, emit *e)
+                     uint64_t n, uint64_t first, emit *e)
 {
     uint8_t *norm = toks_scr_p(h, (uint8_t *)(uintptr_t)h->base + h->off_bounce + toks_scr_bounce(toks_scr_tmax(h->max_len, scr_x(ctx))));
     int in_norm = seg >= norm && seg < norm + toks_scr_norm(h->max_len, scr_x(ctx));
+    if (ctx->drop_unk == 0u && n <= TOKS_CHUNK_PIECES) {
+        uint8_t *dst = in_norm ? (uint8_t *)(uintptr_t)(seg + pos) : norm;
+        uint32_t ce[TOKS_CHUNK_PIECES], d = 0u, m = 0u;
+        uint64_t lim = ends[n - 1u], p = pos + first, st = pos, i = 0u;
+        while (i < n) {                                 /* bound: n pieces */
+            uint64_t cs = st, i0 = i;
+            while (i < n && ends[i] <= p) { st = ends[i++]; }
+            if (i > i0) {
+                uint64_t k = st - cs;
+                if (!in_norm) { memcpy(dst + d, seg + cs, (size_t)k); }
+                else if (dst + d != seg + cs) { for (uint64_t q = 0u; q < k; q++) { dst[d + q] = seg[cs + q]; } }
+                uint32_t sh = (uint32_t)(cs - (uint64_t)d);
+                for (uint64_t j = i0; j < i; j++) { ce[m++] = ends[j] - sh; }
+                d += (uint32_t)k;
+            }
+            if (i == n) { break; }
+            uint32_t d0 = d;
+            for (uint64_t q = st; q < ends[i]; q++) { if (!dropped(ctx, seg[q])) { dst[d++] = seg[q]; } }
+            if (d > d0) { ce[m++] = d; }
+            st = ends[i++];
+            p = st < lim ? st + find_dropped(ctx, seg + st, lim - st) : lim;
+        }
+        if (m != 0u) { k5_run(ctx, h, dst, d, ce, m, 0u, e); }
+        return;
+    }
     uint64_t i = 0u, st = pos;
     while (i < n) {                                     /* bound: n pieces, >= 1 per pass */
         uint64_t j = i, a = st;
-        while (j < n && !any_dropped(ctx, seg + a, ends[j] - a)) { a = ends[j]; j++; }   /* bound: n */
+        while (j < n && find_dropped(ctx, seg + a, ends[j] - a) == ends[j] - a) { a = ends[j]; j++; }   /* bound: n */
         if (j > i) {
             k5_run(ctx, h, seg, ends[j - 1u], ends + i, j - i, st, e);
             st = ends[j - 1u];
@@ -216,10 +257,11 @@ static void run_drop(const toks_ctx *ctx, toks_scratch *h, const uint8_t *seg, u
 void toks_round(const toks_ctx *ctx, toks_scratch *h, const uint8_t *seg, uint64_t len, uint64_t pos,
                 const uint32_t *ends, uint64_t n, uint64_t base, emit *e, int ids)
 {
+    uint64_t f;
     if (ids == 0) {
         for (uint64_t i = 0u; i < n; i++) { emit1(e, (uint32_t)(base + ends[i])); }      /* bound: n */
-    } else if (ctx->has_drop != 0u && any_dropped(ctx, seg + pos, ends[n - 1u] - pos)) {
-        run_drop(ctx, h, seg, pos, ends, n, e);         /* rare: the round holds a byte the vocab lacks */
+    } else if (ctx->has_drop != 0u && (f = find_dropped(ctx, seg + pos, ends[n - 1u] - pos)) < ends[n - 1u] - pos) {
+        run_drop(ctx, h, seg, pos, ends, n, f, e);      /* rare: the round holds a byte the vocab lacks */
     } else {
         k5_run(ctx, h, seg, len, ends, n, pos, e);
     }
