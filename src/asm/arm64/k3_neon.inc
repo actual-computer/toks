@@ -821,6 +821,10 @@ L(blk_cut):                                     /* x1: the first atom the blocks
         orr     x1, x1, x5
         orr     x1, x1, x6
         bic     x2, x0, x1                      /* P */
+#if !K3_DSV3
+        tst     x28, #TOKS_TP_RAON
+        b.ne    L(o2_raon)
+#endif
         tst     x28, #TOKS_TP_NO_SLASH
         csel    x4, xzr, x4, ne
         orr     x4, x4, x7                      /* X: the tail's bytes, CR LF / (NO_SLASH: CR LF) */
@@ -972,6 +976,115 @@ L(o2_mloop):
         bic     x2, x2, x1
         mov     x1, x9
         b       L(o2_tail)
+#if !K3_DSV3
+/* TOKS_TP_RAON: R1 ' '?H+, R2 ' '?(L0 M*)+(' '(L0 M*)+)*, R3 right-aligned 3-digit N, R4 ' '?P+[\r\n/]*, R5-7 ws */
+L(o2_raon):                                     /* x0 V, x2 P_raw, x3 L0, x4 '/', x5 N, x6 W, x7 NL, x8 SP */
+        ldr     x1, SLOT(S_AM)
+        and     x1, x1, x0                      /* M */
+        and     x10, x1, x3, lsl #1
+        add     x11, x1, x10
+        bic     x1, x1, x11                     /* M_L: marks attached after L0 */
+        orr     x12, x3, x1                     /* L = L0 | M_L */
+        bic     x2, x2, x1                      /* P = P_raw & ~M_L */
+        orr     x4, x4, x7                      /* X = CR | LF | '/' */
+        and     x1, x7, x2, lsl #1              /* t0 = (P << 1) & NL */
+        add     x10, x4, x1
+        bic     x10, x4, x10
+        orr     x10, x10, x1                    /* tails */
+        bic     x2, x2, x10                     /* P* */
+        bic     x6, x6, x10                     /* W* */
+        and     x8, x8, x0                      /* SP in play */
+        ldr     x10, SLOT(S_E)
+        sub     x11, x10, #1
+        lsr     x1, x8, x11
+        mov     x14, #64
+        tst     x1, #1
+        csel    x11, x11, x14, ne               /* if byte e-1 is ' ', cap u+1 at e-1 */
+        str     x11, SLOT(S_AH2)
+        ldr     x9, SLOT(S_AH)                  /* H */
+        and     x10, x8, x9, lsr #1             /* SP_H */
+        and     x11, x8, x3, lsr #1             /* SP_L (before L0 only) */
+        and     x13, x8, x2, lsr #1             /* SP_P */
+        orr     x1, x10, x11
+        orr     x1, x1, x13
+        bic     x6, x6, x1                      /* W* without leading/joining SP */
+        orr     x1, x9, x10
+        bic     x4, x9, x1, lsl #1
+        orr     x4, x4, x10                     /* R1 starts */
+        orr     x1, x12, x11
+        bic     x1, x1, x1, lsl #1
+        orr     x4, x4, x1                      /* R2 starts */
+        orr     x1, x2, x13
+        bic     x1, x2, x1, lsl #1
+        orr     x4, x4, x1
+        orr     x4, x4, x13                     /* R4 starts */
+        orr     x4, x4, #1                      /* B */
+        and     x5, x5, x0                      /* N in play */
+        bic     x0, x5, x5, lsl #1              /* N run starts */
+        cbz     x0, L(o2_raon_ws)
+        orr     x4, x4, x0
+        ldr     x12, SLOT(S_E)
+        ldr     x13, SLOT(S_CONT)
+1:      TZ      x9, x0                          /* s */
+        BLSR    x0, x0, x10
+        lsr     x1, x5, x9
+        mvn     x1, x1
+        TZ      x1, x1                          /* run_bytes */
+        add     x2, x9, x1                      /* er */
+        cmp     x2, x12
+        b.lo    2f
+        add     x10, x22, x12
+        cmp     x10, x21
+        b.lo    3f                              /* open N run at block end: next block decides */
+2:      mov     x10, #-1
+        BZHI    x10, x10, x1, x11
+        lsl     x10, x10, x9                    /* M: bytes of [s, er) */
+        tst     x10, x13
+        b.ne    4f
+        cmp     x1, #3
+        b.ls    3f
+        mov     x10, #3
+        udiv    x11, x1, x10
+        msub    x11, x11, x10, x1
+        cbnz    x11, 5f
+        mov     x11, #3
+5:      add     x11, x9, x11
+6:      cmp     x11, x2
+        b.hs    3f
+        mov     x10, #1
+        lsl     x10, x10, x11
+        orr     x4, x4, x10
+        add     x11, x11, #3
+        b       6b
+4:      bic     x10, x10, x13                   /* non-ascii N atom starts in [s, er) */
+        fmov    d28, x10
+        cnt     v28.8b, v28.8b
+        addv    b28, v28.8b
+        fmov    w11, s28                        /* atom count */
+        cmp     w11, #3
+        b.ls    3f
+        mov     w14, #3
+        udiv    w15, w11, w14
+        msub    w15, w15, w14, w11              /* r = cnt % 3 */
+        cbnz    w15, 7f
+        mov     w15, #3
+7:      BLSR    x10, x10, x11
+        subs    w15, w15, #1
+        b.ne    7b
+8:      cbz     x10, 3f
+        TZ      x11, x10
+        mov     x14, #1
+        lsl     x14, x14, x11
+        orr     x4, x4, x14
+        BLSR    x10, x10, x11
+        BLSR    x10, x10, x11
+        BLSR    x10, x10, x11
+        b       8b
+3:      cbnz    x0, 1b
+L(o2_raon_ws):
+        bic     x3, x6, x7                      /* S* */
+        b       L(ddone)
+#endif
 #else
         tst     x28, #TOKS_TP_NL_CUT
         b.eq    1f
@@ -1284,6 +1397,16 @@ L(c_part):
         ldr     x0, SLOT(S_NNA)
         cmp     x1, x0
         csel    x1, x0, x1, hi                  /* not past a deferred suffix's ' */
+#if !K3_DSV3
+        tst     x28, #TOKS_TP_RAON
+        b.eq    1f
+        ldr     x0, SLOT(S_AH2)
+        cmp     x1, x0
+        csel    x1, x0, x1, hi                  /* Raon: not past a trailing ' ' at e-1 */
+        cmp     x1, #1
+        b.ls    L(stuck)
+1:
+#endif
 #endif
         BZHI    x0, x4, x1, x10                 /* B in [0, u] */
         clz     x1, x0

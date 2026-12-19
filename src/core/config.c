@@ -46,6 +46,12 @@ const toks_pattern TOKS_PATTERNS[] = {
     { "(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\\r\\n\\p{L}\\p{N}]?(?:\\p{L}|\\p{M}|\\u200C|\\u200D)+|\\p{N}{1,3}| ?[^\\s\\p{L}\\p{N}]+[\\r\\n]*|\\s*[\\r\\n]+|\\s+(?!\\S)|\\s+",
       TOKS_TP_CONTR_CI | TOKS_TP_LPREFIX_ANY | TOKS_TP_DIGITS_1_3 | TOKS_TP_PUNCT_NL | TOKS_TP_WS_NL | TOKS_TP_MARK_L,
       TOKS_TMPL_CL100K, TOKS_CLASSES_ZWJ },
+    /* Raon: CJK+Kana + space-joined non-CJK words with marks + right-aligned 3-digit \p{N} + o200k punct/ws */
+    { " ?[\xE4\xB8\x80-\xE9\xBE\xA5\xE3\x81\x80-\xE3\x82\x9F\xE3\x82\xA0-\xE3\x83\xBF]+"
+      "| ?(?:(?:(?![\xE4\xB8\x80-\xE9\xBE\xA5\xE3\x81\x80-\xE3\x82\x9F\xE3\x82\xA0-\xE3\x83\xBF])\\p{L})\\p{M}*)+"
+      "(?: (?:(?:(?![\xE4\xB8\x80-\xE9\xBE\xA5\xE3\x81\x80-\xE3\x82\x9F\xE3\x82\xA0-\xE3\x83\xBF])\\p{L})\\p{M}*)+)*"
+      "|\\p{N}{1,3}(?=(?:\\p{N}{3})*(?!\\p{N}))| ?[^\\s\\p{L}\\p{N}]+[\\r\\n/]*|\\s*[\\r\\n]+|\\s+(?!\\S)|\\s+",
+      TOKS_TP_RAON, TOKS_TMPL_O200K, TOKS_CLASSES_RAON },
 };
 const uint32_t TOKS_PATTERNS_N = (uint32_t)(sizeof(TOKS_PATTERNS) / sizeof(TOKS_PATTERNS[0]));
 

@@ -32,8 +32,9 @@
 #define TOKS_CLASSES_ZWJ 0x00000100u /* U+200C / U+200D carry TOKS_CLS_MARK (base stays P; K2-Horizon) */
 #define TOKS_CLASSES_ND 0x00000200u /* \d (TOKS_UCD_ND) carries TOKS_CLS_MARK (base stays N; SuperBPE) */
 #define TOKS_CLASSES_YOUTU 0x00000400u /* Youtu-LLM Step-1 groups tagged on bit 7 (0x81/0x86/0x87/0xA6/0xA7) */
+#define TOKS_CLASSES_RAON 0x00000800u /* Raon: CJK+Kana L tagged 0x81, CJK+Kana non-L (9 cps) tagged 0xA7 */
 #define TOKS_CLASSES_KNOWN (TOKS_CLASSES_MARKS_ARE_LETTERS | TOKS_CLASSES_HAN | TOKS_CLASSES_DSV3 | TOKS_CLASSES_DIGITS | \
-                            TOKS_CLASSES_BLOOM | TOKS_CLASSES_ZWJ | TOKS_CLASSES_ND | TOKS_CLASSES_YOUTU)
+                            TOKS_CLASSES_BLOOM | TOKS_CLASSES_ZWJ | TOKS_CLASSES_ND | TOKS_CLASSES_YOUTU | TOKS_CLASSES_RAON)
 
 /* error returns of toks_classes_build (mapped onto the toks.h codes when the
  * abi header lands: TOKS_E_CAP / TOKS_E_UNSUPPORTED / TOKS_E_ARG) */

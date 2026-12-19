@@ -127,7 +127,7 @@ int toks_classes_build(uint32_t class_flags, uint8_t *buf, uint64_t buf_len,
     uint32_t hr; /* Han cursor: the first range not wholly below the code point */
     int marks_are_letters;
     int han;
-    int dsv3, bloom, zwj, nd, youtu;
+    int dsv3, bloom, zwj, nd, youtu, raon;
     uint16_t rnum;
 
     if (out == 0) {
@@ -144,6 +144,7 @@ int toks_classes_build(uint32_t class_flags, uint8_t *buf, uint64_t buf_len,
     zwj = (class_flags & TOKS_CLASSES_ZWJ) != 0;
     nd = (class_flags & TOKS_CLASSES_ND) != 0;
     youtu = (class_flags & TOKS_CLASSES_YOUTU) != 0;
+    raon = (class_flags & TOKS_CLASSES_RAON) != 0;
     rnum = (class_flags & TOKS_CLASSES_DIGITS) != 0u ? TOKS_UCD_RNUM : 0u;
     if (buf == 0 || buf_len < toks_classes_bytes(class_flags)) {
         return TOKS_CLASSES_E_CAP;
@@ -191,6 +192,8 @@ int toks_classes_build(uint32_t class_flags, uint8_t *buf, uint64_t buf_len,
                 else if (g == 1u) { row[j] = (f & TOKS_UCD_LETTERS) != 0u ? 0x87u : 0xA7u; }
                 else if (g == 4u) { row[j] = 0xA6u; }
                 else if (g == 3u) { row[j] = 0xA7u; }
+            } else if (raon != 0 && ((cp >= 0x4E00u && cp <= 0x9FA5u) || (cp >= 0x3040u && cp <= 0x30FFu))) {
+                row[j] = (f & TOKS_UCD_LETTERS) != 0u ? 0x81u : 0xA7u;
             }
         }
 

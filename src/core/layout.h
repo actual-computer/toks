@@ -67,6 +67,7 @@
 #define TOKS_TP_HAN            0x80u /* rule O0 ([\p{Han}]+ first); TOKS_C_HAN atoms leave both case groups */
 #define TOKS_TP_NO_SLASH       0x100u /* the punctuation tail is [\r\n]*, not [\r\n/]* */
 #define TOKS_TP_YOUTU          0x2000u /* Youtu-LLM Step-1 CJK/Hangul/punct/Bopomofo Split(Isolated) before o200k */
+#define TOKS_TP_RAON           0x4000u /* Raon (sole bit on o200k): CJK + space-joined words + right-aligned 3-digit \p{N} */
 
 /* ---- toks_tables.flags ---------------------------------------------------------------------------------- */
 #define TOKS_TF_IGNORE_MERGES  0x01u /* bpe: a whole piece found in vhash encodes as that token (K6's probe is on) */

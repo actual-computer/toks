@@ -628,6 +628,10 @@ L(blk_cut):                                     /* rcx: the first atom the block
         or      rcx, rdi
         or      rcx, r8
         andn    rdx, rcx, rax                   /* P */
+#if !K3_DSV3
+        test    byte ptr [rsp + S_PARAM + 1], TOKS_TP_RAON >> 8
+        jnz     L(o2_raon)
+#endif
         test    byte ptr [rsp + S_PARAM + 1], TOKS_TP_NO_SLASH >> 8
         jz      1f
         xor     esi, esi
@@ -797,6 +801,137 @@ L(o2_mloop):
         andn    rdx, rcx, rdx
         mov     rcx, r11
         jmp     L(o2_tail)
+#if !K3_DSV3
+/* TOKS_TP_RAON: R1 ' '?H+, R2 ' '?(L0 M*)+(' '(L0 M*)+)*, R3 right-aligned 3-digit N, R4 ' '?P+[\r\n/]*, R5-7 ws */
+L(o2_raon):                                     /* rax V, rdx P_raw, rbp L0, rsi '/', rdi N, r8 W, r9 NL, r10 SP */
+        mov     rcx, qword ptr [rsp + S_AM]
+        and     rcx, rax                        /* M */
+        lea     r11, [rbp + rbp]
+        and     r11, rcx                        /* seed = M & (L0 << 1) */
+        add     r11, rcx
+        andn    rcx, r11, rcx                   /* M_L = M & ~(M + seed) */
+        mov     r11, rbp
+        or      r11, rcx                        /* L = L0 | M_L */
+        mov     qword ptr [rsp + S_AH3], r11
+        andn    rdx, rcx, rdx                   /* P = P_raw & ~M_L */
+        or      rsi, r9                         /* X = CR | LF | '/' */
+        lea     rcx, [rdx + rdx]
+        and     rcx, r9                         /* t0 = (P << 1) & NL */
+        lea     r11, [rsi + rcx]
+        andn    r11, r11, rsi
+        or      r11, rcx                        /* tails */
+        andn    rdx, r11, rdx                   /* P* */
+        andn    r8, r11, r8                     /* W* */
+        and     r10, rax                        /* SP in play */
+        and     rdi, rax                        /* N in play */
+        mov     qword ptr [rsp + S_AH4], rdi
+        mov     rcx, qword ptr [rsp + S_E]
+        sub     rcx, 1
+        mov     r11d, 64
+        bt      r10, rcx
+        cmovnc  rcx, r11
+        mov     qword ptr [rsp + S_AH2], rcx    /* if byte e-1 is ' ', cap u+1 at e-1 */
+        mov     rax, qword ptr [rsp + S_AH]     /* H */
+        mov     rcx, rax
+        shr     rcx, 1
+        and     rcx, r10                        /* SP_H */
+        mov     r11, rbp
+        shr     r11, 1
+        and     r11, r10                        /* SP_L (before L0 only) */
+        mov     rdi, rdx
+        shr     rdi, 1
+        and     rdi, r10                        /* SP_P */
+        mov     rsi, rcx
+        or      rsi, r11
+        or      rsi, rdi
+        andn    r8, rsi, r8                     /* W* without leading/joining SP */
+        mov     rsi, rax
+        or      rsi, rcx
+        add     rsi, rsi
+        andn    rsi, rsi, rax
+        or      rsi, rcx                        /* R1 starts */
+        mov     rax, qword ptr [rsp + S_AH3]    /* L */
+        or      rax, r11                        /* L2 = L | SP_L */
+        lea     rcx, [rax + rax]
+        andn    rax, rcx, rax
+        or      rsi, rax                        /* R2 starts */
+        mov     rax, rdx
+        or      rax, rdi
+        add     rax, rax
+        andn    rax, rax, rdx
+        or      rsi, rax
+        or      rsi, rdi                        /* R4 starts */
+        or      rsi, 1                          /* B */
+        mov     rdi, qword ptr [rsp + S_AH4]    /* N in play */
+        lea     rax, [rdi + rdi]
+        andn    rax, rax, rdi                   /* N run starts */
+        test    rax, rax
+        jz      L(o2_raon_ws)
+        or      rsi, rax
+        mov     qword ptr [rsp + S_AH3], rax
+1:      mov     rax, qword ptr [rsp + S_AH3]
+        tzcnt   r10, rax                        /* s */
+        blsr    rax, rax
+        mov     qword ptr [rsp + S_AH3], rax
+        shrx    rcx, rdi, r10
+        not     rcx
+        tzcnt   rcx, rcx                        /* run_bytes */
+        lea     rdx, [r10 + rcx]                /* er */
+        mov     rax, qword ptr [rsp + S_E]
+        cmp     rdx, rax
+        jb      2f
+        lea     r11, [r13 + rax]
+        cmp     r11, r14
+        jb      3f                              /* open N run at block end: next block decides */
+2:      mov     r11, -1
+        bzhi    r11, r11, rcx
+        shlx    r11, r11, r10                   /* M: bytes of [s, er) */
+        mov     rax, qword ptr [rsp + S_CONT]
+        test    r11, rax
+        jnz     4f
+        cmp     rcx, 3
+        jbe     3f
+        imul    ebp, ecx, 0xAAAB
+        shr     ebp, 17
+        lea     ebp, [rbp + rbp*2]
+        sub     ecx, ebp                        /* r = run_bytes % 3 */
+        mov     ebp, 3
+        test    ecx, ecx
+        cmovz   ecx, ebp
+        add     r10, rcx
+5:      cmp     r10, rdx
+        jae     3f
+        bts     rsi, r10
+        add     r10, 3
+        jmp     5b
+4:      andn    r11, rax, r11                   /* non-ascii N atom starts in [s, er) */
+        popcnt  rcx, r11
+        cmp     rcx, 3
+        jbe     3f
+        imul    ebp, ecx, 0xAAAB
+        shr     ebp, 17
+        lea     ebp, [rbp + rbp*2]
+        sub     ecx, ebp                        /* r = cnt % 3 */
+        mov     ebp, 3
+        test    ecx, ecx
+        cmovz   ecx, ebp
+6:      blsr    r11, r11
+        dec     ecx
+        jnz     6b
+7:      test    r11, r11
+        jz      3f
+        tzcnt   rcx, r11
+        bts     rsi, rcx
+        blsr    r11, r11
+        blsr    r11, r11
+        blsr    r11, r11
+        jmp     7b
+3:      cmp     qword ptr [rsp + S_AH3], 0
+        jnz     1b
+L(o2_raon_ws):
+        andn    rbp, r9, r8                     /* S* */
+        jmp     L(ddone)
+#endif
 #else
         test    byte ptr [rsp + S_PARAM + 1], TOKS_TP_NL_CUT >> 8
         jz      1f
@@ -1136,6 +1271,16 @@ L(c_part):
         mov     rax, qword ptr [rsp + S_NNA]
         cmp     rcx, rax
         cmova   rcx, rax                        /* not past a deferred suffix's ' */
+#if !K3_DSV3
+        test    byte ptr [rsp + S_PARAM + 1], TOKS_TP_RAON >> 8
+        jz      1f
+        mov     rax, qword ptr [rsp + S_AH2]
+        cmp     rcx, rax
+        cmova   rcx, rax                        /* Raon: not past a trailing ' ' at e-1 */
+        cmp     rcx, 1
+        jbe     L(stuck)
+1:
+#endif
 #endif
         bzhi    rax, rsi, rcx                   /* B in [0, u] */
         lzcnt   rcx, rax

@@ -58,6 +58,7 @@ static int want_ok(uint32_t tmpl, uint32_t p, uint32_t cf)
         return (p & ~0x2E00u) <= 0x7Fu && (p & 3u) != 3u && ((p & 0x200u) == 0u || (p & 0x18u) <= 0x08u) &&
                ((p & TOKS_TP_MARK_L) == 0u || ((p & TOKS_TP_LPREFIX_ANY) != 0u && !marks)) && !han_tables;
     case TOKS_TMPL_O200K: {
+        if (p == TOKS_TP_RAON) { return (cf & TOKS_CLASSES_RAON) != 0u && !marks && !han_tables; }
         int contr_ok = (p & 3u) == 0u || (p & 3u) == 2u;
         int digits_ok = (p & 0x18u) == 0u || (p & 0x18u) == 0x08u;
         int other_ok = (p & ~(uint32_t)(0x19Bu | TOKS_TP_YOUTU)) == 0u;
