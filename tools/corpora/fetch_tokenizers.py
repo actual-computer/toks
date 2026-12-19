@@ -263,6 +263,16 @@ TRUNC = {
 for _k, (_u, _s) in TRUNC.items():
     TOKENIZERS[_k] = {"url": _u, "sha256": _s}
 
+# model.vocab ids with holes (docs/breadth.md §1.6): the hub's conversions of tiktoken's cl100k_base and o200k_base
+HOLES = {
+    "bpe-xenova-gpt4": ("https://huggingface.co/Xenova/gpt-4/resolve/1d9f1f1b1fae88c0e4df1dab0a397f8de6229075/tokenizer.json",
+        "239eb2359f79c38497476671aaa835e01fb43d42743c612a8514a0dfa2ac93a2"),
+    "bpe-xenova-gpt4o": ("https://huggingface.co/Xenova/gpt-4o/resolve/7956d98f2a83b2751a98ea7136fdf7fe6cf54e69/tokenizer.json",
+        "43a3ad4618a6a938f8c2614154ea10c31ad53a62d5683ae0b0e6133575cef07e"),
+}
+for _k, (_u, _s) in HOLES.items():
+    TOKENIZERS[_k] = {"url": _u, "sha256": _s}
+
 # the census's digits-gpt2 group (pre_tokenizer [Digits(individual_digits), ByteLevel(use_regex)]: kernels.md §3 A8),
 # one file per distinct tokenizer (docs/coverage.md section 8; EXAONE also needs NFKC)
 DIGITS = {
