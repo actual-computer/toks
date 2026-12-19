@@ -356,13 +356,21 @@ LLAMA_PRE = {
 for _k, (_u, _s) in LLAMA_PRE.items():
     TOKENIZERS[_k] = {"url": _u, "sha256": _s}
 
+# Replace normalizer steps over byte-level bpe (api.c run_gap): "[" + U+200C -> "[" and "<" + U+200C -> "<"
+REPLACE = {
+    "nemotron35-embed": ("https://huggingface.co/nvidia/Nemotron-3.5-Embed-1B-BF16/resolve/ab4d88adee8bd90a9435da5cc3c44088d9e9faa1/tokenizer.json",
+        "b78fc125e4896d169ab6683914ba1e9515eed36a65faffa2421d4cdb3061de02"),
+}
+for _k, (_u, _s) in REPLACE.items():
+    TOKENIZERS[_k] = {"url": _u, "sha256": _s}
+
 M1A = ("gpt2", "llama3")
 TARGETS = ("glm53", "o200k", "qwen38", "gemma4", "kimik3.tiktoken", "kimik3_tokenizer_config.json",
            "kimik3_tokenization_kimi.py", "kimik31.tiktoken", "kimik31_tokenizer_config.json",
            "kimik31_tokenization_kimi.py", "qwen1-72b.tiktoken", "qwen1-72b_tokenizer_config.json",
            "qwen1-72b_tokenization_qwen.py", "llama3", "llama31meta", "llama4", "nemotron3-4b", "nemo3nano30b",
            "nemotron3-omni", "nemonano2", "nemonano2vl", "minimaxt01", "minimaxm1", "minimaxm2", "minimaxm3",
-           "dsv3", "dsr1", "dsv31", "dsv32", "dsv4", "dsv41flash") + WORDPIECE + UNIGRAM + tuple(TRUNC) + tuple(DIGITS) + tuple(GENERIC) + tuple(LLAMA_PRE) + ("sarvam",)
+           "dsv3", "dsr1", "dsv31", "dsv32", "dsv4", "dsv41flash") + WORDPIECE + UNIGRAM + tuple(TRUNC) + tuple(DIGITS) + tuple(GENERIC) + tuple(LLAMA_PRE) + tuple(REPLACE) + ("sarvam",)
 
 
 def sha256_file(path: str) -> str:

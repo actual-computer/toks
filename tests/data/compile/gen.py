@@ -276,6 +276,13 @@ PAD = {"strategy": "BatchLongest", "direction": "Right", "pad_to_multiple_of": N
 
 REFUSE = [
     (-3, "normalizer NFD", mut(B, set_(["normalizer"], {"type": "NFD"}))),
+    # Replace steps load over byte-level bpe (tests/data/breadth replace) as short Strings that never grow, alone
+    (-3, "normalizer Replace Regex", mut(B, set_(["normalizer"], {"type": "Replace", "pattern": {"Regex": "a+"}, "content": "a"}))),
+    (-3, "normalizer Replace (byte-level bpe", mut(B, set_(["normalizer"], {"type": "Replace", "pattern": {"String": "a"}, "content": "bb"}))),
+    (-3, "normalizer Replace (byte-level bpe", mut(B, set_(["normalizer"], {"type": "Replace", "pattern": {"String": "123456789"}, "content": ""}))),
+    (-3, "normalizer Replace with NFC", mut(B, set_(["normalizer"], {"type": "Sequence", "normalizers": [{"type": "NFC"}, {"type": "Replace", "pattern": {"String": "ab"}, "content": "a"}]}))),
+    (-3, "normalizer Replace with an added token normalized=true", mut(B, lambda j: (j.update(normalizer={"type": "Replace", "pattern": {"String": "ab"}, "content": "a"}),
+                                                                             j["added_tokens"].append(added("<n>", 300, special=False, normalized=True))))),
     (-3, "normalizer Lowercase", mut(B, set_(["normalizer"], {"type": "Sequence", "normalizers": [{"type": "NFC"}, {"type": "Sequence", "normalizers": [{"type": "Lowercase"}]}]}))),
     (-3, "add_prefix_space=true", mut(A, set_(["pre_tokenizer", "add_prefix_space"], True))),
     (-3, "add_prefix_space=true", mut(B, set_(["pre_tokenizer", "pretokenizers", 1, "add_prefix_space"], True))),

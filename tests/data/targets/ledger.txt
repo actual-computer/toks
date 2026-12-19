@@ -75,6 +75,8 @@ xlnet          uni_xlnet        53fa8c1e443eda9cfc88c906d9181256e582638dbd5ac3ba
 llmjp3         uni_llmjp3       955dc1fa623fab38cc92a3f4ee172423ae6d73201c4207569bfdf5626bc733f0 compiles
 t5base         uni_t5base       d2acde0d8d71dd30a711834b07781b9c89feaac33fd332f60507699282740066 compiles
 flant5         uni_flant5       fe2ebbbbde2985be723e0ce18217853e4020c5e9d35bd07be2c27ab9d3ead57a compiles
+# Replace normalizer steps over byte-level bpe (nemotron 3.5 embed, the source of llama.cpp's nemotron-3.5-embed)
+nemotron-3.5-embed nemotron35-embed       b78fc125e4896d169ab6683914ba1e9515eed36a65faffa2421d4cdb3061de02 compiles
 # the census's truncation group (maintainer 2026-10-04): byte-level / spm files whose tokenizer.json sets truncation
 # and padding (Fixed, a multiple, BatchLongest), e.g. all-distilroberta-v1, gte-reranker-modernbert, jina v5 omni
 distilroberta  bpe-distilroberta 7a6751507c44ab383cc8ba8ab97cd857d35025ff1b29162b1690cc5e0c6030e9 compiles

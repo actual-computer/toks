@@ -14,8 +14,8 @@ invert, Removed + invert; cl100k or gpt-2 strings; ByteLevel use_regex), dropout
 BatchLongest, and a random post-processor (none, Template, Roberta, the Bert shape, Sequence[ByteLevel,
 Roberta]); K random texts each, made of the tokens' contents, their pieces and edge chars. A token set hf
 can panic on must be refused by toks (config.c); any other refusal is a failure.
-real: K texts for one tokenizer file (random edge texts around its added tokens and the chars whose bytes its
-vocab lacks + lines of the corpora).
+real: K texts for one tokenizer file (random edge texts around its added tokens, the chars whose bytes its
+vocab lacks, and its Replace normalizer's patterns + lines of the corpora).
 Every text runs in modes ALL, NONSPECIAL, NONE (+ ALL without the post-processor); ids must be equal.
 DRV is the toks driver (tests/driver/toks_driver.c built against the library). Prints counts, writes the
 first diffs, exits 1 on any.
@@ -195,6 +195,14 @@ def missing_chars(obj):
     return out
 
 
+def replace_strings(obj, contents):
+    """the String patterns of the file's Replace normalizer steps, alone, doubled, and spliced into the added tokens'
+    contents after each one's first char (nemotron 3.5 embed: "[" + U+200C + "INST]" is text, not the token)"""
+    n = obj.get("normalizer") or {}
+    pats = [s["pattern"]["String"] for s in (n.get("normalizers") or [n]) if s.get("type") == "Replace" and "String" in s.get("pattern", {})]
+    return [x for p in pats for x in [p, p + p, p[:1], p[1:]] + [p + c[1:] for c in contents[:40] if c[:1] == p[:1]]]
+
+
 def run_real(a, drv, st):
     lo, n = a.shard
     path = a.file
@@ -207,7 +215,8 @@ def run_real(a, drv, st):
     tok = O.load(path)
     drv.load(path)
     st.loaded += 1
-    contents = [t["content"] for t in obj.get("added_tokens") or []] + missing_chars(obj)
+    contents = [t["content"] for t in obj.get("added_tokens") or []]
+    contents = contents + missing_chars(obj) + replace_strings(obj, contents)
     lines = []
     for c in a.corpus or []:
         with open(c, encoding="utf-8", errors="replace") as f:

@@ -152,8 +152,8 @@ TOKS_API int64_t toks_scratch_init(const toks_ctx *ctx, void *scr, uint64_t byte
 TOKS_API int64_t toks_encode(const toks_ctx *ctx, const void *text, uint64_t len, uint32_t flags,
                              uint32_t *out, uint64_t cap, void *scr);
 
-/* the pieces the model sees, as end offsets into the caller's bytes; where a materializing normalizer (NFC)
- * changed the text, into its normalized form (SPEC §3.5). An added-token match is one piece; same capacity
+/* the pieces the model sees, as end offsets into the caller's bytes; where a materializing normalizer (NFC, a
+ * byte-level model's Replace) changed the text, into its normalized form (SPEC §3.5). An added-token match is one piece; same capacity
  * rule as toks_encode. A view for inspection: a piece end is not a cut point (to cut text, toks_split_points;
  * docs/usage.md "Cutting text"). */
 TOKS_API int64_t toks_pieces(const toks_ctx *ctx, const void *text, uint64_t len, uint32_t flags,

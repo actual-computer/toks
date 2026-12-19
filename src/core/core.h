@@ -317,6 +317,9 @@ typedef struct toks_dchain {
     const uint32_t *holes;         /* ids with no string at all (spm), or NULL */
 } toks_dchain;
 
+/* a byte-level Replace normalizer step: the String a[0, an) becomes b[0, bn), bn <= an (config.c, api.c run_gap) */
+typedef struct toks_rep { uint8_t a[8], b[8], an, bn; } toks_rep;
+
 struct toks_ctx {
     toks_tables t;                 /* the compiled tables (layout.h) */
     uint32_t     tier;             /* TOKS_TIER_*: the tier this context dispatches to */
@@ -374,6 +377,8 @@ struct toks_ctx {
     uint32_t     drop_unk, drop_fuse;   /* config.h: an unk for a dropped byte (id + 1), else 0 */
     uint32_t     drop_im;          /* 1: the file sets ignore_merges (hf looks a piece up whole, dropped bytes' chars
                                       included, before it drops them and merges: api.c run_drop) */
+    toks_rep     rep[4];           /* config.h: the normalizer's Replace steps on every text gap (api.c run_gap) */
+    uint32_t     n_rep;
 
     /* ---- the wordpiece lane (docs/algorithms/wordpiece.md §7, §8, §12; wp_api.c): appended ------------- */
     const struct toks_wp_tables *wp;   /* the WordPiece model + normalizer tables (in mem_wp), else NULL */

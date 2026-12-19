@@ -21,7 +21,7 @@
  * the region holds a piece with its dropped bytes removed, run_drop), else 0: none */
 static uint32_t scr_x(const toks_ctx *ctx)
 {
-    return ctx->nfc != 0u ? TOKS_NORM_X(ctx->nfc) : ctx->has_drop != 0u ? TOKS_NFC_X : 0u;
+    return ctx->nfc != 0u ? TOKS_NORM_X(ctx->nfc) : (ctx->has_drop | ctx->n_rep) != 0u ? TOKS_NFC_X : 0u;
 }
 
 /* the memo's bytes (core.h): wordpiece and unigram never use one, so their scratch has none */
@@ -331,11 +331,43 @@ static void run_units(const toks_ctx *ctx, toks_scratch *h, const uint8_t *seg, 
  * "NFC gaps"): its normalized length, or toks_norm's error. at_start: the gap begins at input offset 0 of a call
  * without TOKS_CONTINUATION (sentencepiece-style bpe's prefix goes to the unit at that offset, spm.h). A gap without a
  * hot byte of the form (K2) is left alone without a plan (toks_nfc_scan's first step); a memo hit never gets here. */
+/* hf's Replace steps (ctx->rep: String for String, never longer) over g[0, n), each over the last one's result as hf
+ * applies a Sequence: the new length, the text in buf from the first match on (rewritten in place there: a content
+ * never passes its pattern); n and nothing written when no pattern occurs */
+static uint64_t rep_run(const toks_ctx *ctx, const uint8_t *g, uint64_t n, uint8_t *buf, const uint8_t **out)
+{
+    const uint8_t *s = g;
+    for (uint32_t k = 0; k < ctx->n_rep; k++) {             /* bound: 4 steps */
+        const toks_rep *r = &ctx->rep[k];
+        uint64_t i = 0u, o = 0u;
+        while (i < n) {                                     /* bound: n (i advances >= 1) */
+            if (i + r->an <= n && s[i] == r->a[0] && memcmp(s + i, r->a, r->an) == 0) {
+                if (s == g) { memcpy(buf, g, (size_t)n); s = buf; }   /* the first match: o == i */
+                memcpy(buf + o, r->b, r->bn);
+                o += r->bn;
+                i += r->an;
+            } else {
+                if (s == buf) { buf[o] = buf[i]; }
+                o++, i++;
+            }
+        }
+        n = o;
+    }
+    *out = s;
+    return n;
+}
+
 static int64_t run_gap(const toks_ctx *ctx, toks_scratch *h, const uint8_t *g, uint64_t n, uint64_t nb,
                        uint32_t mode, emit *e, int ids, int at_start)
 {
     toks_nfc_plan pl;
     pl.d0 = n;
+    if (ctx->n_rep != 0u) {                             /* never with nfc or phase-1 tokens (config.c) */
+        const uint8_t *s;
+        uint64_t m = rep_run(ctx, g, n, toks_scr_p(h, (uint8_t *)(uintptr_t)h->base + h->off_bounce + toks_scr_bounce(toks_scr_tmax(h->max_len, scr_x(ctx)))), &s);
+        run_text(ctx, h, s, m, nb, e, ids, at_start);
+        return (int64_t)m;
+    }
     uint8_t hb = (ctx->nfc & TOKS_NS_COMPAT) != 0u ? TOKS_NFKC_HOT_BYTE : TOKS_NFC_HOT_BYTE;   /* gen/norm_nfc.h */
     if (ctx->nfc != 0u && toks_k2(g, 0u, n, hb) < n) { toks_nfc_plan_begin(&pl, ctx->nfc, g, n); }
     if (pl.d0 == n) {                                   /* nothing to normalize: in place, zero copies */
