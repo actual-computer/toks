@@ -55,7 +55,8 @@
 #define K3_TF_CJK TOKS_TF_CJK_D         /* U+4E00..U+9EFF atoms: Han letters */
 #define S_CJK    S_AH
 #else
-#define LOCALS_N 112
+#define S_DM     112            /* o200k block (PUNC_CUT): the ascii bytes 20-7E */
+#define LOCALS_N 128
 #define K3_TF_CJK TOKS_TF_CJK_B
 #define S_CJK    S_AB
 #endif
@@ -166,6 +167,12 @@
         orr     x10, x10, x6
         mvn     x10, x10
         str     x10, SLOT(S_DX)                 /* the ascii X bytes */
+#else
+        tst     x28, #TOKS_TP_PUNC_CUT
+        b.eq    97f
+        RANGE   x10, 0x20, 0x5F                 /* 20-7E (ascii PUNC) */
+        str     x10, SLOT(S_DM)
+97:
 #endif
 #else
         mov     x4, x11                         /* L */
@@ -694,7 +701,14 @@ L(classify):
         ldr     x1, SLOT(S_DX)
         lsr     x1, x1, x3
         str     x1, SLOT(S_DX)
-#elif !K3_O200K
+#elif K3_O200K
+        tst     x28, #TOKS_TP_PUNC_CUT
+        b.eq    98f
+        ldr     x1, SLOT(S_DM)
+        lsr     x1, x1, x3
+        str     x1, SLOT(S_DM)
+98:
+#else
         ldr     x1, SLOT(S_LF)
         lsr     x1, x1, x3
         str     x1, SLOT(S_LF)
@@ -767,6 +781,20 @@ L(blk_cut):                                     /* x1: the first atom the blocks
         orr     x1, x1, x5
         orr     x1, x1, x6
         bic     x2, x0, x1                      /* P */
+#if !K3_DSV3
+        tst     x28, #TOKS_TP_PUNC_CUT
+        b.eq    99f
+        ldr     x1, SLOT(S_DM)
+        and     x1, x1, x2                      /* ascii PUNC: P & [20..7E] */
+        bic     x2, x2, x1
+        ldr     x10, SLOT(S_AH)
+        orr     x10, x10, x1                    /* H = non-ascii PUNC | ascii PUNC */
+        str     x10, SLOT(S_AH)
+        ldr     x1, SLOT(S_NWN)
+        bic     x1, x1, x10, lsr #1             /* no O5 give-back before any PUNC atom */
+        str     x1, SLOT(S_NWN)
+99:
+#endif
         tst     x28, #TOKS_TP_NO_SLASH
         csel    x4, xzr, x4, ne
         orr     x4, x4, x7                      /* X: the tail's bytes, CR LF / (NO_SLASH: CR LF) */

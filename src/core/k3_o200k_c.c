@@ -65,6 +65,26 @@ static uint64_t toks_o2_case(const toks_tables *t, const uint8_t *text, uint64_t
     return 0;
 }
 
+/* TOKS_TP_PUNC_CUT (docs/templates/o200k.md §7): maximal is_punc run, or U+111C9's O1 piece inside it */
+static uint64_t toks_o2_punc_end(const toks_tables *t, const uint8_t *text, uint64_t len, uint64_t e,
+                                 uint8_t bc, uint8_t strip)
+{
+    const uint8_t hm = TOKS_C_HAN | TOKS_C_MARK;
+    int mk = (bc & TOKS_C_MARK) != 0u;
+    uint32_t cp, k;
+    if (!mk && e < len) {
+        uint8_t c = toks_k3_atom(t, text + e, len - e, &cp, &k, strip);
+        if ((c & hm) == hm) { mk = 1; } else if (!toks_k3_punc(cp, c)) { return e; }
+        e += k;
+    }
+    while (e < len) {                                   /* bound: len - e (>= 1 byte per atom) */
+        uint8_t c = toks_k3_atom(t, text + e, len - e, &cp, &k, strip);
+        if (mk ? (c & hm) != hm : !toks_k3_punc(cp, c)) { break; }
+        e += k;
+    }
+    return e;
+}
+
 uint64_t toks_k3_scan_o200k_c(const toks_tables *t, toks_k3_args *a)
 {
     const uint8_t *text = a->text;
@@ -73,7 +93,8 @@ uint64_t toks_k3_scan_o200k_c(const toks_tables *t, toks_k3_args *a)
     uint32_t contr = t->tmpl_params & TOKS_TP_CONTR_MASK;
     int digits1 = (t->tmpl_params & TOKS_TP_DIGITS_MASK) == TOKS_TP_DIGITS_1;
     int han = (t->tmpl_params & TOKS_TP_HAN) != 0u;
-    uint8_t strip = han ? (uint8_t)(TOKS_C_UPPER | TOKS_C_LOWER) : 0u;
+    int punc = (t->tmpl_params & TOKS_TP_PUNC_CUT) != 0u;
+    uint8_t strip = (han || punc) ? (uint8_t)(TOKS_C_UPPER | TOKS_C_LOWER) : 0u;
     uint8_t slash = (t->tmpl_params & TOKS_TP_NO_SLASH) != 0u ? 0x0Du : 0x2Fu;   /* '/' or a repeat of CR */
     uint64_t n = 0;
 
@@ -83,6 +104,8 @@ uint64_t toks_k3_scan_o200k_c(const toks_tables *t, toks_k3_args *a)
         uint8_t bb = (uint8_t)(bc & TOKS_C_BASE_MASK);
         uint64_t p1 = pos + k1;                         /* start of the second atom */
         uint64_t end = pos;
+        /* O0 Han (TOKS_TP_HAN) or PUNC region (TOKS_TP_PUNC_CUT) */
+        if (punc && toks_k3_punc(cp, bc)) { end = toks_o2_punc_end(t, text, len, p1, bc, strip); goto piece; }
         /* the second atom, decoded when c may be a prefix (P or WS): O1 and O3 consult it */
         uint32_t cp1 = 0, l1 = 0;
         uint8_t bc1 = 0, bb1 = 0xFFu;                   /* no second atom: matches no class */
@@ -91,7 +114,6 @@ uint64_t toks_k3_scan_o200k_c(const toks_tables *t, toks_k3_args *a)
             bb1 = (uint8_t)(bc1 & TOKS_C_BASE_MASK);
         }
 
-        /* O0 Han (TOKS_TP_HAN): the maximal run of Han atoms, whatever their base classes. */
         if (han && (bc & TOKS_C_HAN) != 0u) {
             end = toks_o2_flag_run(t, text, len, p1, TOKS_C_HAN, strip);
             goto piece;
@@ -129,12 +151,14 @@ uint64_t toks_k3_scan_o200k_c(const toks_tables *t, toks_k3_args *a)
 
         /* O3 punctuation: the maximal P run from c, or from c1 when c is U+0020 and c1 is P; then
          * the maximal run of CR, LF and '/' (ascii bytes are whole atoms). */
-        if (bb == TOKS_C_P) {
-            end = toks_k3_run(t, text, len, p1, TOKS_C_P, strip);
-        } else if (cp == 0x20u && bb1 == TOKS_C_P) {
-            end = toks_k3_run(t, text, len, p1 + l1, TOKS_C_P, strip);
-        } else {
-            goto ws;                                    /* c is WS or NL: O4/O5/O6 */
+        if (bb == TOKS_C_P) { end = p1; }
+        else if (cp == 0x20u && bb1 == TOKS_C_P && !(punc && toks_k3_punc(cp1, bc1))) { end = p1 + l1; }
+        else { goto ws; }                               /* c is WS or NL: O4/O5/O6 */
+        while (end < len) {                             /* bound: len - end; stop before any PUNC atom under punc */
+            uint32_t cpx, kx;
+            uint8_t bx = toks_k3_atom(t, text + end, len - end, &cpx, &kx, strip);
+            if ((bx & TOKS_C_BASE_MASK) != TOKS_C_P || (punc && toks_k3_punc(cpx, bx))) { break; }
+            end += kx;
         }
         while (end < len && (text[end] == 0x0Du || text[end] == 0x0Au || text[end] == slash)) {
             end++;                                      /* bound: len - end */
@@ -142,7 +166,7 @@ uint64_t toks_k3_scan_o200k_c(const toks_tables *t, toks_k3_args *a)
         goto piece;
 
 ws:
-        end = toks_k3_ws(t, text, len, pos, 1, strip, 0u);   /* O4/O5/O6 */
+        end = toks_k3_ws(t, text, len, pos, 1, strip, punc ? TOKS_TP_PUNC_CUT : 0u);   /* O4/O5/O6 */
 
 piece:
         /* unreachable while §3's rules hold (each ends past pos). It keeps the loop bound independent of them:

@@ -64,6 +64,13 @@ const toks_pattern TOKS_PATTERN_P20 = {
     TOKS_TP_CONTR_CI | TOKS_TP_LPREFIX_ANY | TOKS_TP_DIGITS_1 | TOKS_TP_PUNCT_NL | TOKS_TP_WS_NL | TOKS_TP_NL_CUT,
     TOKS_TMPL_CL100K, 0u };
 
+/* Falcon-H1: [Punctuation(Contiguous), Split(nemo), ByteLevel(use_regex false), Split("[0-9]")]: o200k with PUNC_CUT
+ * (the trailing Split("[0-9]") after ByteLevel is a no-op because nemo's \p{N} already isolates every ASCII digit
+ * and no other byte maps to '0'..'9'). */
+static const toks_pattern TOKS_PATTERN_PUNC_NEMO = {
+    NULL, TOKS_TP_CONTR_NONE | TOKS_TP_DIGITS_1 | TOKS_TP_NO_SLASH | TOKS_TP_PUNC_CUT,
+    TOKS_TMPL_O200K, TOKS_CLASSES_PUNC };
+
 /* kimi: tokenization_kimi.py's pat_str (its eight lines joined by '|'; tiktoken.c checks the file holds them) */
 const toks_pattern TOKS_PATTERN_KIMI = {
     "[\\p{Han}]+"
@@ -1036,6 +1043,12 @@ static int64_t bl_pretok(const jv *root, toks_config *cfg, toks_arena *ar, toks_
     }
     if (n == 2u && g[0].kind == TOKS_GS_DIGITS && g[0].beh == TOKS_GB_ISOLATED && z->kind == TOKS_GS_BYTELEVEL && z->lit) {
         cfg->pattern = &TOKS_PATTERN_DIGITS;
+        return 0;
+    }
+    if ((n == 3u || (n == 4u && re[3] != NULL && g[3].beh == TOKS_GB_ISOLATED && toks_jstr(re[3], "[0-9]"))) &&
+        g[0].kind == TOKS_GS_PUNCT && g[0].beh == TOKS_GB_CONTIGUOUS && re[1] != NULL && g[1].beh == TOKS_GB_ISOLATED &&
+        g[2].kind == TOKS_GS_BYTELEVEL && !g[2].lit && toks_jstr(re[1], TOKS_PATTERNS[5].regex)) {
+        cfg->pattern = &TOKS_PATTERN_PUNC_NEMO;
         return 0;
     }
     while (k + 1u < n && re[k] != NULL && (g[k].beh == TOKS_GB_ISOLATED || (n == 2u && g[k].beh == TOKS_GB_REMOVED && g[k].inv)) &&

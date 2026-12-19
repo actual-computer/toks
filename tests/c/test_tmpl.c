@@ -28,8 +28,8 @@ static long checks;
 
 #define CLS_BYTES (128u + 2u * 0x1100u + 0x1100u * 256u)
 
-static uint8_t BUF[4][CLS_BYTES];
-static toks_class_tables CT[4];                         /* [class_flags]: 0, MARKS, HAN, HAN | MARKS */
+static uint8_t BUF[5][CLS_BYTES];
+static toks_class_tables CT[5];                         /* [class_flags]: 0, MARKS, HAN, HAN | MARKS, PUNC */
 
 static void use(toks_tables *t, uint32_t tmpl, uint32_t params, const toks_class_tables *c)
 {
@@ -49,18 +49,21 @@ static void use(toks_tables *t, uint32_t tmpl, uint32_t params, const toks_class
 /* the rule, restated from the documents (not from compile.c) */
 static int want_ok(uint32_t tmpl, uint32_t p, uint32_t cf)
 {
-    int han_tables = (cf & TOKS_CLASSES_HAN) != 0u, marks = (cf & TOKS_CLASSES_MARKS_ARE_LETTERS) != 0u;
+    int han_tables = (cf & TOKS_CLASSES_HAN) != 0u, punc_tables = (cf & TOKS_CLASSES_PUNC) != 0u;
+    int marks = (cf & TOKS_CLASSES_MARKS_ARE_LETTERS) != 0u;
     switch (tmpl) {
     case TOKS_TMPL_NONE:
         return p == 0u;
     case TOKS_TMPL_CL100K:                  /* DIGIT_CUT (0x200) only with DIGITS_1 or 1_3 (kernels.md §3 A8); A9 A10 */
-        return (p & ~0xE00u) <= 0x7Fu && (p & 3u) != 3u && ((p & 0x200u) == 0u || (p & 0x18u) <= 0x08u) && !han_tables;
+        return (p & ~0xE00u) <= 0x7Fu && (p & 3u) != 3u && ((p & 0x200u) == 0u || (p & 0x18u) <= 0x08u) &&
+               !han_tables && !punc_tables;
     case TOKS_TMPL_O200K: {
         int contr_ok = (p & 3u) == 0u || (p & 3u) == 2u;
         int digits_ok = (p & 0x18u) == 0u || (p & 0x18u) == 0x08u;
-        int other_ok = (p & ~(uint32_t)0x19Bu) == 0u;     /* no LPREFIX_ANY, PUNCT_NL, WS_NL, nothing past 0x100 */
-        int han = (p & 0x80u) != 0u;
-        return contr_ok && digits_ok && other_ok && !marks && han == han_tables;
+        int other_ok = (p & ~(uint32_t)0x119Bu) == 0u;
+        int han = (p & 0x80u) != 0u, punc = (p & 0x1000u) != 0u;
+        int punc_ok = !punc || ((p & 0x82u) == 0u && (p & 0x100u) != 0u);
+        return contr_ok && digits_ok && other_ok && punc_ok && !marks && han == han_tables && punc == punc_tables;
     }
     default:
         return 0;
@@ -69,9 +72,9 @@ static int want_ok(uint32_t tmpl, uint32_t p, uint32_t cf)
 
 int main(void)
 {
-    static const uint32_t FLAGS[4] = { 0u, TOKS_CLASSES_MARKS_ARE_LETTERS, TOKS_CLASSES_HAN,
-                                       TOKS_CLASSES_HAN | TOKS_CLASSES_MARKS_ARE_LETTERS };
-    for (int i = 0; i < 4; i++) {
+    static const uint32_t FLAGS[5] = { 0u, TOKS_CLASSES_MARKS_ARE_LETTERS, TOKS_CLASSES_HAN,
+                                       TOKS_CLASSES_HAN | TOKS_CLASSES_MARKS_ARE_LETTERS, TOKS_CLASSES_PUNC };
+    for (int i = 0; i < 5; i++) {
         if (toks_classes_build(FLAGS[i], BUF[i], CLS_BYTES, &CT[i]) <= 0) { fprintf(stderr, "classes\n"); return 2; }
     }
     toks_tables t;
@@ -83,7 +86,7 @@ int main(void)
         uint32_t tm = tmpl == 4u ? 0xFFFFFFFFu : tmpl;
         for (uint32_t h = 0; h < sizeof HIGH / sizeof HIGH[0]; h++) {             /* bound: 7 */
             for (uint32_t p = 0; p < 0x200u; p++) {                               /* bound: 0x200 */
-                for (int c = 0; c < 4; c++) {                                     /* bound: 4 builds */
+                for (int c = 0; c < 5; c++) {                                     /* bound: 5 builds */
                     uint32_t params = p | HIGH[h];
                     use(&t, tm, params, &CT[c]);
                     const char *why = toks_tmpl_invalid(&t);
@@ -96,9 +99,8 @@ int main(void)
         }
     }
     /* the defined sets, counted: cl100k 96 params + 48 with DIGIT_CUT + 96 with NL_CUT + 96 with GB_SP x the 2 builds
-     * without the Han bit; o200k 16 params (8 with HAN on the Han build, 8 without on the plain one); none: params 0
-     * on any of the 4 builds */
-    CHECK(accepted == (96 + 48 + 96 + 96) * 2 + 16 + 4, "accepted %ld combinations", accepted);
+     * without bit 7; o200k 18 params (8 with HAN, 8 without, 2 with PUNC_CUT + NO_SLASH); none: params 0 on 5 builds */
+    CHECK(accepted == (96 + 48 + 96 + 96) * 2 + 18 + 5, "accepted %ld combinations", accepted);
 
     /* broken tables */
     use(&t, TOKS_TMPL_CL100K, 0x66u, NULL);
