@@ -212,6 +212,9 @@ passes, and the tests that read a real tokenizer file print SKIP.
 On Windows x86-64, `tools/win/build.cmd` builds the same library (`libtoks.lib`, `toks.dll`) and
 `tools/win/test.cmd` tests it. There's no prebuilt Windows bundle yet.
 
+Embedding toks in a CMake project, building it with MSVC or clang-cl, or building it for a CPU with no asm tier:
+`CMakeLists.txt` and [`docs/portable.md`](docs/portable.md). `make PORTABLE=1` builds the library from its C alone.
+
 ## Using it from Python
 
 ```python
@@ -295,7 +298,9 @@ reuses it across calls, which is where the piece caches and the segment memo pay
 | windows x86-64 | AVX2 | build with `tools/win/build.cmd` | not yet | AMD Ryzen AI MAX+ 395 |
 
 Every tier also has a portable C twin (`TOKS_TIER_SCALAR`) that gives identical output. The fastest tier your
-CPU supports is picked at load.
+CPU supports is picked at load. Everywhere else (another CPU, another OS, a compiler that cannot assemble the
+kernels, such as MSVC's) toks builds from that C alone: the portable configuration,
+[`docs/portable.md`](docs/portable.md). It needs a 64-bit little-endian target and a C11 compiler.
 
 ## How it works, briefly
 

@@ -12,6 +12,18 @@
 #  include <unistd.h>
 #endif
 
+#if defined(TOKS_PORTABLE)
+/* The abi checker is asm (abicheck_<isa>.S) for asm: a portable build has neither. Its callers still check their c
+ * functions through it, so here it is the call itself and reports nothing clobbered; every checked function takes
+ * two pointers (kernels.h: a kernel is (tables, args)). */
+uint64_t toks_abicheck_call(const void *fn, uint64_t a0, uint64_t a1, uint64_t *report)
+{
+    typedef uint64_t (*fn2)(const void *, void *);
+    *report = 0u;
+    return ((fn2)(uintptr_t)fn)((const void *)(uintptr_t)a0, (void *)(uintptr_t)a1);
+}
+#endif
+
 size_t guard_page_size(void)
 {
 #if defined(_WIN32)
