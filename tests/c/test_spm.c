@@ -242,7 +242,7 @@ static void cut_fuzz(const char *name, const toks_ctx *ctx, uint64_t seed)
 static const char *const FIXTURES[] = {
     "gemma4like", "llamalike", "mistrallike", "meta_always_split", "meta_never_split", "unk_fused", "unk_unfused",
     "no_unk_no_bf", "merge_order", "pm_order", "ignore_merges", "holes_nodec", "space_in_vocab", "replace_chain",
-    "norm_specials", "holes_added",
+    "norm_specials", "holes_added", "regex_noop_split",
 };
 
 static void fixtures(void)

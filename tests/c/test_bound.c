@@ -89,7 +89,7 @@ static const char *const CACHED[] = {
     "llama31meta", "llama4", "minimaxm1", "minimaxm2", "minimaxm3", "minimaxt01", "mistral-nemo",
     "mistral-small-2409", "mistral-v0.1", "mistral-v0.3", "modernbert", "nemo3nano30b", "nemonano2", "nemonano2vl",
     "nemotron3-4b", "nemotron3-omni", "o200k", "olmoe", "openai-community_gpt2", "openai_gpt-oss-20b", "phi3",
-    "phi3.5", "pythia", "pythia14m", "qwen3", "qwen38", "spm-otel-e4b", "tinyllama", "uni_albert", "uni_arctic2",
+    "phi3.5", "pythia", "pythia14m", "qwen3", "qwen38", "sarvam", "spm-otel-e4b", "tinyllama", "uni_albert", "uni_arctic2",
     "uni_bgem3", "uni_bgererank", "uni_flant5", "uni_llmjp3", "uni_llmjp4", "uni_me5large", "uni_me5small",
     "uni_mxbaixs", "uni_pmminilm", "uni_ruri3", "uni_t5base", "uni_xlnet", "unsloth_Llama-3.2-1B-Instruct",
     "wp-arctic-l", "wp-bert-base-uncased", "wp-bert-uncased", "wp-bge-base-ft", "wp-bge-small-zh", "wp-distiluse-ml",
