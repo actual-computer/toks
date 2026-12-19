@@ -1196,8 +1196,13 @@ L(blk_na):
         test    byte ptr [rsp + S_PARAM + 4], K3_TF_CJK
         jz      L(uni_done)
         mov     rdx, qword ptr [rsp + S_NWN]
-        and     rdx, r10                        /* 3-byte leads in those blocks: L, no lookup */
+        and     rdx, r10                        /* 3-byte leads in those blocks: L (bloom: P), no lookup */
         andn    r10, rdx, r10
+#if !K3_O200K
+        test    byte ptr [rsp + S_PARAM + 5], (TOKS_TF_BLOOM >> 8)
+        jz      L(uni_done)
+        xor     edx, edx                        /* bloom: those blocks are P (not L) */
+#endif
 L(uni_done):
         mov     rdi, qword ptr [rsp + S_STG1]
         mov     rbp, qword ptr [rsp + S_STG2]

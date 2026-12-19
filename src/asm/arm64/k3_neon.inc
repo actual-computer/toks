@@ -1442,6 +1442,8 @@ L(f3_next):
 L(f_done):
         add     x6, x0, x0, lsl #1              /* 2-byte letter atoms: lead and lead + 1 */
         orr     x4, x4, x6
+        tst     x28, #(TOKS_TF_BLOOM << 32)
+        csel    x2, xzr, x2, ne                 /* bloom: CJK leads are P (not L) */
         lsl     x6, x2, #3
         sub     x6, x6, x2                      /* 3-byte: lead .. lead + 2 */
         orr     x4, x4, x6

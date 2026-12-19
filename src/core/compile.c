@@ -39,7 +39,14 @@ int64_t toks_compile_cls_flags(const toks_tables *t)
                            (b == '!' || b == '(' || b == ')' || b == ',' || b == '.' || b == '?' || b == '|') ? TOKS_C_WS : TOKS_C_P;
             if (t->cls_ascii[b] != want) { return -1; }
         }
-        return TOKS_TF_BLOOM | (bn ? TOKS_TF_BLOOM_N : 0u);
+        static const uint32_t blo[2] = { 0x4E00u, 0xAC00u }, bhi[2] = { 0xA400u, 0xD700u };
+        int64_t f = TOKS_TF_BLOOM | (bn ? TOKS_TF_BLOOM_N : 0u) | TOKS_TF_CJK_L;
+        for (uint32_t r = 0; r < 2u && (f & TOKS_TF_CJK_L) != 0; r++) {
+            for (uint32_t cp = blo[r]; cp < bhi[r]; cp++) {
+                if (toks_cls_cp(t, cp) != TOKS_C_P) { f &= ~(int64_t)TOKS_TF_CJK_L; break; }
+            }
+        }
+        return f;
     }
     for (uint32_t cp = 0x4E00u; d && cp < 0x9F00u; cp++) {  /* bound: 20736 code points */
         if (toks_cls_cp(t, cp) != (uint8_t)(TOKS_C_L | TOKS_C_CJK)) { return 0; }
