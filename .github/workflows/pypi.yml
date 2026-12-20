@@ -96,6 +96,7 @@ jobs:
         env:
           PARITY_PY: "3.13"
           TOKS_PY_N: "200"
+          PYTEST_ADDOPTS: -rs                          # every skip with its reason, in the log
         run: sh python/build.sh 3.10 3.11 3.12 3.13 3.14
       - name: smoke install every wheel
         run: |

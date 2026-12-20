@@ -68,7 +68,7 @@ cp LICENSE NOTICE LICENSING.md THIRD_PARTY_NOTICES.md "$out/"
     echo "commit $commit"
     echo "target $os-$isa"
     echo "cc $($cc --version | head -1)"
-    echo "kernels $(tr -d '\r' < "$obj/have.txt")"
+    echo "kernels $(tr -d '\r' < "$obj/have.txt" | sed 's/^ *//')"
     # the .so's glibc floor: the newest symbol version it binds (libtoks.a binds none until it is linked)
     [ "$os" != linux ] || echo "glibc $(llvm-objdump -T "$obj/$so" | sed -n 's/.*GLIBC_\([0-9.]*\).*/\1/p' | sort -t. -k1,1n -k2,2n | tail -1)"
     [ "$os" != windows ] || grep '^imports ' "$obj/imports.txt" | tr -d '\r'
