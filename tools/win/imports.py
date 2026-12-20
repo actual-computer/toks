@@ -8,6 +8,8 @@ member by member, every .pyd and .dll in it) and exits 1 when a binary imports a
 without --allow: KERNEL32.dll and api-ms-win-core-synch-l1-2-0.dll (Windows' own api set for WaitOnAddress, since
 Windows 8: toks_par's threads wait on it) and nothing else: the libraries link the static C runtime, so no
 vcruntime, no ucrt and no clang runtime dll. --allow adds names; `python3*.dll` style patterns match with fnmatch, case-insensitively.
+A wheel must also hold no linker by-product (.pdb, .ilk, .lib, .exp): link.exe writes them beside a module when
+it is asked for debug information, and setuptools packs whatever sits in the package directory.
 llvm-objdump: beside clang in %TOKS_LLVM_BIN% (default %USERPROFILE%\.cache\toks-llvm\21.1.8\bin), else on PATH.
 The release bundle's MANIFEST and the wheel jobs carry these lines (tools/release.sh, docs/release.md).
 """
@@ -52,6 +54,10 @@ def main(argv):
                     names = [m for m in z.namelist() if m.lower().endswith((".pyd", ".dll"))]
                     if not names:
                         sys.exit(f"imports.py: no .pyd in {arg}")
+                    stray = [m for m in z.namelist() if m.lower().endswith((".pdb", ".ilk", ".lib", ".exp"))]
+                    if stray:
+                        print(f"imports {os.path.basename(arg)}: NOT ALLOWED in a wheel: {' '.join(stray)}")
+                        bad += 1
                     sub = os.path.join(tmp, str(n))
                     files = [(f"{os.path.basename(arg)}:{m}", z.extract(m, sub)) for m in names]
             for label, path in files:
@@ -60,7 +66,7 @@ def main(argv):
                 extra = [d for d in dlls if not any(fnmatch.fnmatch(d.lower(), a.lower()) for a in allow)]
                 print(f"imports {label}: {' '.join(dlls) or '(none)'}" + (f"   NOT ALLOWED: {' '.join(extra)}" if extra else ""))
                 bad += bool(extra)
-    print(f"imports.py: {n} binaries, {bad} with a dll outside {' '.join(allow)}")
+    print(f"imports.py: {n} binaries, {bad} findings (a dll outside {' '.join(allow)}; a wheel's linker by-products)")
     return 1 if bad else 0
 
 

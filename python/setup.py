@@ -82,7 +82,10 @@ class BuildExt(build_ext):
         os.makedirs(tmp, exist_ok=True)
         inc = dict.fromkeys(p for p in (sysconfig.get_path("include"), sysconfig.get_path("platinclude"),
                                         os.path.join(sys.base_prefix, "include")) if p)
-        cmd = [_win_clang(), *ext.extra_compile_args, "-D_CRT_SECURE_NO_WARNINGS", *(f"-I{d}" for d in ext.include_dirs),
+        # no -g flag at all, not even -g0: any of them makes clang's driver hand link.exe /debug, which writes a .pdb
+        # and an incremental-link .ilk beside the module (they ended up in the wheel) and pads the module itself
+        flags = [a for a in ext.extra_compile_args if not a.startswith("-g")]
+        cmd = [_win_clang(), *flags, "-D_CRT_SECURE_NO_WARNINGS", *(f"-I{d}" for d in ext.include_dirs),
                *(a for d in inc for a in ("-isystem", d)), "-shared", "-o", out, *ext.sources, lib,
                f"-L{os.path.join(sys.base_prefix, 'libs')}", f"-Wl,/implib:{os.path.join(tmp, 'module.lib')}"]
         print(" ".join(cmd), flush=True)
