@@ -58,7 +58,7 @@
 #include "core.h"
 #include "split.h"
 
-#include <stdatomic.h>
+#include "atomic.h"                        /* toks_a32 / toks_a64: C11 atomics, or cl's Interlocked intrinsics */
 #include <stdio.h>                         /* the cgroup files (toks_par_quota_cpus): /proc's report no size */
 
 #if defined(_WIN32)
@@ -109,8 +109,8 @@ extern int __ulock_wake(uint32_t op, void *addr, uint64_t wake_value);
 #define PAR_OVERFLOW   (-1000)             /* internal: a part's ids did not fit its slab */
 #define PAR_PART       UINT64_MAX          /* unit.b of a unit that is one part */
 
-typedef struct { _Alignas(PAR_LINE) _Atomic uint32_t v; } line32;
-typedef struct { _Alignas(PAR_LINE) _Atomic uint64_t v; } line64;
+typedef struct { _Alignas(PAR_LINE) toks_a32 v; } line32;
+typedef struct { _Alignas(PAR_LINE) toks_a64 v; } line64;
 
 #if defined(_WIN32)
 typedef HANDLE thr_t;
@@ -119,15 +119,15 @@ typedef pthread_t thr_t;
 #endif
 
 typedef struct slot {                      /* one participant; slot 0 is the calling thread */
-    _Alignas(PAR_LINE) _Atomic uint32_t word;   /* the job a worker is asked into: its own wait address */
-    _Atomic uint32_t asleep;               /* 1 while it waits in the kernel */
+    _Alignas(PAR_LINE) toks_a32 word;      /* the job a worker is asked into: its own wait address */
+    toks_a32 asleep;                       /* 1 while it waits in the kernel */
     _Alignas(PAR_LINE) uint8_t *scr;       /* toks_plat_arena'd, bound to the context */
     uint64_t scr_bytes;
     uint64_t scr_len;                      /* the longest text it holds */
     uint64_t t_join;                       /* when it joined its last job (ns) */
     uint64_t busy_ns, busy_bytes;          /* its timed encodes in that job */
     uint32_t grew;                         /* its scratch grew in that job (the job is no sample of the model) */
-    _Atomic uint32_t joined;               /* that job's number (written after t_join) */
+    toks_a32 joined;                       /* that job's number (written after t_join) */
     uint32_t was_asleep;                   /* the caller's note: asleep when the job asked it in */
     struct toks_par *par;
     uint32_t id;
@@ -142,7 +142,7 @@ typedef struct part {                      /* a split item's part */
     uint64_t nxt;                          /* its encoder's list of parts waiting to be placed */
     int64_t  cnt;                          /* its toks_encode result */
     uint32_t first;                        /* 1: the item's first part */
-    _Atomic uint32_t done;                 /* 1 once cnt and the ids are final */
+    toks_a32 done;                         /* 1 once cnt and the ids are final */
 } part;
 
 struct toks_par {
@@ -160,7 +160,7 @@ struct toks_par {
     uint32_t last_k;                       /* participants of the last call */
     uint32_t flags;                        /* the job's encode flags */
     uint32_t scr_flags;                    /* every participant's toks_scratch_init flags */
-    _Atomic uint64_t spin_ns;              /* an idle worker's spin before it sleeps: o_wake, bounded */
+    toks_a64 spin_ns;                      /* an idle worker's spin before it sleeps: o_wake, bounded */
     uint64_t c_ps;                         /* the model: encode ps per byte of the units (any participants) */
     uint64_t c_ser;                        /* and of the caller alone (timed serial calls) */
     uint64_t o_wake, o_join;               /* the model: what a worker costs a call, woken / spinning (ns) */
@@ -192,14 +192,7 @@ struct toks_par {
 
 /* ---- platform: relax, clock, sleep / wake on an address, threads, cpus ----------------------------------- */
 
-static void relax(void)
-{
-#if defined(__x86_64__) || defined(_M_X64)
-    __builtin_ia32_pause();
-#elif defined(__aarch64__) || defined(_M_ARM64)
-    __asm__ __volatile__("yield" ::: "memory");
-#endif
-}
+static void relax(void) { toks_cpu_relax(); }    /* compiler.h: pause / yield, nothing on an isa without one */
 
 static uint64_t now_ns(void)
 {
@@ -216,7 +209,7 @@ static uint64_t now_ns(void)
 #endif
 }
 
-static void addr_wait(_Atomic uint32_t *a, uint32_t v)   /* returns when *a != v, or spuriously */
+static void addr_wait(toks_a32 *a, uint32_t v)   /* returns when *a != v, or spuriously */
 {
 #if defined(__linux__)
     syscall(SYS_futex, (uint32_t *)a, FUTEX_WAIT_PRIVATE, v, NULL, NULL, 0);
@@ -230,7 +223,7 @@ static void addr_wait(_Atomic uint32_t *a, uint32_t v)   /* returns when *a != v
 #endif
 }
 
-static void addr_wake(_Atomic uint32_t *a)                /* the one thread waiting on a */
+static void addr_wake(toks_a32 *a)                /* the one thread waiting on a */
 {
 #if defined(__linux__)
     syscall(SYS_futex, (uint32_t *)a, FUTEX_WAKE_PRIVATE, 1, NULL, NULL, 0);
@@ -526,7 +519,7 @@ static void run_part(struct toks_par *p, slot *s, uint64_t i)
     }
     s->grew |= (uint32_t)grew;
     q->cnt = r;
-    atomic_store_explicit(&q->done, 1u, memory_order_release);
+    toks_a32_store_release(&q->done, 1u);
 }
 
 /* part i's ids from its slab to its item's out + at (clipped to cap); a first part is already there */
@@ -539,7 +532,7 @@ static void place(struct toks_par *p, uint64_t i, uint64_t at, int bad)
         if (m > it->cap - at) { m = it->cap - at; }
         toks_cpy(it->out + at, p->stage + q->slab, m * 4u);
     }
-    atomic_fetch_add_explicit(&p->fin.v, 1u, memory_order_release);
+    toks_a64_add_release(&p->fin.v, 1u);
 }
 
 /* a participant's view of the finished prefix of the parts: [0, k) done, sum = the ids of k's item's parts
@@ -551,7 +544,7 @@ static void advance(struct toks_par *p, cursor *c, uint64_t upto, int wait)
 {
     while (c->k < upto) {                  /* bound: n_parts; a wait lasts until another participant's part is done */
         part *q = &p->parts[c->k];
-        if (atomic_load_explicit(&q->done, memory_order_acquire) == 0u) {
+        if (toks_a32_load_acquire(&q->done) == 0u) {
             if (!wait) { return; }
             relax();
             continue;
@@ -571,12 +564,12 @@ static void run_job(struct toks_par *p, slot *s)
 {
     cursor c = { 0u, 0u, UINT64_MAX, UINT64_MAX, 0 };
     for (;;) {                             /* bound: n_units claims */
-        uint64_t u = atomic_fetch_add_explicit(&p->next.v, 1u, memory_order_relaxed);
+        uint64_t u = toks_a64_add_relaxed(&p->next.v, 1u);
         if (u >= p->n_units) { break; }
         const unit *x = &p->units[u];
         if (x->b != PAR_PART) {
             run_group(p, s, x->a, x->b);
-            atomic_fetch_add_explicit(&p->fin.v, 1u, memory_order_release);
+            toks_a64_add_release(&p->fin.v, 1u);
             continue;
         }
         uint64_t i = x->a;
@@ -617,7 +610,7 @@ static int64_t part_add(struct toks_par *p, uint64_t i, uint64_t a, uint64_t b, 
     q->first = (a == 0u);
     q->slab = *ids;
     q->cnt = 0;
-    atomic_store_explicit(&q->done, 0u, memory_order_relaxed);
+    toks_a32_store_relaxed(&q->done, 0u);
     if (a != 0u) { *ids += q->len + 4u; }   /* a slab holds b_j + 4 ids */
     p->units[p->n_units].a = p->n_parts;
     p->units[p->n_units].b = PAR_PART;
@@ -765,10 +758,10 @@ static uint32_t choose_k(const struct toks_par *p, uint64_t bytes, uint64_t now)
     if (kmax > p->n) { kmax = p->n; }
     if (p->eager) { return (uint32_t)kmax; }
     uint64_t c = c_dec(p), est = bytes / 1000u * c, delays = 0u;
-    int hot = p->t_last != 0u && now - p->t_last < atomic_load_explicit(&p->spin_ns, memory_order_relaxed);
+    int hot = p->t_last != 0u && now - p->t_last < toks_a64_load_relaxed(&p->spin_ns);
     uint32_t k = 1u;
     while (k < kmax) {                     /* bound: n */
-        int asleep = atomic_load_explicit(&p->slots[k].asleep, memory_order_relaxed) != 0u;
+        int asleep = toks_a32_load_relaxed(&p->slots[k].asleep) != 0u;
         delays += asleep && !hot ? p->o_wake : p->o_join;
         uint64_t all = est + extra(p, bytes, k + 1u, est, c) + delays;
         if (est / 1024u * 1024u < all / 1024u * PAR_EFF) { break; }
@@ -780,7 +773,7 @@ static uint32_t choose_k(const struct toks_par *p, uint64_t bytes, uint64_t now)
 static void set_spin(struct toks_par *p)
 {
     uint64_t v = p->lat_wake < PAR_SPIN_LO ? PAR_SPIN_LO : p->lat_wake > PAR_SPIN_HI ? PAR_SPIN_HI : p->lat_wake;
-    atomic_store_explicit(&p->spin_ns, v, memory_order_relaxed);
+    toks_a64_store_relaxed(&p->spin_ns, v);
 }
 
 /* after job q of k participants, planned from t0, its units finished at t_end: the encode cost; a sleeping
@@ -795,7 +788,7 @@ static void learn(struct toks_par *p, uint32_t k, uint32_t q, uint64_t t0, uint6
     for (uint32_t j = 0u; j < k; j++) {    /* bound: k */
         slot *s = &p->slots[j];
         if (j != 0u) {
-            int in = atomic_load_explicit(&s->joined, memory_order_acquire) == q && s->t_join >= p->t_go;
+            int in = toks_a32_load_acquire(&s->joined) == q && s->t_join >= p->t_go;
             uint64_t d = (in ? s->t_join : t_end) - p->t_go;
             if (s->was_asleep) { ewma(&p->lat_wake, d); }
             delays += d;
@@ -829,39 +822,39 @@ static void worker_loop(slot *s)
     struct toks_par *p = s->par;
     uint32_t seen = 0u;
     for (;;) {                             /* bound: one pass per job until quit */
-        uint32_t w = atomic_load_explicit(&s->word, memory_order_acquire);
+        uint32_t w = toks_a32_load_acquire(&s->word);
         if (w == seen) {
             uint64_t t0 = now_ns();
-            for (uint32_t i = 1u; (w = atomic_load_explicit(&s->word, memory_order_acquire)) == seen; i++) {
+            for (uint32_t i = 1u; (w = toks_a32_load_acquire(&s->word)) == seen; i++) {
                 relax();                   /* spin: a busy caller's next job starts without a wake */
-                if ((i & 63u) != 0u || now_ns() - t0 < atomic_load_explicit(&p->spin_ns, memory_order_relaxed)) {
+                if ((i & 63u) != 0u || now_ns() - t0 < toks_a64_load_relaxed(&p->spin_ns)) {
                     continue;              /* (re-read: create's calibration ends a spin early) */
                 }
-                atomic_store(&s->asleep, 1u);
-                while ((w = atomic_load(&s->word)) == seen) { addr_wait(&s->word, seen); }   /* bound: until asked */
-                atomic_store(&s->asleep, 0u);
+                toks_a32_store(&s->asleep, 1u);
+                while ((w = toks_a32_load(&s->word)) == seen) { addr_wait(&s->word, seen); }   /* bound: until asked */
+                toks_a32_store(&s->asleep, 0u);
                 break;
             }
         }
         seen = w;
-        if (atomic_load(&p->quit.v) != 0u) { return; }
-        atomic_fetch_add(&p->active.v, 1u);
-        if (atomic_load(&p->open.v) != 0u && atomic_load(&p->seq.v) == w) {
+        if (toks_a32_load(&p->quit.v) != 0u) { return; }
+        toks_a32_add(&p->active.v, 1u);
+        if (toks_a32_load(&p->open.v) != 0u && toks_a32_load(&p->seq.v) == w) {
             s->t_join = now_ns();
             s->busy_ns = 0u;
             s->busy_bytes = 0u;
             s->grew = 0u;
-            atomic_store_explicit(&s->joined, w, memory_order_release);
+            toks_a32_store_release(&s->joined, w);
             run_job(p, s);
         }
-        atomic_fetch_sub(&p->active.v, 1u);
+        toks_a32_sub(&p->active.v, 1u);
     }
 }
 
 static void lock(struct toks_par *p)
 {
     uint32_t z = 0u;
-    while (!atomic_compare_exchange_weak(&p->busy.v, &z, 1u)) {   /* bound: until the other call returns */
+    while (!toks_a32_cas_weak(&p->busy.v, &z, 1u)) {   /* bound: until the other call returns */
         z = 0u;
 #if defined(_WIN32)
         SwitchToThread();
@@ -871,22 +864,22 @@ static void lock(struct toks_par *p)
     }
 }
 
-static void unlock(struct toks_par *p) { atomic_store(&p->busy.v, 0u); }
+static void unlock(struct toks_par *p) { toks_a32_store(&p->busy.v, 0u); }
 
 /* opens job q to workers 1 .. k - 1: exactly the workers it takes, each woken on its own word if asleep */
 static uint32_t open_job(struct toks_par *p, uint32_t k)
 {
-    uint32_t q = atomic_load(&p->seq.v) + 1u;
+    uint32_t q = toks_a32_load(&p->seq.v) + 1u;
     if (q == 0u) { q = 1u; }               /* words start at 0: a job's number is never 0 */
-    atomic_store_explicit(&p->next.v, 0u, memory_order_relaxed);
-    atomic_store_explicit(&p->fin.v, 0u, memory_order_relaxed);
-    atomic_store(&p->seq.v, q);
-    atomic_store(&p->open.v, 1u);
+    toks_a64_store_relaxed(&p->next.v, 0u);
+    toks_a64_store_relaxed(&p->fin.v, 0u);
+    toks_a32_store(&p->seq.v, q);
+    toks_a32_store(&p->open.v, 1u);
     p->t_go = now_ns();
     for (uint32_t j = 1u; j < k; j++) {    /* bound: k */
         slot *s = &p->slots[j];
-        atomic_store(&s->word, q);
-        s->was_asleep = atomic_load(&s->asleep);
+        toks_a32_store(&s->word, q);
+        s->was_asleep = toks_a32_load(&s->asleep);
         if (s->was_asleep != 0u) { addr_wake(&s->word); }
     }
     return q;
@@ -894,8 +887,8 @@ static uint32_t open_job(struct toks_par *p, uint32_t k)
 
 static void close_job(struct toks_par *p)
 {
-    atomic_store(&p->open.v, 0u);
-    while (atomic_load(&p->active.v) != 0u) { relax(); }    /* stragglers leave before the job is rewritten */
+    toks_a32_store(&p->open.v, 0u);
+    while (toks_a32_load(&p->active.v) != 0u) { relax(); }    /* stragglers leave before the job is rewritten */
 }
 
 /* the planned job (planning began at t0) on participants 0 .. k - 1, this thread being 0, until every unit is
@@ -908,7 +901,7 @@ static void dispatch(struct toks_par *p, uint32_t k, uint64_t t0)
     s0->grew = 0u;
     uint32_t q = open_job(p, k);
     run_job(p, s0);
-    while (atomic_load_explicit(&p->fin.v, memory_order_acquire) < p->n_units) { relax(); }   /* bound: the job */
+    while (toks_a64_load_acquire(&p->fin.v) < p->n_units) { relax(); }   /* bound: the job */
     uint64_t t_end = now_ns();
     close_job(p);
     learn(p, k, q, t0, t_end);
@@ -923,11 +916,11 @@ static void calibrate(struct toks_par *p)
 {
     uint64_t wake = 0u, join = UINT64_MAX;
     for (uint32_t r = 0u; r < 6u; r++) {   /* bound: 6 pings */
-        atomic_store_explicit(&p->spin_ns, r < 4u ? 20000000u : 0u, memory_order_relaxed);
+        toks_a64_store_relaxed(&p->spin_ns, r < 4u ? 20000000u : 0u);
         if (r >= 4u) {
             uint64_t t = now_ns();
             for (uint32_t j = 1u; j < p->n && now_ns() - t < 20000000u; ) {   /* bound: 20 ms */
-                if (atomic_load(&p->slots[j].asleep) != 0u) { j++; } else { relax(); }
+                if (toks_a32_load(&p->slots[j].asleep) != 0u) { j++; } else { relax(); }
             }
             for (t = now_ns(); now_ns() - t < 2000000u; ) { relax(); }   /* bound: 2 ms, deep in the kernel */
         }
@@ -936,8 +929,8 @@ static void calibrate(struct toks_par *p)
         uint64_t t = p->t_go, sum = 0u, cnt = 0u;
         for (uint32_t j = 1u; j < p->n; j++) {   /* bound: n - 1 workers, 20 ms */
             slot *s = &p->slots[j];
-            while (atomic_load_explicit(&s->joined, memory_order_acquire) != q && now_ns() - t < 20000000u) { relax(); }
-            if (atomic_load_explicit(&s->joined, memory_order_acquire) == q && s->t_join >= t) {
+            while (toks_a32_load_acquire(&s->joined) != q && now_ns() - t < 20000000u) { relax(); }
+            if (toks_a32_load_acquire(&s->joined) == q && s->t_join >= t) {
                 sum += s->t_join - t;
                 cnt++;
             }
@@ -1029,7 +1022,7 @@ int64_t toks_par_create(toks_par **out, const toks_ctx *ctx, uint32_t n_threads,
     p->eps = PAR_EPS0;
     p->o_wake = p->lat_wake = p->wake0 = PAR_WAKE0;
     p->o_join = p->join0 = PAR_JOIN0;
-    atomic_store(&p->spin_ns, (uint64_t)PAR_WAKE0);
+    toks_a64_store(&p->spin_ns, (uint64_t)PAR_WAKE0);
     char ev[8];
     p->eager = toks_plat_getenv("TOKS_PAR_EAGER", ev, sizeof ev) == 1 && ev[0] == '1';
     for (uint32_t i = 0u; i < n; i++) {    /* bound: n */
@@ -1051,9 +1044,9 @@ int64_t toks_par_create(toks_par **out, const toks_ctx *ctx, uint32_t n_threads,
 void toks_par_destroy(toks_par *p)
 {
     if (p == NULL) { return; }
-    atomic_store(&p->quit.v, 1u);
+    toks_a32_store(&p->quit.v, 1u);
     for (uint32_t i = 1u; i < p->n; i++) {     /* bound: n - 1 */
-        atomic_fetch_add(&p->slots[i].word, 1u);
+        toks_a32_add(&p->slots[i].word, 1u);
         addr_wake(&p->slots[i].word);
     }
     for (uint32_t i = 1u; i < p->n; i++) { thr_join(p->thr[i - 1u]); }   /* bound: n - 1 */

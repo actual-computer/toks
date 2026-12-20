@@ -610,8 +610,8 @@ static void piece_close(seg *g)
         } else {
             bpe_key k = uni_key(g->p_virt, g->text + g->p_s, l, g->tlen - g->p_s);
             uint32_t h = toks_spm_whash(k.lo, k.hi);
-            if (c->cache != NULL) { __builtin_prefetch(c->cache + ((uint64_t)h & c->cache_mask) * TOKS_BUCKET); }
-            if (u->words != NULL) { __builtin_prefetch(u->words + ((uint64_t)h & u->words_mask) * TOKS_BUCKET); }
+            if (c->cache != NULL) { toks_prefetch(c->cache + ((uint64_t)h & c->cache_mask) * TOKS_BUCKET); }
+            if (u->words != NULL) { toks_prefetch(u->words + ((uint64_t)h & u->words_mask) * TOKS_BUCKET); }
             uint32_t j = g->qn++;
             g->q[j].b = g->text + g->p_s;
             g->q[j].l = l;

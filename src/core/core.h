@@ -6,6 +6,7 @@
 #include <stdint.h>
 
 #include "toks.h"
+#include "compiler.h"   /* src/platform: inlining, bit scans, prefetch, per compiler; the targets refused */
 #include "layout.h"
 
 /* rationale: docs/notes/c-core.md §core.h.2 */
@@ -186,6 +187,16 @@ static inline uint32_t toks_utf8_len(const uint8_t *p, uint64_t avail)
     return 4u;
 }
 
+/* ByteLevel piece alignment (hf offsets): a byte cut inside a valid UTF-8 char ends at that char's end */
+static inline uint64_t toks_utf8_char_end(const uint8_t *t, uint64_t len, uint64_t e)
+{
+    if (e >= len || (t[e] & 0xC0u) != 0x80u) { return e; }
+    uint64_t s = e - 1u;
+    while (s > 0u && e - s < 3u && (t[s] & 0xC0u) == 0x80u) { s--; }   /* bound: 3 */
+    uint32_t k = toks_utf8_len(t + s, len - s);
+    return (k != 0u && s + k > e) ? s + k : e;
+}
+
 /* one more byte of a utf-8 run (unicode §3.9 table 3-7): 0 when no extension of the bytes so far is
  * well-formed; need = the continuation bytes the last char still needs, [lo, hi] the next byte's range */
 typedef struct toks_u8 { uint32_t need; uint8_t lo, hi; } toks_u8;
@@ -317,6 +328,9 @@ typedef struct toks_dchain {
     const uint32_t *holes;         /* ids with no string at all (spm), or NULL */
 } toks_dchain;
 
+/* a byte-level Replace normalizer step: the String a[0, an) becomes b[0, bn), bn <= an (config.c, api.c run_gap) */
+typedef struct toks_rep { uint8_t a[8], b[8], an, bn; } toks_rep;
+
 struct toks_ctx {
     toks_tables t;                 /* the compiled tables (layout.h) */
     uint32_t     tier;             /* TOKS_TIER_*: the tier this context dispatches to */
@@ -372,6 +386,11 @@ struct toks_ctx {
                                       the scratch then has the norm region whatever nfc says (api.c) */
     uint8_t      drop[32];         /* the dropped bytes: bit b & 7 of drop[b >> 3] */
     uint32_t     drop_unk, drop_fuse;   /* config.h: an unk for a dropped byte (id + 1), else 0 */
+    uint32_t     drop_im;          /* 1: the file sets ignore_merges (hf looks a piece up whole, dropped bytes' chars
+                                      included, before it drops them and merges: api.c run_drop) */
+    toks_rep     rep[4];           /* config.h: the normalizer's Replace steps on every text gap (api.c run_gap) */
+    uint32_t     n_rep;
+    uint32_t     bdig;             /* config.h: post-ByteLevel Digits pass (api.c), 0 none */
 
     /* ---- the wordpiece lane (docs/algorithms/wordpiece.md §7, §8, §12; wp_api.c): appended ------------- */
     const struct toks_wp_tables *wp;   /* the WordPiece model + normalizer tables (in mem_wp), else NULL */
@@ -690,7 +709,13 @@ uint32_t toks_reach_certify(const struct toks_config *cfg);   /* reach.c: SPEC �
 void     toks_gen_run(const struct toks_ctx *ctx, toks_scratch *h, const uint8_t *seg, uint64_t len, uint64_t base,
                       toks_emit *e, int ids);
 /* one round of consecutive pieces seg[pos, ends[0]), [ends[0], ends[1]), .. (n >= 1): their ends (base + end) or
- * their ids (api.c: K5, or the dropped-byte path) */
+ * their ids (api.c: K5, or gen.c's dropped-byte / post-ByteLevel digit passes, kept out of line from api.c) */
+void     toks_k5_run(const struct toks_ctx *ctx, toks_scratch *h, const uint8_t *text, uint64_t len,
+                     const uint32_t *ends, uint64_t n, uint64_t start, toks_emit *e);
+void     toks_run_drop(const struct toks_ctx *ctx, toks_scratch *h, const uint8_t *seg, uint64_t len, uint64_t pos,
+                       const uint32_t *ends, uint64_t n, toks_emit *e);
+void     toks_run_bdig(const struct toks_ctx *ctx, toks_scratch *h, const uint8_t *seg, uint64_t len, uint64_t pos,
+                       const uint32_t *ends, uint64_t n, uint64_t base, toks_emit *e, int ids);
 void     toks_round(const struct toks_ctx *ctx, toks_scratch *h, const uint8_t *seg, uint64_t len, uint64_t pos,
                     const uint32_t *ends, uint64_t n, uint64_t base, toks_emit *e, int ids);
 void    toks_sha256(const uint8_t *data, uint64_t len, uint8_t out[32]);

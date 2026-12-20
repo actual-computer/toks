@@ -1,6 +1,8 @@
 refuse_regex_replace.json	normalizer Replace Regex
 refuse_cutting_split.json	pre_tokenizer Split (one that can cut)
-refuse_bytelevel.json	normalizer Replace
+refuse_regex_split.json	pre_tokenizer Split (one that can cut)
+refuse_regex_split_meta.json	pre_tokenizer Split (one that can cut)
+refuse_bytelevel.json	normalizer Replace (byte-level bpe: at most 4, a String of 1..8 bytes for one no longer)
 refuse_strip_stop.json	decoder Strip stop > 0
 refuse_first_after_norm.json	Metaspace prepend_scheme first after a normalizer
 refuse_nfc.json	normalizer NFC

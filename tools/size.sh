@@ -18,7 +18,10 @@ row() {   # label value budget unit (lines are reported, not gated)
 lines() { cat "$@" 2>/dev/null | grep -v -E '^[[:space:]]*$' | grep -v -E '^[[:space:]]*(//|/\*|\*|;)' | wc -l | tr -d ' '; }
 
 echo "size (SPEC T10; code lines, docs/design.md d18):"
-row "c core (src/core, src/platform)" "$(lines src/core/* src/platform/*)" 14000 lines
+# c core cap: 14000 -> 14610 on 2026-12-19, for 0.4.1 (the tree is at 14605). The 605 lines bought: compiled
+# NEON + AVX2 paths for 24 families that ran on the generic engine (523), cl / clang-cl and the portable
+# configuration (89), five loader fixes (84). A cap rises only by what a measured change needs.
+row "c core (src/core, src/platform)" "$(lines src/core/* src/platform/*)" 14610 lines
 row "toks_par (src/par)" "$(lines src/par/*)" 1500 lines
 for isa in arm64 x86_64; do
     row "asm $isa (src/asm/$isa)" "$(lines src/asm/$isa/*)" 5000 lines

@@ -276,6 +276,13 @@ PAD = {"strategy": "BatchLongest", "direction": "Right", "pad_to_multiple_of": N
 
 REFUSE = [
     (-3, "normalizer NFD", mut(B, set_(["normalizer"], {"type": "NFD"}))),
+    # Replace steps load over byte-level bpe (tests/data/breadth replace) as short Strings that never grow, alone
+    (-3, "normalizer Replace Regex", mut(B, set_(["normalizer"], {"type": "Replace", "pattern": {"Regex": "a+"}, "content": "a"}))),
+    (-3, "normalizer Replace (byte-level bpe", mut(B, set_(["normalizer"], {"type": "Replace", "pattern": {"String": "a"}, "content": "bb"}))),
+    (-3, "normalizer Replace (byte-level bpe", mut(B, set_(["normalizer"], {"type": "Replace", "pattern": {"String": "123456789"}, "content": ""}))),
+    (-3, "normalizer Replace with NFC", mut(B, set_(["normalizer"], {"type": "Sequence", "normalizers": [{"type": "NFC"}, {"type": "Replace", "pattern": {"String": "ab"}, "content": "a"}]}))),
+    (-3, "normalizer Replace with an added token normalized=true", mut(B, lambda j: (j.update(normalizer={"type": "Replace", "pattern": {"String": "ab"}, "content": "a"}),
+                                                                             j["added_tokens"].append(added("<n>", 300, special=False, normalized=True))))),
     (-3, "normalizer Lowercase", mut(B, set_(["normalizer"], {"type": "Sequence", "normalizers": [{"type": "NFC"}, {"type": "Sequence", "normalizers": [{"type": "Lowercase"}]}]}))),
     (-3, "add_prefix_space=true", mut(A, set_(["pre_tokenizer", "add_prefix_space"], True))),
     (-3, "add_prefix_space=true", mut(B, set_(["pre_tokenizer", "pretokenizers", 1, "add_prefix_space"], True))),
@@ -291,6 +298,8 @@ REFUSE = [
     (-3, "Split regex: one that matches the empty string", mut(B, set_(RX0, "a*|b"))),
     (-3, "Split regex: a possessive quantifier beyond one class", mut(B, set_(RX0, "(?:ab)++"))),
     (-3, "Split regex: a lookahead inside a lookahead", mut(B, set_(RX0, "a(?=b(?!c))"))),
+    # a possessive quantifier compiles to a lookahead of its own: inside a lookahead it is refused like one
+    (-3, "Split regex: a lookahead inside a lookahead", mut(B, set_(RX0, "x(?=y++z)"))),
     (-3, "Split regex: class intersection", mut(B, set_(RX0, "[a-z&&[^aeiou]]+"))),
     (-3, "Split regex: (?i) beyond ascii letters", mut(B, set_(RX0, "(?i:\u00e9)"))),
     (-3, "Split regex: a quantifier on an assertion or on a quantifier", mut(B, set_(RX0, "a{2}{3}"))),
@@ -299,7 +308,9 @@ REFUSE = [
     (-3, "decoder Strip", mut(B, set_(["decoder"], {"type": "Sequence", "decoders": [bytelevel(), {"type": "Strip", "content": " ", "start": 1, "stop": 0}]}))),
     (-3, "decoder Fuse", mut(B, set_(["decoder"], {"type": "Fuse"}))),
     (-3, "without ByteLevel", mut(fixture_dsv3style, set_(["pre_tokenizer", "pretokenizers", 3], split(CL100K)))),
-    (-3, "lacks byte-level alphabet chars (under ignore_merges)", mut(B, lambda j: renumber(j, alpha([0x41])))),
+    # under ignore_merges a missing char loads without an unk_token (tests/data/breadth drop_im), not with one
+    (-3, "lacks byte-level alphabet chars (under ignore_merges, with unk_token)", mut(B, lambda j: (renumber(j, alpha([0x41])),
+                                                                                           j["model"].update(unk_token="h")))),
     (-3, "lacks byte-level alphabet chars (with byte_fallback)", mut(B, lambda j: (renumber(j, alpha([0x41])),
                                                                              j["model"].update(ignore_merges=False, byte_fallback=True)))),
     (-3, "unk_token not in model.vocab", mut(B, lambda j: (renumber(j, alpha([0x41])),
@@ -317,7 +328,8 @@ REFUSE = [
     (-3, "continuing_subword_prefix", mut(B, set_(["model", "continuing_subword_prefix"], "##"))),
     (-3, "end_of_word_suffix", mut(B, set_(["model", "end_of_word_suffix"], "</w>"))),
     (-3, "dropout", mut(B, set_(["model", "dropout"], 0.1))),
-    (-3, "not dense", mut(B, lambda j: j["model"]["vocab"].update({"hello": 300}))),
+    # id holes load (tests/data/breadth holes) unless an added token is outside the vocab: hf numbers it into them
+    (-3, "id holes with an added token outside model.vocab", mut(B, lambda j: j["model"]["vocab"].update({"hello": 300}))),
     (-9, "TOKS_MAX_ADDED_BYTES", mut(B, lambda j: j["added_tokens"].append(added("<" + "x" * 300 + ">", 400)))),
     (-2, "added_tokens entry fields", mut(B, set_(["added_tokens", 0, "special"], DEL))),
     (-2, "ByteLevel fields", mut(A, set_(["pre_tokenizer", "add_prefix_space"], DEL))),

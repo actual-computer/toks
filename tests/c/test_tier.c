@@ -41,21 +41,30 @@ static const wired KERNELS[] = {
     W("k3_cl100k_neon", TOKS_HAVE_K3_CL100K_NEON, TOKS_TIER_NEON),
     W("k3_o200k_neon", TOKS_HAVE_K3_O200K_NEON, TOKS_TIER_NEON),
     W("k3_dsv3_neon", TOKS_HAVE_K3_DSV3_NEON, TOKS_TIER_NEON),
+    W("k3_dsc_neon", TOKS_HAVE_K3_DSC_NEON, TOKS_TIER_NEON),
     W("k5_neon", TOKS_HAVE_K5_NEON, TOKS_TIER_NEON),
     W("k7_spm_neon", TOKS_HAVE_K7_SPM_NEON, TOKS_TIER_NEON),
     W("k1_avx2", TOKS_HAVE_K1_AVX2, TOKS_TIER_AVX2),
     W("k3_cl100k_avx2", TOKS_HAVE_K3_CL100K_AVX2, TOKS_TIER_AVX2),
     W("k3_o200k_avx2", TOKS_HAVE_K3_O200K_AVX2, TOKS_TIER_AVX2),
     W("k3_dsv3_avx2", TOKS_HAVE_K3_DSV3_AVX2, TOKS_TIER_AVX2),
+    W("k3_dsc_avx2", TOKS_HAVE_K3_DSC_AVX2, TOKS_TIER_AVX2),
     W("k5_avx2", TOKS_HAVE_K5_AVX2, TOKS_TIER_AVX2),
     W("k7_spm_avx2", TOKS_HAVE_K7_SPM_AVX2, TOKS_TIER_AVX2),
     W("k1_avx512", TOKS_HAVE_K1_AVX512, TOKS_TIER_AVX512),
     W("k3_cl100k_avx512", TOKS_HAVE_K3_CL100K_AVX512, TOKS_TIER_AVX512),
     W("k3_o200k_avx512", TOKS_HAVE_K3_O200K_AVX512, TOKS_TIER_AVX512),
     W("k3_dsv3_avx512", TOKS_HAVE_K3_DSV3_AVX512, TOKS_TIER_AVX512),
+    W("k3_dsc_avx512", TOKS_HAVE_K3_DSC_AVX512, TOKS_TIER_AVX512),
     W("k5_avx512", TOKS_HAVE_K5_AVX512, TOKS_TIER_AVX512),
 };
 #define N_KERNELS (sizeof KERNELS / sizeof KERNELS[0])
+
+/* a portable build (docs/portable.md) has no asm source by definition, whoever builds it: the empty list, so the
+ * wiring is checked there too (no TOKS_HAVE_<KERNEL> may be set) */
+#if defined(TOKS_PORTABLE) && !defined(TOKS_ASM_SOURCES)
+#define TOKS_ASM_SOURCES ""
+#endif
 
 static int built[5];             /* per tier: one of its own dispatched kernels is in the build */
 static char src[64][48];         /* the build's asm sources, without .S */

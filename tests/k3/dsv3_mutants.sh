@@ -22,7 +22,7 @@ open(p, "w").write(s)
 EOF
   [ $? -eq 0 ] || { echo "m$i: pattern not found"; return; }
   ( cd "$d" && clang -std=c17 -O1 -fno-strict-aliasing -fwrapv -w -Iinclude -Isrc/core -Isrc/platform -Itests/common \
-      -o t tests/c/test_k3_dsv3.c src/core/k3_dsv3_c.c src/core/classes.c src/gen/ucd_flags.c src/gen/han_ranges.c tests/common/guard.c \
+      -o t tests/c/test_k3_dsv3.c src/core/k3_dsv3_c.c src/core/classes.c src/gen/ucd_flags.c src/gen/han_ranges.c src/gen/dsc_tables.c tests/common/guard.c \
       tests/common/abicheck_$(uname -m | sed -e s/aarch64/arm64/ -e s/amd64/x86_64/).S "$LIB" -lpthread 2> build.log ) ||
       { echo "m$i: BUILD FAILED ($1: $2)"; tail -3 "$d/build.log"; return; }
   out=$("$d/t" 2>&1 | tail -1)
@@ -31,7 +31,7 @@ EOF
 mut src/core/kernels.h 'for (uint32_t c = 1u; c < 3u && e < len; c++)' 'for (uint32_t c = 1u; c < 4u && e < len; c++)'
 mut src/core/k3_dsv3_c.c 'while (end < len && text[end] < 0x80u && asc[text[end]] == TOKS_C_L)' 'while (end < len && asc[text[end] & 0x7Fu] == TOKS_C_L)'
 mut src/core/k3_dsv3_c.c 'end = toks_d3_run(t, text, len, p1, (uint8_t)(TOKS_C_L | r), &last, &stop);' 'end = toks_d3_run(t, text, len, p1, TOKS_C_L, &last, &stop);'
-mut src/core/k3_dsv3_c.c 'end = r != 0u ? end : toks_k3_run(' 'end = 0u != 0u ? end : toks_k3_run('
+mut src/core/k3_dsv3_c.c 'end = (r != 0u || spark) ? end : toks_k3_run(' 'end = 0u != 0u ? end : toks_k3_run('
 mut src/core/k3_dsv3_c.c 'if (text[pos] == 0x20u && c1 == TOKS_C_P) {' 'if (c1 == TOKS_C_P) {'
 mut src/core/k3_dsv3_c.c 'TOKS_TP_DIGIT_CUT | TOKS_C_CJK);' 'TOKS_TP_DIGIT_CUT);'
 mut src/core/k3_dsv3_c.c 'TOKS_TP_DIGIT_CUT | TOKS_C_CJK);' 'TOKS_C_CJK);'

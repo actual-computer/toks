@@ -27,8 +27,9 @@
 #include "toks.h"
 #include "guard.h"
 
+#include "../../src/par/atomic.h"   /* toks_par's: C11 atomics, or cl's Interlocked intrinsics */
+
 #include <inttypes.h>
-#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -49,10 +50,10 @@ static uint64_t n_req;              /* requests (alloc + arena) since the last r
 static uint64_t fail_at;            /* the request that fails (1-based); 0: none */
 static int fail_arenas;             /* every arena request fails */
 static long bad_frees;              /* a free of a block not live, or an arena freed with another length */
-static atomic_flag lock_flag = ATOMIC_FLAG_INIT;
+static toks_a32 lock_word;          /* 1 while held */
 
-static void lock(void) { while (atomic_flag_test_and_set_explicit(&lock_flag, memory_order_acquire)) { } }
-static void unlock(void) { atomic_flag_clear_explicit(&lock_flag, memory_order_release); }
+static void lock(void) { uint32_t z = 0u; while (!toks_a32_cas_weak(&lock_word, &z, 1u)) { z = 0u; } }
+static void unlock(void) { toks_a32_store(&lock_word, 0u); }
 
 /* 1 when this request is to fail (counted either way) */
 static int take(int arena)
