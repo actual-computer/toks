@@ -25,9 +25,10 @@ Python package with an hf-style `Tokenizer` API.
 compiled to WebAssembly, right in the tab: the same ids as the native library, timed on the scalar tier instead of
 the asm kernels ([How fast](#how-fast) has those).
 
-> **toks 0.4.1** moves 24 more tokenizer families (DeepSeek-Coder, Falcon, A.X-K2, Spark-X2.5, Cohere2, bloom
-> and others) from the generic engine onto compiled NEON and AVX2 kernels, loads five more tokenizers (Sarvam-30B,
-> Xenova's gpt-4 and gpt-4o, granite-embedding-97m, Nemotron-3.5-Embed), and builds with cl and clang-cl and in a
+> **toks 0.4.2** ships Windows x86-64: a release bundle (`toks-0.4.2-windows-x86_64.zip`, static and shared
+> libraries for clang and cl) and `win_amd64` wheels for CPython 3.10-3.14, both with `libtoks_img`. Their only
+> imports are Windows' own DLLs and, for the wheels, Python's. 0.4.1 moved 24 more tokenizer families onto compiled
+> NEON and AVX2 kernels, loaded five more tokenizers, and added cl, clang-cl and the
 > [portable C-only configuration](docs/portable.md). ABI 0.4 is unchanged. 0.4.0 added
 > [`libtoks_img`](docs/image.md), the optional image library, and [`toks.image.ImageProcessor`](python/README.md#images).
 >
@@ -189,10 +190,10 @@ See [GitHub Releases](https://github.com/actual-computer/toks/releases) for nati
 each file's sha-256). To link the text tokenizer on Linux x86-64:
 
 ```sh
-gh release download v0.4.1 --repo actual-computer/toks --pattern 'toks-0.4.1-linux-x86_64.tar.gz'
-#   also: toks-0.4.1-linux-arm64.tar.gz, toks-0.4.1-macos-arm64.tar.gz
-tar xzf toks-0.4.1-linux-x86_64.tar.gz
-cc -O2 app.c -Itoks-0.4.1-linux-x86_64/include toks-0.4.1-linux-x86_64/lib/libtoks.a -pthread
+gh release download v0.4.2 --repo actual-computer/toks --pattern 'toks-0.4.2-linux-x86_64.tar.gz'
+#   also: toks-0.4.2-linux-arm64.tar.gz, toks-0.4.2-macos-arm64.tar.gz
+tar xzf toks-0.4.2-linux-x86_64.tar.gz
+cc -O2 app.c -Itoks-0.4.2-linux-x86_64/include toks-0.4.2-linux-x86_64/lib/libtoks.a -pthread
 ```
 
 On Windows x86-64 the bundle is `toks-<version>-windows-x86_64.zip` (from 0.4.2): `lib\libtoks.lib` is the static
