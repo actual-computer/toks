@@ -51,8 +51,11 @@ that finish in seconds run there, everything else runs on the machines above.
 - Windows 11 (10.0.26200), x86-64. clang 21.1.8 from LLVM's win64 installer at `%USERPROFILE%\.cache\toks-llvm\21.1.8`
   (target `x86_64-pc-windows-msvc`; VS 2022 and the Windows 10 SDK supply the CRT, no vcvars environment needed),
   uv. Point `TOKS_LLVM_BIN` at that `bin` when another clang is first on `PATH`.
-- No make and no rsync: `tools/win/build.cmd` builds the library (`libtoks.lib`, `toks.dll`) and `tools/win/test.cmd`
-  tests it, from the source root, with tokenizer files from `%TOKS_TOKENIZER_CACHE%`. Sync a `git archive` tarball
+- No make and no rsync: `tools/win/build.cmd` builds the libraries (`libtoks.lib`, `toks.dll`, and libtoks_img as
+  `libtoks_img.lib`, `toks_img.dll`) and `tools/win/test.cmd` tests them, from the source root, with tokenizer files
+  from `%TOKS_TOKENIZER_CACHE%`. The release artifacts (the bundle zip and the win_amd64 wheels) come from
+  `sh tools/release.sh` under Git Bash (Git for Windows), which also needs cl for `tools\win\consumer.cmd` (found
+  by vswhere) and llvm-objdump beside clang for `tools/win/imports.py`; docs/release.md, step 4. Sync a `git archive` tarball
   by scp and unpack it with the bundled bsdtar. Over ssh the shell is cmd.exe: run a `.cmd` directly, because a
   nested `cmd /c "x.cmd arg"` hands the batch file a trailing quote and quotes away its redirections; powershell
   needs `-NoProfile -ExecutionPolicy Bypass`; download with `curl.exe` (BITS fails there).

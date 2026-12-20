@@ -10,7 +10,9 @@ it needed it to be fast. This page is about building toks where the assembly can
   verified there;
 - **the asm kernels on Windows** with clang-cl, with cl, and what a MASM port would take;
 - **`CMakeLists.txt`**: the reference build for projects that embed toks with CMake;
-- **speed**: what the portable configuration costs against the asm tier.
+- **speed**: what the portable configuration costs against the asm tier;
+- **the Windows release build** (§7): what `tools\win\build.cmd` ships as the bundle and the wheel, libtoks_img
+  included.
 
 ## 1. The portable configuration
 
@@ -278,3 +280,51 @@ tier on first sight: about 60 to 200 MB/s on one M2 Ultra core.
 
 Each Windows job fails if CMake chose another configuration than the job is for (cl must come out portable; the asm
 jobs must not fall back). cl's warnings are counted in the log, not gated.
+
+## 7. The Windows release build
+
+The release artifacts for Windows x86-64 (docs/release.md) are not built by CMake or by cl. They come from
+`tools\win\build.cmd`: clang 21.1.8's GNU driver for `x86_64-pc-windows-msvc`, the Makefile's flags, the avx2
+kernels, Visual Studio's linker and SDK. `windows.yml` builds and tests exactly that on every push.
+
+| what | where it comes from | checked by |
+|---|---|---|
+| `libtoks.lib`, `toks.dll` + `toks.lib` | build.cmd | `tools\win\test.cmd`: every tests/c program, test_e2e against the dll |
+| `libtoks_img.lib`, `toks_img.dll` + `toks_img.lib` | build.cmd (src/img: the Makefile's flags; CMake does not build it) | test.cmd: `test_img` (guard pages by VirtualProtect, threads by CreateThread) and `test_png_fast`; `tests/img/jpeg_fixtures.py` through the dll |
+| `toks-<v>-windows-x86_64.zip` | `tools/release.sh` under Git Bash | `tools\win\consumer.cmd`: a program against the unpacked zip with clang and cl, static and dll, `/MT` and `/MD` |
+| `libtoks-<v>-cp3XX-cp3XX-win_amd64.whl` | `python/setup.py` (`build.cmd lib`, then clang links the module) | python/tests through the installed wheel; `tools/win/imports.py` |
+
+What libtoks_img needed there:
+
+- **The source was already written for both.** File reads (`CreateFileA` / `GetFileSizeEx` / `ReadFile` in place of
+  open / fstat / read), the environment (`GetEnvironmentVariableA`), the C-locale number parser (`_strtod_l`) and
+  the libwebp binding (`LoadLibraryExA` / `GetProcAddress` in place of dlopen / dlsym) had their `_WIN32` branches;
+  they had never been compiled. They compile clean under the library's `-Wall -Wextra -Wconversion -Werror`.
+- **One real bug, in portable C.** `pinf.c`'s table builder called `make_entry(sym_res(kind, s, &ex), l, ex)`: C does
+  not order a call's arguments, and clang evaluates them right to left for the Microsoft ABI, so `ex` was read before
+  `sym_res` wrote it. Every Huffman table carried garbage extra-bit counts, the fast inflater refused valid streams,
+  and PNG decoding fell back to the exact path: right pixels, the slow way. `test_png_fast`'s direct pinf checks
+  caught it on the first Windows run (2,596 of 53,809 checks); gcc on linux x86-64, which also evaluates right to
+  left, reproduces it. `sym_res` now has its own statement.
+- **clang's builtins.** `sniff.c` divides a 128-bit integer (`__udivti3`) and `__builtin_cpu_supports` reads
+  `__cpu_model` / `__cpu_features2`. On linux and macOS the compiler's runtime library is on every link line; link.exe
+  has none. build.cmd puts clang's static builtins library (`clang_rt.builtins-x86_64.lib`, from its resource
+  directory) into `libtoks_img.lib` whole and on `toks_img.dll`'s link line, so no consumer needs anything of
+  clang's. A link takes the two objects it uses. libtoks itself calls no builtin.
+- **WebP.** As on linux and macOS, libwebp is bound at load if one is found (`libwebp-7.dll`, then `webp.dll`) and a
+  WebP input without it is `TOKS_IMG_E_NOCODEC`. The search is `LOAD_LIBRARY_SEARCH_DEFAULT_DIRS`: the program's
+  directory, System32 and directories added with `AddDllDirectory` (Python's `os.add_dll_directory`), never the
+  current directory or `PATH`. No WebP image has been decoded on Windows: CI has no libwebp dll, so what is tested
+  there is the binding finding none.
+- **Paths.** The C libraries open paths with the `A` functions, that is in the ANSI code page. The Python binding
+  encodes a `str` path to that code page (`PyUnicode_AsMBCSString`), so any path the code page can spell loads
+  (python/tests' `test_non_ascii_path`); one it cannot raises `UnicodeEncodeError`. A C caller passes ANSI bytes. UTF-8
+  paths through the `W` functions would be a change to `src/platform/file.c` and `src/img/config.c`.
+
+The C runtime: build.cmd's objects name none (clang's GNU driver embeds no default library), so `libtoks.lib` and
+`libtoks_img.lib` link under `/MT` and `/MD`; the dlls and the wheel's `.pyd` files are linked against the static
+runtime (`libcmt`), so they import `KERNEL32.dll` (toks.dll also `api-ms-win-core-synch-l1-2-0.dll`, WaitOnAddress;
+a `.pyd` also its `python3XX.dll`) and nothing a stock Windows lacks.
+
+Not built for Windows: arm64 (no bundle, no wheel; §3), and libtoks_img outside build.cmd (CMake still builds
+libtoks alone).

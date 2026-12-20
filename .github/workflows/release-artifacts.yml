@@ -126,6 +126,8 @@ jobs:
       - name: uv
         uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7  # v10.2.0
       - name: release.sh (build.cmd, test.cmd, bundle, consumer.cmd, wheels)
+        env:
+          PYTEST_ADDOPTS: -rs                          # every skip with its reason, in the log
         run: TOKS_COMMIT=${{ github.sha }} sh tools/release.sh 2>&1 | tee build/ci/release.log
       - name: artifacts
         if: ${{ !cancelled() }}

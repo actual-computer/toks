@@ -18,7 +18,7 @@ clang-cl, gcc and the CMake build: The portable workflow, below) runs on GitHub'
 | test.yml | linux-x86_64 | `blacksmith-4vcpu-ubuntu-2404` (AMD EPYC; some hosts have avx-512, some not) | LLVM 21.1.8, the benchmark machines' tarball | every master push that is not docs only; every PR (docs only: skipped, reported as success, The required checks) |
 | test.yml | linux-arm64 | `blacksmith-4vcpu-ubuntu-2404-arm` (Ampere, neon) | LLVM 21.1.8 | the same |
 | macos.yml | macos-arm64 | `blacksmith-6vcpu-macos-26` (Apple M4 Pro, virtual) | Apple clang 21.0.0 (clang-2100.1.1.101, the image's default Xcode; the m2ultra machines' Xcode carries the same) | PRs that touch `src/platform/**`, `src/asm/arm64/**`, `Makefile`, `tests/common/**`, `tools/ci/**` (not `tools/ci/win_*`) or macos.yml; master pushes that touch those, `src/core/**` or `include/**`; daily at 06:41 UTC on master |
-| windows.yml | windows-x86_64 | `blacksmith-2vcpu-windows-2025` (AMD EPYC 4565P, Zen 5; Windows Server 2025, VS 2022 and the 10.0.26100 SDK) | clang 21.1.8 from LLVM's win64 installer | every master push that is not docs only; PRs that touch `src/platform/**`, `src/asm/x86_64/**`, `tools/win/**`, `tools/ci/**`, `Makefile`, `tests/common/**` or windows.yml (other PRs: skipped, reported as success); daily at 05:37 UTC on master; by hand (workflow_dispatch) |
+| windows.yml | windows-x86_64 | `blacksmith-2vcpu-windows-2025` (AMD EPYC 4565P, Zen 5; Windows Server 2025, VS 2022 and the 10.0.26100 SDK) | clang 21.1.8 from LLVM's win64 installer | every master push that is not docs only; PRs that touch `src/platform/**`, `src/asm/x86_64/**`, `src/img/**`, `tests/img/**`, `tools/win/**`, `tools/ci/**`, `Makefile`, `tests/common/**` or windows.yml (other PRs: skipped, reported as success); daily at 05:37 UTC on master; by hand (workflow_dispatch) |
 | nightly.yml | `parity-<isa>-<tier>` (x86_64 and arm64, auto and scalar), norm, bpe, wheels-linux-x86_64, wheels-linux-arm64 | `blacksmith-4vcpu-ubuntu-2404` / `-2404-arm` | LLVM 21.1.8 | Monday-Saturday 07:23 UTC on master (the nightly set); Sundays 07:23 UTC (the weekly superset); by hand (workflow_dispatch, input `weekly`) |
 | nightly.yml | wheels-macos-arm64 | `blacksmith-6vcpu-macos-26` | Apple clang 21.0.0 | Sundays; by hand with `weekly` |
 
@@ -60,12 +60,15 @@ puts it first on PATH); CI's mac job and a developer laptop build with Apple cla
 
 windows.yml builds and tests the way the aimax395 machine does (docs/machines.md): `tools\win\build.cmd` (the
 library as `libtoks.lib` and `toks.dll`, every tests/c binary, test_e2e against the dll, the K3 tiers direct and
-through the abi canary harness), a check that its kernels line names the seven avx2 kernels (K1, K3 cl100k / dsv3 /
+through the abi canary harness; libtoks_img as `libtoks_img.lib` and `toks_img.dll` with `test_img` and
+`test_png_fast`, which test.cmd runs in both tiers; after the suites, `tests/img/jpeg_fixtures.py` through
+`toks_img.dll` and `tools/win/imports.py` on both dlls), a check that its kernels line names the seven avx2 kernels (K1, K3 cl100k / dsv3 /
 o200k, K5, K6, K7 spm), then `tools/ci/win_test.ps1`: `tools\win\test.cmd` once per tier, native and
 `TOKS_TIER=scalar` side by side (the scalar tier is the c twins built for LLP64 and the msvc crt), with a per-suite
 limit (a suite still running at 240 s is killed and its log ends `-- FAIL <suite> killed ...`; the slowest takes
 ~15 s), then `tools/ci/suites.py` over both logs as on linux. clang comes from `tools/ci/win_llvm.ps1`:
-`LLVM-21.1.8-win64.exe`, sha256 pinned, pruned to clang.exe, llvm-lib.exe and clang's resource directory, under
+`LLVM-21.1.8-win64.exe`, sha256 pinned, pruned to clang.exe, llvm-lib.exe, llvm-objdump.exe and clang's resource
+directory (its builtins library goes into libtoks_img), under
 build.cmd's default `%USERPROFILE%\.cache\toks-llvm\21.1.8` (key: os, arch, the script's hash; a miss costs ~30 s);
 the image's own clang (20.1.8 on PATH) is never used, because build.cmd calls clang by its full path. The tokenizer
 cache is the one scheme below. Two runner settings make the job see the source exactly: `core.autocrlf false` before
@@ -76,7 +79,8 @@ tests' default paths read `$HOME/.cache/toks/...`; Windows sets only USERPROFILE
 
 It runs where a Windows build can break, for the same reason macOS does: its minute costs two linux ones, and test.yml
 is 9 a PR push against a budget of 12. So PRs run it when they touch the platform layer, the x86_64 asm (coff and the
-win64 abi), tools/win, tools/ci, the Makefile or the test harness's asm and guard pages; every master push that is not
+win64 abi), libtoks_img or its tests (src/img, tests/img), tools/win, tools/ci, the Makefile or the test harness's
+asm and guard pages; every master push that is not
 docs only runs it (6 units: the proof that the merged core still builds and passes under LLP64 and the msvc crt); and
 once a day on master. A maintainer can run it on any branch by hand (workflow_dispatch). It is reported, not required
 (docs/release/public.md). Reading a Windows failure: the artifact `windows-x86_64-logs` holds fetch / build / native /
