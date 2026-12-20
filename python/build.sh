@@ -1,6 +1,7 @@
 #!/bin/sh
 # python/build.sh [3.10 3.11 ...]: build the toks wheel for each CPython (uv-managed, default 3.10 .. 3.14) on
-# this host into build/wheels/ (linux: retagged manylinux_2_X by auditwheel repair, X = the glibc the module needs),
+# this host into build/wheels/ (linux: retagged manylinux_2_X by auditwheel repair, X = the glibc the module needs;
+# Windows, under Git Bash: win_amd64, each .pyd's imports checked by tools/win/imports.py),
 # then test every wheel (python/tests: api, threads, image; everything on PARITY_PY: parity, the drop-in surface against hf
 # and tiktoken, Kimi K3's oracle).
 # Run from the repository root, e.g. tools/remote.sh <host> 'sh python/build.sh'.
@@ -37,6 +38,12 @@ for v in $vers; do
         $run $aw repair --plat "$plat" -w "$out" "$raw"
         rm -f "$raw"
     fi
+    case "$(uname -s)" in MINGW*|MSYS*)
+        # a stock Windows and a stock CPython are all the wheel may need: each .pyd imports KERNEL32.dll and its own
+        # python3XX.dll (the static C runtime: no vcruntime140.dll, no clang runtime dll), or the build stops here
+        uv run -q --no-project --python "$v" python tools/win/imports.py --allow 'python3*.dll' \
+            "$out"/libtoks-*-"$tag"-"$tag"-win_amd64.whl ;;
+    esac
 done
 for v in $vers; do
     tag=cp$(echo "$v" | tr -d .)

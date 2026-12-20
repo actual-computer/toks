@@ -1,8 +1,8 @@
 # tools/ci/win_llvm.ps1: clang 21.1.8 on a Windows CI runner (SPEC §11; docs/ci.md, Windows), where
 # tools\win\build.cmd looks for it with TOKS_LLVM_BIN unset: %USERPROFILE%\.cache\toks-llvm\21.1.8\bin (the aimax395
 # machine's layout, docs/machines.md). The official release installer, verified by its sha256 (the release's asset
-# digest), installed silently into a temporary directory; only what build.cmd runs is kept (clang.exe, llvm-lib.exe,
-# clang's resource directory). Nothing to do when the CI cache restored it. windows.yml caches the directory keyed on
+# digest), installed silently into a temporary directory; only what build.cmd and tools\win\imports.py run is kept (clang.exe,
+# llvm-lib.exe, llvm-objdump.exe, clang's resource directory). Nothing to do when the CI cache restored it. windows.yml caches the directory keyed on
 # this file's hash, as test.yml does with tools/ci/llvm.sh: a change here is a new cache entry.
 $ErrorActionPreference = 'Stop'
 $v = '21.1.8'
@@ -19,7 +19,7 @@ if (-not (Test-Path "$d\bin\clang.exe")) {
     $p = Start-Process -Wait -PassThru -FilePath $exe -ArgumentList '/S', "/D=$full"
     if ($p.ExitCode) { throw "win_llvm.ps1: the installer exited $($p.ExitCode)" }
     New-Item -ItemType Directory -Force "$d\bin", "$d\lib" | Out-Null
-    Copy-Item "$full\bin\clang.exe", "$full\bin\llvm-lib.exe" "$d\bin"
+    Copy-Item "$full\bin\clang.exe", "$full\bin\llvm-lib.exe", "$full\bin\llvm-objdump.exe" "$d\bin"
     Copy-Item -Recurse "$full\lib\clang" "$d\lib\clang"
     Remove-Item -Recurse -Force $full, $exe
     $mb = [math]::Round((Get-ChildItem -Recurse -File $d | Measure-Object Length -Sum).Sum / 1MB)

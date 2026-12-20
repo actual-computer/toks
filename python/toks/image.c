@@ -24,10 +24,30 @@ static void dealloc(Processor *self)
     Py_TYPE(self)->tp_free((PyObject *)self);
 }
 
+/* The path as the bytes the C library opens: the filesystem encoding; on Windows the ANSI code page, which is what
+ * the library's CreateFileA reads (FSConverter gives UTF-8 there, and a non-ASCII path would name another file). A
+ * path the code page cannot spell raises UnicodeEncodeError. */
+static int path_bytes(PyObject *path, PyObject **fs)
+{
+#if defined(_WIN32)
+    PyObject *s = PyOS_FSPath(path);
+    if (s != NULL && PyBytes_Check(s)) { Py_SETREF(s, PyUnicode_DecodeFSDefault(PyBytes_AS_STRING(s))); }
+    *fs = s != NULL ? PyUnicode_AsMBCSString(s) : NULL;
+    Py_XDECREF(s);
+    if (*fs != NULL && strlen(PyBytes_AS_STRING(*fs)) != (size_t)PyBytes_GET_SIZE(*fs)) {
+        Py_CLEAR(*fs);
+        PyErr_SetString(PyExc_ValueError, "embedded null byte");
+    }
+    return *fs != NULL;
+#else
+    return PyUnicode_FSConverter(path, fs);
+#endif
+}
+
 static PyObject *from_file(PyTypeObject *cls, PyObject *path)
 {
-    PyObject *fs;
-    if (!PyUnicode_FSConverter(path, &fs)) { return NULL; }
+    PyObject *fs = NULL;
+    if (!path_bytes(path, &fs)) { return NULL; }
     const char *name = PyBytes_AS_STRING(fs);
     toks_img_ctx *ctx = NULL;
     toks_img_diag diag = {0};

@@ -65,6 +65,14 @@ def test_patch_layouts(tmp_path, cfg, shape):
     assert proc.inspect(JPEG)["shape"] == proc.encode(JPEG).shape == shape
 
 
+def test_non_ascii_path(tmp_path):
+    d = tmp_path / "cfg-\u00e9"       # Windows: the binding hands the library the ANSI code page's bytes
+    d.mkdir()
+    (d / "preprocessor_config.json").write_bytes(QWEN.read_bytes())
+    assert ImageProcessor.from_file(d).inspect(JPEG)["n_tokens"] == 8
+    assert ImageProcessor.from_file(str(d / "preprocessor_config.json")).inspect(JPEG)["n_tokens"] == 8
+
+
 def test_errors(tmp_path):
     with pytest.raises(OSError):
         ImageProcessor.from_file(tmp_path)

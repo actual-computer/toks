@@ -1,6 +1,9 @@
 # .github/workflows/pypi.yml: build, test, validate and publish the `libtoks` Python wheels to PyPI via
 # Trusted Publishing (OIDC, `pypi` environment). Runs automatically when a GitHub Release is published, or
-# manually via workflow_dispatch (set publish=false for a dry-run build/test/twine-check without uploading).
+# manually via workflow_dispatch (set publish=false for a dry-run build/test/twine-check without uploading). A
+# dispatch publishes only from a release tag (refs/tags/v*): on a branch it is always the dry run, whatever the input.
+# Windows (win_amd64): the same python/build.sh under Git Bash, the library built by tools\win\build.cmd lib with the
+# pinned clang (python/setup.py), each .pyd's imports checked by tools/win/imports.py.
 # Actions are pinned by commit SHA.
 name: pypi
 
@@ -10,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: upload the built wheels to PyPI (false = build + test + twine check only)
+        description: upload the built wheels to PyPI, from a release tag only (false = build + test + twine check only)
         type: boolean
         default: true
 
@@ -37,12 +40,21 @@ jobs:
           - os: macos-arm64
             runner: blacksmith-6vcpu-macos-26
             llvm: false
+          - os: windows-x86_64                         # clang 21.1.8 by tools/ci/win_llvm.ps1 (the steps below)
+            runner: blacksmith-4vcpu-windows-2025
+            llvm: false
+            py: python
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     env:
       UV_PYTHON_PREFERENCE: only-managed
       UV_PYTHON_INSTALL_DIR: ${{ github.workspace }}/build/uv-python
+      PY: ${{ matrix.py || 'python3' }}                              # the runner's own python, for tools/ci
+      PYTHONUTF8: '1'
     steps:
+      - name: the bytes as committed (windows.yml has the story)
+        if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
@@ -55,11 +67,21 @@ jobs:
       - name: llvm 21.1.8
         if: matrix.llvm
         run: tools/ci/llvm.sh && echo "$HOME/.cache/toks-llvm/21.1.8/bin" >> "$GITHUB_PATH"
+      - name: llvm 21.1.8 (cache, Windows)
+        if: runner.os == 'Windows'
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25  # v5.1.0
+        with:
+          path: ~/.cache/toks-llvm/21.1.8
+          key: llvm-21.1.8-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/ci/win_llvm.ps1') }}
+      - name: llvm 21.1.8 (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./tools/ci/win_llvm.ps1
       - name: uv
         uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7  # v10.2.0
       - name: tokenizers (key)
         id: tokkey
-        run: echo "key=tokenizers-v1-${{ runner.os }}-$(python3 tools/ci/fetch_tokenizers.py --key)" >> "$GITHUB_OUTPUT"
+        run: echo "key=tokenizers-v1-${{ runner.os }}-$($PY tools/ci/fetch_tokenizers.py --key)" >> "$GITHUB_OUTPUT"
       - name: tokenizers (cache)
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25  # v5.1.0
         with:
@@ -69,7 +91,7 @@ jobs:
             ~/.cache/toks/kimik31
           key: ${{ steps.tokkey.outputs.key }}
       - name: tokenizers
-        run: mkdir -p build/ci && python3 tools/ci/fetch_tokenizers.py | tee build/ci/fetch.log
+        run: mkdir -p build/ci && $PY tools/ci/fetch_tokenizers.py | tee build/ci/fetch.log
       - name: build and test wheels (CPython 3.10-3.14)
         env:
           PARITY_PY: "3.13"
@@ -80,8 +102,9 @@ jobs:
           for whl in build/wheels/libtoks-*.whl; do
             tag=$(basename "$whl" | cut -d- -f3) && v=3.${tag#cp3} && d=build/smoke/$tag
             uv venv -q --python "$v" "$d"
-            uv pip install -q --python "$d/bin/python" "$whl"
-            "$d/bin/python" -c 'import importlib.metadata, platform, sys, toks; assert importlib.metadata.version("libtoks") == toks.__version__; t = toks.Tokenizer.from_file(sys.argv[1]); ids = t.encode("hello world"); assert ids == [31373, 995], ids; print("smoke", sys.argv[2], platform.python_version(), platform.machine(), "libtoks", toks.__version__, "->", ids)' "$HOME/.cache/toks/tokenizers/gpt2" "$(basename "$whl")"
+            py=$d/bin/python && { [ -x "$py" ] || py=$d/Scripts/python.exe; }     # a Windows venv has Scripts\
+            uv pip install -q --python "$py" "$whl"
+            "$py" -c 'import importlib.metadata, platform, sys, toks; assert importlib.metadata.version("libtoks") == toks.__version__; t = toks.Tokenizer.from_file(sys.argv[1]); ids = t.encode("hello world"); assert ids == [31373, 995], ids; print("smoke", sys.argv[2], platform.python_version(), platform.machine(), "libtoks", toks.__version__, "->", ids)' "$HOME/.cache/toks/tokenizers/gpt2" "$(basename "$whl")"
           done
       - name: validate wheel metadata (twine check)
         run: uvx --from twine twine check --strict build/wheels/libtoks-*.whl
@@ -96,7 +119,8 @@ jobs:
   publish:
     name: publish to PyPI
     needs: wheels
-    if: github.event_name == 'release' || inputs.publish
+    # a release, or a dispatch at a release tag with publish set: a dispatch on a branch never uploads
+    if: github.event_name == 'release' || (inputs.publish && startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:
@@ -115,7 +139,7 @@ jobs:
         run: |
           ls -la dist
           n=$(ls -1 dist/libtoks-*.whl | wc -l | tr -d ' ')
-          [ "$n" -eq 15 ] || { echo "expected 15 wheels (5 CPython x 3 platforms), got $n" >&2; exit 1; }
+          [ "$n" -eq 20 ] || { echo "expected 20 wheels (5 CPython x 4 platforms), got $n" >&2; exit 1; }
       - name: publish to PyPI
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3
         with:

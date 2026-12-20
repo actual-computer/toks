@@ -52,7 +52,7 @@ def emit_one(out, cc, hdr_name, inc_name, asm_name, inc_guard, asm_guard, prefix
             lines.append(f'    printf("i {s.upper()}_{fld.upper()} %zu\\n", offsetof({s}, {fld}));')
     lines += ["    return 0;", "}"]
     with tempfile.TemporaryDirectory() as d:
-        src, exe = os.path.join(d, "g.c"), os.path.join(d, "g")
+        src, exe = os.path.join(d, "g.c"), os.path.join(d, "g.exe")    # .exe: Windows runs nothing without it
         with open(src, "w") as f:
             f.write("\n".join(lines) + "\n")
         subprocess.run([cc, "-std=c17", "-Wall", "-Werror", "-I", os.path.join(ROOT, "include"), "-o", exe, src],
@@ -71,9 +71,9 @@ def emit_one(out, cc, hdr_name, inc_name, asm_name, inc_guard, asm_guard, prefix
     nasm += [f"extern {fn}" for fn in funcs] + ["%endif"]
     gas.append("#endif")
     os.makedirs(out, exist_ok=True)
-    with open(os.path.join(out, inc_name), "w") as f:
+    with open(os.path.join(out, inc_name), "w", newline="\n") as f:          # lf on every host: the same bytes
         f.write("\n".join(nasm) + "\n")
-    with open(os.path.join(out, asm_name), "w") as f:
+    with open(os.path.join(out, asm_name), "w", newline="\n") as f:
         f.write("\n".join(gas) + "\n")
     print(f"{out}/{inc_name}, {out}/{asm_name}: {len(vals)} values, {len(funcs)} functions")
     return version
