@@ -5,8 +5,9 @@ r"""tools/win/imports.py: the dlls a Windows binary imports, checked against wha
 
 Prints one line per binary (`imports <file>: <dll> <dll> ...`, llvm-objdump -p's "DLL Name" lines; a wheel is read
 member by member, every .pyd and .dll in it) and exits 1 when a binary imports a dll that is not allowed. Allowed
-without --allow: KERNEL32.dll alone (the libraries link the static C runtime: no vcruntime, no ucrt, no clang
-runtime dll). --allow adds names; `python3*.dll` style patterns match with fnmatch, case-insensitively.
+without --allow: KERNEL32.dll and api-ms-win-core-synch-l1-2-0.dll (Windows' own api set for WaitOnAddress, since
+Windows 8: toks_par's threads wait on it) and nothing else: the libraries link the static C runtime, so no
+vcruntime, no ucrt and no clang runtime dll. --allow adds names; `python3*.dll` style patterns match with fnmatch, case-insensitively.
 llvm-objdump: beside clang in %TOKS_LLVM_BIN% (default %USERPROFILE%\.cache\toks-llvm\21.1.8\bin), else on PATH.
 The release bundle's MANIFEST and the wheel jobs carry these lines (tools/release.sh, docs/release.md).
 """
@@ -36,7 +37,7 @@ def imports(tool, path):
 
 
 def main(argv):
-    allow = ["KERNEL32.dll"]
+    allow = ["KERNEL32.dll", "api-ms-win-core-synch-l1-2-0.dll"]
     if argv[:1] == ["--allow"]:
         allow += argv[1].split(",")
         argv = argv[2:]

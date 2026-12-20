@@ -7,7 +7,7 @@
 # push that is not docs only, on the PRs that touch what is Windows-specific (the platform layer, the x86_64 asm,
 # libtoks_img and its tests, tools/win, tools/ci, the Makefile, the test harness's asm and guard pages, this file),
 # daily on master, and by hand. libtoks_img (src/img) is built and tested here too: test_img and test_png_fast in
-# test.cmd, then the JPEG fixtures through toks_img.dll and both dlls' imports (KERNEL32.dll alone).
+# test.cmd, then the JPEG fixtures through toks_img.dll and both dlls' imports (Windows' own alone).
 # A PR's paths are read by the changes job (tools/ci/changes.sh, the same script as test.yml's), not by a filter in
 # `on:`, so the job reports on every PR (skipped is success) and can become a required check as it is.
 # Actions are pinned by commit.

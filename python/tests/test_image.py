@@ -85,3 +85,8 @@ def test_errors(tmp_path):
             method("photo.jpg")  # type: ignore[arg-type]
         with pytest.raises(ValueError):
             method(b"not an image")
+    # WebP decodes through a libwebp found at run time: without one the input is refused as such (RuntimeError);
+    # with one, this header without a bitstream is a malformed image (ValueError)
+    webp = b"RIFF\x1a\x00\x00\x00WEBPVP8L\x0d\x00\x00\x00\x2f" + b"\0" * 12
+    with pytest.raises((RuntimeError, ValueError)):
+        proc.encode(webp)

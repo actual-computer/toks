@@ -51,7 +51,8 @@ if [ "$os" = windows ]; then
     cmd //c "tools\\win\\test.cmd"
     $py -E tests/img/jpeg_fixtures.py --lib "$obj/toks_img.dll"
     cp "$obj/libtoks.lib" "$obj/toks.dll" "$obj/toks.lib" "$obj/libtoks_img.lib" "$obj/toks_img.dll" "$obj/toks_img.lib" "$out/lib/"
-    # the dlls' own imports: KERNEL32.dll alone (the static C runtime), or imports.py fails the release here
+    # the dlls' own imports: Windows' own KERNEL32.dll and synch api set (the static C runtime, nothing of clang's),
+    # or imports.py fails the release here
     $py tools/win/imports.py "$out/lib/toks.dll" "$out/lib/toks_img.dll" > "$obj/imports.txt" || { cat "$obj/imports.txt"; exit 1; }
 else
     ${TASKSET:-} make -j "${JOBS:-8}" BUILD_DIR="$obj" lib test

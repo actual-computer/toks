@@ -18,8 +18,8 @@ hand-written arm64 (NEON) / x86-64 (AVX2) assembly kernels linked in statically.
 
 ## Install
 
-CPython 3.10-3.14 on Linux x86-64 / arm64 (manylinux2014) and macOS arm64. The PyPI distribution name is `libtoks`;
-the Python import name is `toks`:
+CPython 3.10-3.14 on Linux x86-64 / arm64 (manylinux2014), macOS arm64 and, from 0.4.2, Windows x86-64 (`win_amd64`;
+Windows arm64 has no wheel). The PyPI distribution name is `libtoks`; the Python import name is `toks`:
 
 ```sh
 pip install libtoks
@@ -181,6 +181,17 @@ uv run --no-project --python 3.12 --with build/wheels/libtoks-*-cp312-*.whl --wi
     pytest python/tests                            # one wheel: pick your python's tag
 ```
 
-`python/build.sh` builds and tests the wheels for every CPython on a machine. Wheels are published on PyPI as
+On Windows x86-64 the same two commands work from Git Bash, cmd or PowerShell: there is no make, so `setup.py` runs
+`tools\win\build.cmd lib` (clang 21.1.8 at `%TOKS_LLVM_BIN%`, default `%USERPROFILE%\.cache\toks-llvm\21.1.8\bin`,
+with Visual Studio's linker and SDK) and links each module with that clang against the static C runtime. A `.pyd`
+imports `KERNEL32.dll` and its `python3XX.dll` and nothing else: no Visual C++ redistributable, no clang runtime.
+Paths: the C library opens files through the ANSI code page, so the binding encodes a path to it; a path with a
+character outside that code page raises `UnicodeEncodeError` (`from_buffer` and `from_str` take the file's bytes or text instead). WebP images
+need a `libwebp-7.dll` or `webp.dll` in the program's directory, in System32 or in a directory added with
+`os.add_dll_directory` (never the current directory or `PATH`); without one a WebP input raises `RuntimeError`, as on
+Linux and macOS without libwebp. Every other format is built in.
+
+`python/build.sh` builds and tests the wheels for every CPython on a machine (on Windows under Git Bash, where it
+also checks each `.pyd`'s imports with `tools/win/imports.py`). Wheels are published on PyPI as
 `libtoks` and attached to the GitHub releases; the license is Apache-2.0
 ([LICENSING.md](https://github.com/actual-computer/toks/blob/master/LICENSING.md)).
