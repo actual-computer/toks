@@ -25,11 +25,11 @@ Python package with an hf-style `Tokenizer` API.
 compiled to WebAssembly, right in the tab: the same ids as the native library, timed on the scalar tier instead of
 the asm kernels ([How fast](#how-fast) has those).
 
-> **toks 0.4.0** adds [`libtoks_img`](docs/image.md), an optional C library that decodes images and packs
-> them into patches using the model's processor configuration. The native bundles include both libraries.
-> Link only the one you need: the text tokenizer keeps ABI 0.4 and gains no image dependencies. The image
-> library has its own ABI, 0.1. The `libtoks` wheel includes [`toks.image.ImageProcessor`](python/README.md#images)
-> with no new Python dependencies. Importing `toks` alone doesn't load the image extension.
+> **toks 0.4.1** moves 24 more tokenizer families (DeepSeek-Coder, Falcon, A.X-K2, Spark-X2.5, Cohere2, bloom
+> and others) from the generic engine onto compiled NEON and AVX2 kernels, loads five more tokenizers (Sarvam-30B,
+> Xenova's gpt-4 and gpt-4o, granite-embedding-97m, Nemotron-3.5-Embed), and builds with cl and clang-cl and in a
+> [portable C-only configuration](docs/portable.md). ABI 0.4 is unchanged. 0.4.0 added
+> [`libtoks_img`](docs/image.md), the optional image library, and [`toks.image.ImageProcessor`](python/README.md#images).
 >
 > The tokenizer speed numbers below were measured at `245cc5c`, the 0.3.0 release candidate. The
 > [0.3 release report](docs/release/0.3.md) lists the checks and outstanding items for that release. Commit ids
@@ -189,10 +189,10 @@ See [GitHub Releases](https://github.com/actual-computer/toks/releases) for nati
 each file's sha-256). To link the text tokenizer on Linux x86-64:
 
 ```sh
-gh release download v0.4.0 --repo actual-computer/toks --pattern 'toks-0.4.0-linux-x86_64.tar.gz'
-#   also: toks-0.4.0-linux-arm64.tar.gz, toks-0.4.0-macos-arm64.tar.gz
-tar xzf toks-0.4.0-linux-x86_64.tar.gz
-cc -O2 app.c -Itoks-0.4.0-linux-x86_64/include toks-0.4.0-linux-x86_64/lib/libtoks.a -pthread
+gh release download v0.4.1 --repo actual-computer/toks --pattern 'toks-0.4.1-linux-x86_64.tar.gz'
+#   also: toks-0.4.1-linux-arm64.tar.gz, toks-0.4.1-macos-arm64.tar.gz
+tar xzf toks-0.4.1-linux-x86_64.tar.gz
+cc -O2 app.c -Itoks-0.4.1-linux-x86_64/include toks-0.4.1-linux-x86_64/lib/libtoks.a -pthread
 ```
 
 **From source** (needs clang 21, LLVM's or Apple's, and make; the Python side uses
