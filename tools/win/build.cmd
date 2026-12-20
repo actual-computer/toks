@@ -77,11 +77,13 @@ for %%f in (src\img\*.c) do (
   )
 )
 rem src\img calls three of clang's builtins that link.exe has no library for (__udivti3: sniff.c's 128-bit divide;
-rem __cpu_model and __cpu_features2: __builtin_cpu_supports). clang's own static builtins library (compiler-rt, found
-rem by -print-libgcc-file-name) goes into libtoks_img.lib whole, so whoever links it (cl, the wheel) needs nothing
+rem __cpu_model and __cpu_features2: __builtin_cpu_supports). clang's own static builtins library (compiler-rt, in
+rem its resource directory) goes into libtoks_img.lib whole, so whoever links it (cl, the wheel) needs nothing
 rem of clang's, and onto toks_img.dll's link line; a link takes the two objects it needs, and no dll comes with them.
 set RT=
-for /f "delims=" %%i in ('%CC% -print-libgcc-file-name') do set "RT=%%i"
+for /f "delims=" %%i in ('%CC% -print-resource-dir') do set "RT=%%i"
+set "RT=%RT%\lib\windows\clang_rt.builtins-x86_64.lib"
+if not exist "%RT%" set "RT=%RT:\lib\windows\clang_rt.builtins-x86_64.lib=\lib\x86_64-pc-windows-msvc\clang_rt.builtins.lib%"
 if not exist "%RT%" (echo FAIL no clang builtins library: "%RT%" & set FAIL=1)
 if exist %B%\libtoks_img.lib del %B%\libtoks_img.lib
 "%TOKS_LLVM_BIN%\llvm-lib.exe" /nologo /out:%B%\libtoks_img.lib %IMGOBJS% "%RT%"
