@@ -11,7 +11,9 @@
 #   wheels   python/build.sh: CPython 3.10-3.14 wheels on linux x86_64 and arm64 each night and macOS arm64 on the
 #            weekly run; python/tests on each (hf parity on 3.13 where the neon / avx2 parity job does not already
 #            cover the platform: linux x86_64 and macOS), every wheel installed into a fresh venv and imported;
-#            uploaded, never published
+#            uploaded, never published. Windows x86_64 each night too (wheels-windows-x86_64): the same build.sh under
+#            Git Bash, the library by tools\win\build.cmd lib, python/tests on each with the whole suite on 3.13
+#            (test_parity's case sets excepted: they are linux x86_64's), each .pyd's imports checked
 #
 # The count rule: every runner ends with `PASS <n> compared <suite> (...)`; tools/ci/assert_count.py fails the job
 # on a FAIL line, on n = 0, on a missing line and on a critical target that did not run. Heavy, so never on pull
@@ -330,3 +332,67 @@ jobs:
     timeout-minutes: 30
     env: *wheel-env
     steps: *wheel-steps
+
+  wheels-windows:                                    # 4 vcpu: 4 units a minute (docs/ci.md, Minutes)
+    name: wheels-windows-x86_64
+    runs-on: blacksmith-4vcpu-windows-2025
+    timeout-minutes: 30
+    env:
+      UV_PYTHON_PREFERENCE: only-managed
+      UV_PYTHON_INSTALL_DIR: ${{ github.workspace }}/build/uv-python
+      PYTHONUTF8: '1'
+    steps:
+      - name: start
+        run: |
+          git config --global core.autocrlf false      # the bytes as committed (windows.yml has the story)
+          echo "T0=$(date +%s)" >> "$GITHUB_ENV"
+      - *checkout
+      - name: llvm 21.1.8 (cache)
+        id: llvm
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25  # v5.1.0
+        with:
+          path: ~/.cache/toks-llvm/21.1.8
+          key: llvm-21.1.8-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/ci/win_llvm.ps1') }}
+      - name: llvm 21.1.8
+        shell: pwsh
+        run: ./tools/ci/win_llvm.ps1
+      - name: llvm 21.1.8 (save)
+        if: steps.llvm.outputs.cache-hit != 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25  # v5.1.0
+        with:
+          path: ~/.cache/toks-llvm/21.1.8
+          key: ${{ steps.llvm.outputs.cache-primary-key }}
+      - *uv
+      - name: tokenizers (key)
+        id: tokkey
+        run: echo "key=tokenizers-v1-${{ runner.os }}-$(python tools/ci/fetch_tokenizers.py --key)" >> "$GITHUB_OUTPUT"
+      - *tok-cache
+      - name: tokenizers
+        run: mkdir -p build/ci && python tools/ci/fetch_tokenizers.py | tee build/ci/fetch.log
+      - *tok-save
+      - name: wheels, CPython 3.10-3.14 (python/build.sh under Git Bash; python/tests on each, everything on 3.13)
+        env:
+          PARITY_PY: "3.13"
+          TOKS_PY_N: "200"
+          PYTEST_ADDOPTS: -rs
+        run: sh python/build.sh 3.10 3.11 3.12 3.13 3.14
+      - name: smoke (every wheel into a fresh venv)
+        run: |
+          for whl in build/wheels/libtoks-*.whl; do
+            tag=$(basename "$whl" | cut -d- -f3) && v=3.${tag#cp3} && d=build/smoke/$tag
+            uv venv -q --python "$v" "$d"
+            uv pip install -q --python "$d/Scripts/python.exe" "$whl"
+            "$d/Scripts/python.exe" -c 'import platform, sys, toks; t = toks.Tokenizer.from_file(sys.argv[1]); ids = t.encode("hello world"); assert ids == [31373, 995], ids; print("smoke", sys.argv[2], platform.python_version(), platform.machine(), "imports;", repr(t), "hello world ->", ids)' "$HOME/.cache/toks/tokenizers/gpt2" "$(basename "$whl")"
+          done
+      - name: logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+        with:
+          name: wheels-windows-x86_64
+          path: |
+            build/ci/*.log
+            build/wheels/*.whl
+          retention-days: 14
+      - name: cost
+        if: ${{ !cancelled() }}
+        run: sh tools/ci/cost.sh "wheels-windows-x86_64 on blacksmith-4vcpu-windows-2025" 4

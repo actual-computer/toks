@@ -1,6 +1,7 @@
 @echo off
 rem tools/win/test.cmd [CASES.bin ...]: runs what tools\win\build.cmd built, from the source root (make test's set,
-rem test_e2e against toks.dll, the K3 tier tests direct and through the abi canary harness), then the hf 0.23.2
+rem test_e2e against toks.dll, the K3 tier tests direct and through the abi canary harness, libtoks_img's test_img and
+rem test_png_fast where built), then the hf 0.23.2
 rem differential (tests/k3/check.c) on each case file of tests/k3/gen.py, every K3 tier built.
 rem Tokenizer files: %TOKS_TOKENIZER_CACHE%, default %USERPROFILE%\.cache\toks\tokenizers (gpt2 llama3 glm53 ...).
 rem %TOKS_TESTS_DIR%: where the test programs are when build.cmd did not build them (a CMake build's <build>\tests:
@@ -13,6 +14,9 @@ set FAIL=0
 echo TOKS_TOKENIZER_CACHE=%TOKS_TOKENIZER_CACHE%
 for %%t in (tests\c\*.c) do call :run %%~nt
 call :run test_e2e_dll
+for %%t in (test_img test_png_fast) do (
+  if exist %B%\%%t.exe call :run %%t
+)
 for %%k in (neon avx2 avx512) do (
   if exist %B%\test_bpe_%%k.exe call :run test_bpe_%%k
 )

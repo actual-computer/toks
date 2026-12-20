@@ -22,6 +22,9 @@
 #  include <pthread.h>
 #  include <sys/mman.h>
 #  include <unistd.h>
+#else                       /* windows: the same guard pages (VirtualProtect) and threads (CreateThread) */
+#  define WIN32_LEAN_AND_MEAN
+#  include <windows.h>
 #endif
 
 #include "toks_img.h"
@@ -579,7 +582,6 @@ static void test_png_gif_and_modes(const toks_img_ctx *ctx_auto, const toks_img_
 
 /* ---- TI-5: Guard-page & deterministic corrupt-container fuzzing -------------------------------------- */
 
-#if !defined(_WIN32)
 typedef struct guard_buf {
     uint8_t *map;
     size_t   map_len;
@@ -589,15 +591,29 @@ typedef struct guard_buf {
 /* Places [ptr, ptr + n) flush against a PROT_NONE guard page (at_end=1: after; at_end=0: before). */
 static guard_buf guard_alloc(size_t n, int at_end)
 {
+#if defined(_WIN32)
+    SYSTEM_INFO si;
+    GetSystemInfo(&si);
+    size_t pg = (size_t)si.dwPageSize;
+#else
     size_t pg = (size_t)sysconf(_SC_PAGESIZE);
+#endif
     size_t data_pages = (n + pg - 1u) / pg;
     if (data_pages == 0) { data_pages = 1; }
     size_t total = (data_pages + 2u) * pg;
+#if defined(_WIN32)
+    uint8_t *m = (uint8_t *)VirtualAlloc(NULL, total, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+    guard_buf g = {m, total, NULL};
+    DWORD old;
+    if (m == NULL || !VirtualProtect(m, pg, PAGE_NOACCESS, &old) ||
+        !VirtualProtect(m + (data_pages + 1u) * pg, pg, PAGE_NOACCESS, &old)) { g.map = NULL; return g; }
+#else
     uint8_t *m = (uint8_t *)mmap(NULL, total, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
     guard_buf g = {m, total, NULL};
     if (m == MAP_FAILED) { g.map = NULL; return g; }
     mprotect(m, pg, PROT_NONE);
     mprotect(m + (data_pages + 1u) * pg, pg, PROT_NONE);
+#endif
     uint8_t *rw = m + pg;
     g.ptr = at_end ? (rw + data_pages * pg - n) : rw;
     return g;
@@ -605,7 +621,11 @@ static guard_buf guard_alloc(size_t n, int at_end)
 
 static void guard_free(guard_buf g)
 {
+#if defined(_WIN32)
+    if (g.map) { VirtualFree(g.map, 0, MEM_RELEASE); }
+#else
     if (g.map) { munmap(g.map, g.map_len); }
+#endif
 }
 
 static void test_guard_pages(const toks_img_ctx *ctx)
@@ -639,7 +659,6 @@ static void test_guard_pages(const toks_img_ctx *ctx)
     free(png);
     free(pix);
 }
-#endif
 
 static uint64_t xorshift64(uint64_t *s)
 {
@@ -706,7 +725,6 @@ static void test_hostile_fuzz(const toks_img_ctx *ctx)
 
 /* ---- TI-6: Concurrent multi-thread stress on shared immutable toks_img_ctx --------------------------- */
 
-#if !defined(_WIN32)
 typedef struct thr_arg {
     const toks_img_ctx *ctx;
     const uint8_t      *png;
@@ -716,7 +734,11 @@ typedef struct thr_arg {
     int                 ok;
 } thr_arg;
 
+#if defined(_WIN32)
+static DWORD WINAPI worker_fn(LPVOID p)
+#else
 static void *worker_fn(void *p)
+#endif
 {
     thr_arg *a = (thr_arg *)p;
     float *buf = (float *)malloc((size_t)a->want_elems * sizeof(float));
@@ -729,7 +751,7 @@ static void *worker_fn(void *p)
         }
     }
     free(buf);
-    return NULL;
+    return 0;
 }
 
 static void test_threads(const toks_img_ctx *ctx)
@@ -744,20 +766,31 @@ static void test_threads(const toks_img_ctx *ctx)
     float *want = (float *)malloc((size_t)need * sizeof(float));
     CHECK(toks_img_encode_f32(ctx, png, plen, want, (uint64_t)need, NULL) == need, "thr ref");
 
+#if defined(_WIN32)
+    HANDLE th[8];
+#else
     pthread_t th[8];
+#endif
     thr_arg args[8];
     for (int i = 0; i < 8; i++) {
         args[i] = (thr_arg){ctx, png, plen, want, (uint64_t)need, 0};
+#if defined(_WIN32)
+        th[i] = CreateThread(NULL, 0, worker_fn, &args[i], 0, NULL);
+        CHECK(th[i] != NULL, "CreateThread %d", i);
+    }
+    for (int i = 0; i < 8; i++) {
+        if (th[i] != NULL) { WaitForSingleObject(th[i], INFINITE); CloseHandle(th[i]); }
+#else
         CHECK(pthread_create(&th[i], NULL, worker_fn, &args[i]) == 0, "pthread_create %d", i);
     }
     for (int i = 0; i < 8; i++) {
         pthread_join(th[i], NULL);
+#endif
         CHECK(args[i].ok == 1, "thread %d exact", i);
     }
     free(want);
     free(png);
 }
-#endif
 
 /* ---- Multi-family offline tests: Qwen2.5-VL, Qwen3-VL, GLM-4.5V, GLM-5.3, Nemotron, SigLIP, CLIP, Gemma 4 */
 
@@ -997,10 +1030,8 @@ int main(void)
     test_large_patch_output(ctx_auto, ctx_scalar, 616);
     test_png_gif_and_modes(ctx_auto, ctx_scalar);
     test_multi_families();
-#if !defined(_WIN32)
     test_guard_pages(ctx_auto);
     test_threads(ctx_auto);
-#endif
     test_hostile_fuzz(ctx_auto);
 
     toks_img_unload(ctx_auto);

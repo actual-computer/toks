@@ -103,7 +103,8 @@ void timg_webp_bind(timg_webp_vt *vt)
     size_t n = sizeof(TIMG_WEBP_CANDS) / sizeof(TIMG_WEBP_CANDS[0]);
     for (size_t i = 0u; i < n; i++) {
 #if defined(_WIN32)
-        void *h = (void *)LoadLibraryA(TIMG_WEBP_CANDS[i]);
+        /* the program's directory, system32 and AddDllDirectory's; never the current directory or PATH */
+        void *h = (void *)LoadLibraryExA(TIMG_WEBP_CANDS[i], NULL, LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
 #else
         void *h = dlopen(TIMG_WEBP_CANDS[i], RTLD_NOW | RTLD_LOCAL);
 #endif

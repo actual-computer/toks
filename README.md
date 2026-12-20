@@ -176,7 +176,7 @@ listed there by name, together with what's missing.
 ## Getting it
 
 **Python** (`libtoks` on PyPI, import name `toks`; CPython 3.10-3.14 for linux x86-64 and arm64 as manylinux2014,
-macOS arm64):
+macOS arm64, and Windows x86-64):
 
 ```sh
 pip install libtoks
@@ -195,6 +195,15 @@ tar xzf toks-0.4.1-linux-x86_64.tar.gz
 cc -O2 app.c -Itoks-0.4.1-linux-x86_64/include toks-0.4.1-linux-x86_64/lib/libtoks.a -pthread
 ```
 
+On Windows x86-64 the bundle is `toks-<version>-windows-x86_64.zip` (from 0.4.2): `lib\libtoks.lib` is the static
+library, `lib\toks.dll` the shared one with its import library `lib\toks.lib`, and `libtoks_img.lib`, `toks_img.dll`
+and `toks_img.lib` are the image library the same way. They link with clang, clang-cl or cl, against either C
+runtime, and the dlls import only what Windows itself has (`KERNEL32.dll`; `toks.dll` also the synch api set):
+
+```bat
+cl /O2 app.c /Itoks-0.4.2-windows-x86_64\include toks-0.4.2-windows-x86_64\lib\libtoks.lib
+```
+
 **From source** (needs clang 21, LLVM's or Apple's, and make; the Python side uses
 [uv](https://github.com/astral-sh/uv)):
 
@@ -209,8 +218,9 @@ uv pip install build/wheels/libtoks-*.whl         # into the active environment
 The fetch puts the files in `~/.cache/toks` (`TOKS_TOKENIZER_CACHE` moves it). Without them `make test` still
 passes, and the tests that read a real tokenizer file print SKIP.
 
-On Windows x86-64, `tools/win/build.cmd` builds the same library (`libtoks.lib`, `toks.dll`) and
-`tools/win/test.cmd` tests it. There's no prebuilt Windows bundle yet.
+On Windows x86-64 there is no make: `tools/win/build.cmd` builds the same libraries with clang 21 (`libtoks.lib`,
+`toks.dll`, `libtoks_img.lib`, `toks_img.dll`) and `tools/win/test.cmd` tests them; `uv build --wheel python` builds
+the wheel through it. [`docs/portable.md`](docs/portable.md) §7 has the details.
 
 Embedding toks in a CMake project, building it with MSVC or clang-cl, or building it for a CPU with no asm tier:
 `CMakeLists.txt` and [`docs/portable.md`](docs/portable.md). `make PORTABLE=1` builds the library from its C alone.
@@ -295,7 +305,7 @@ reuses it across calls, which is where the piece caches and the segment memo pay
 | linux arm64 | NEON | release bundle | cp310-cp314, manylinux2014 | NVIDIA GB10 (Cortex-X925) |
 | linux x86-64 | AVX2 (AVX-512 machines run it) | release bundle | cp310-cp314, manylinux2014 | AMD Threadripper 9970X (Zen 5) |
 | macOS arm64 | NEON | release bundle | cp310-cp314 | Apple M2 Ultra |
-| windows x86-64 | AVX2 | build with `tools/win/build.cmd` | not yet | AMD Ryzen AI MAX+ 395 |
+| windows x86-64 | AVX2 | release bundle (zip), from 0.4.2 | cp310-cp314, win_amd64, from 0.4.2 | AMD Ryzen AI MAX+ 395; Blacksmith windows-2025 (CI) |
 
 Every tier also has a portable C twin (`TOKS_TIER_SCALAR`) that gives identical output. The fastest tier your
 CPU supports is picked at load. Everywhere else (another CPU, another OS, a compiler that cannot assemble the
