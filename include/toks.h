@@ -31,8 +31,8 @@ extern "C" {
  * compatibility is TOKS_ABI_*: a release that changes the abi bumps both. */
 #define TOKS_VERSION_MAJOR 0
 #define TOKS_VERSION_MINOR 4
-#define TOKS_VERSION_PATCH 1
-#define TOKS_VERSION       "0.4.1"
+#define TOKS_VERSION_PATCH 2
+#define TOKS_VERSION       "0.4.2"
 
 #if defined(_WIN32)
 #  if defined(TOKS_BUILD_SHARED)
