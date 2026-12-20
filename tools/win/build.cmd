@@ -76,11 +76,18 @@ for %%f in (src\img\*.c) do (
     set IMGSHOBJS=!IMGSHOBJS! %B%\img_shobj\%%~nf.o
   )
 )
+rem src\img calls three of clang's builtins that link.exe has no library for (__udivti3: sniff.c's 128-bit divide;
+rem __cpu_model and __cpu_features2: __builtin_cpu_supports). clang's own static builtins library (compiler-rt, found
+rem by -print-libgcc-file-name) goes into libtoks_img.lib whole, so whoever links it (cl, the wheel) needs nothing
+rem of clang's, and onto toks_img.dll's link line; a link takes the two objects it needs, and no dll comes with them.
+set RT=
+for /f "delims=" %%i in ('%CC% -print-libgcc-file-name') do set "RT=%%i"
+if not exist "%RT%" (echo FAIL no clang builtins library: "%RT%" & set FAIL=1)
 if exist %B%\libtoks_img.lib del %B%\libtoks_img.lib
-"%TOKS_LLVM_BIN%\llvm-lib.exe" /nologo /out:%B%\libtoks_img.lib %IMGOBJS%
+"%TOKS_LLVM_BIN%\llvm-lib.exe" /nologo /out:%B%\libtoks_img.lib %IMGOBJS% "%RT%"
 if errorlevel 1 (echo FAIL libtoks_img.lib & set FAIL=1)
 if "%MODE%"=="lib" goto end
-%CC% -shared -o %B%\toks_img.dll %IMGSHOBJS%
+%CC% -shared -o %B%\toks_img.dll %IMGSHOBJS% "%RT%"
 if errorlevel 1 (echo FAIL toks_img.dll & set FAIL=1)
 %CC% %CTEST% %IMGCPP% -o %B%\tests\test_img.exe tests\img\test_img.c %B%\libtoks_img.lib
 if errorlevel 1 (echo FAIL build test_img & set FAIL=1)
