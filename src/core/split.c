@@ -242,6 +242,12 @@ int toks_cuts_of(const toks_ctx *ctx, uint32_t flags, toks_cuts *k)
     return 1;
 }
 
+uint64_t toks_reach(const toks_ctx *ctx, uint32_t flags)
+{
+    return (ctx->wp != NULL || ctx->uni != NULL) && ctx->o.trunc_on && (flags & (TOKS_NO_TRUNCATE | TOKS_CONTINUATION)) == 0u
+               ? 8u * (uint64_t)ctx->o.trunc_max : UINT64_MAX;
+}
+
 int toks_cut_ok(const toks_ctx *ctx, const toks_cuts *k, const uint8_t *x, uint64_t len, uint64_t c)
 {
     uint64_t lo = c, hi = c;

@@ -7,10 +7,17 @@
  * Speed (maintainer doctrine, speed): the text is read in place: a str's utf-8 buffer (a compact ascii str is
  * its own utf-8; CPython caches the utf-8 of any other str on first use), a bytes object, or any
  * contiguous buffer. Ids go from the core into a staging array that a scratch slot keeps across calls,
- * or straight into a caller's buffer (encode_into, no copy at all). A list of ids takes one reference
- * per id from the tokenizer's table of int objects, made once per id on first sight, so building the
- * list allocates nothing per id after warm-up. Calls on texts of GIL_TEXT bytes or more, and batches,
- * run without the GIL.
+ * or straight into a caller's buffer (encode_into, no copy at all). A list of ids points at int objects
+ * made once per id on first sight and never freed (Ints, below), so building it allocates nothing per id
+ * and writes nothing but the list: no reference count is touched. Calls on texts of GIL_TEXT bytes or
+ * more, and batches, run without the GIL.
+ *
+ * A few cores: a batch, or a long text, that one core would take a while over goes to a small pool of the
+ * tokenizer's (toks_par: Tokenizer.num_threads participants at most, only as many as pay), made on the first
+ * call worth one. The pool encodes on the slot's own scratch, so a text it has seen is still replayed from the
+ * slot's memo on one core. Because no count is touched, the pool's threads also fill the lists, while the
+ * calling thread holds the GIL and nothing else can see them. A pool serves one call at a time: a call that
+ * finds it busy encodes on its own thread, as every call did before there was one.
  *
  * Threads: a context is read-only after load and shared by every thread (toks.h). Every encode-type
  * call takes a scratch slot (scratch + staging) from the tokenizer's pool and gives it back; the pool is
@@ -26,6 +33,10 @@
 #include <string.h>
 
 #include "toks.h"
+#include "par.h"
+#if !defined(_WIN32)
+#  include <unistd.h>               /* getpid: a forked child has no pool */
+#endif
 
 #if PY_VERSION_HEX < 0x030A0000
 #  error "toks needs CPython 3.10 or later"
@@ -33,10 +44,16 @@
 
 #define DEFAULT_TEXT  (64u << 10)   /* a slot's first scratch holds texts of up to 64 KiB */
 #define KEEP_TEXT     (1u << 20)    /* a slot keeps a scratch for texts of up to 1 MiB between calls */
-#define KEEP_IDS      (1u << 20)    /* ... and staging for up to 1 Mi ids (4 MiB) */
+#define KEEP_IDS      (4u << 20)    /* ... staging for up to 4 Mi ids (a place a byte of text: a quarter is ever touched) */
+#define KEEP_BYTES    (4u << 20)    /* ... and for up to 4 MiB of decoded text */
 #define GIL_TEXT      2048u         /* encode / pieces run without the GIL from this many bytes on */
 #define GIL_IDS       8192u         /* decode runs without the GIL from this many ids on */
 #define STACK_IDS     512           /* decode / push read up to this many ids into a stack array */
+#define WIDE_TEXT     TOKS_PAR_SOON /* a call of fewer bytes never asks the pool (nor would the pool go wide) */
+#define WIDE_START    (256u << 10)  /* the pool is made once this many bytes came in such calls */
+#define WIDE_IDS      32768u        /* a long list is filled in runs of this many slots */
+#define WIDE_POOL     8192u         /* the pool fills lists of twice this many slots in all, or more */
+#define WIDE_DEFAULT  8u            /* the pool's default cap (toks_par_create's 0: min(8, the fast cores)) */
 
 #define KIND_PATH     0             /* Tokenizer.source: what was loaded */
 #define KIND_BYTES    1
@@ -229,8 +246,15 @@ typedef struct {
     PyObject_HEAD
     toks_ctx   *ctx;
     toks_info   info;            /* toks_get_info at load */
-    PyObject  **ints;            /* info.n_ids int objects, each made on first use (NULL until the first list) */
     slot       *pool;            /* idle slots (GIL held) */
+    toks_par   *par;             /* the worker pool, NULL until a call is worth one */
+    uint64_t    par_seen;        /* bytes of the calls that would have asked it, before it was made */
+    long        par_pid;         /* the process it was made in: a forked child has its memory, not its threads */
+    uint32_t    num_threads;     /* its participants at most: 0 the default, 1 never a pool */
+    uint32_t    par_n;           /* num_threads when it was made */
+    uint8_t     par_busy;        /* a call is on it */
+    uint8_t     cuts;            /* 1 when one text can be shared, under the encode flags cuts_for - 1 */
+    uint32_t    cuts_for;        /* 0: not asked yet */
     PyObject   *source;          /* the path (str or bytes), the bytes or the str that was loaded */
     PyObject   *vocab;           /* toks._vocab.load(...) on first use */
     PyObject   *tt;              /* the tiktoken view on first use: ({id: special}, {special: id}, ordinary flags) */
@@ -266,7 +290,7 @@ static void slot_give(Tok *t, slot *s)
         s->ids = NULL;
         s->ids_cap = 0;
     }
-    if (s->buf_cap > 4u * KEEP_IDS) {
+    if (s->buf_cap > KEEP_BYTES) {
         PyMem_RawFree(s->buf);
         s->buf = NULL;
         s->buf_cap = 0;
@@ -336,6 +360,82 @@ static int slot_buf(slot *s, uint64_t n)
     s->buf = p;
     s->buf_cap = want;
     return 0;
+}
+
+/* ======================================================================================================
+ * the pool (par.h): made, taken and given back with the GIL held; used without it
+ * ====================================================================================================== */
+
+static long this_pid(void)
+{
+#if defined(_WIN32)
+    return 0;                                   /* no fork */
+#else
+    return (long)getpid();
+#endif
+}
+
+/* the pool of this process's, after a fork: its threads stayed in the parent, and so may its lock. Its memory is left
+ * alone, and the child encodes on one core until it sets num_threads itself (a fork is how data loaders spread work) */
+static void wide_forked(Tok *t)
+{
+    if (t->par != NULL && t->par_pid != this_pid()) {
+        t->par = NULL;
+        t->par_busy = 0;
+        t->num_threads = 1;
+    }
+}
+
+/* ends the pool (its threads are joined: they never wait for the GIL) */
+static void wide_stop(Tok *t)
+{
+    wide_forked(t);
+    toks_par *w = t->par;
+    t->par = NULL;
+    t->par_seen = 0;
+    toks_par_destroy(w);
+}
+
+/* the pool for a call of this many bytes, or NULL: the call is small, the pool busy, off, or not worth making yet */
+static toks_par *wide_take(Tok *t, uint64_t bytes)
+{
+    if (bytes < WIDE_TEXT) { return NULL; }
+    wide_forked(t);
+    if (t->num_threads == 1u || t->par_busy) { return NULL; }
+    if (t->par != NULL && t->par_n != t->num_threads) { wide_stop(t); }
+    if (t->par == NULL) {
+        t->par_seen += bytes;
+        if (t->par_seen < WIDE_START) { return NULL; }
+        t->par_seen = 0;
+        if (toks_par_start(&t->par, t->ctx, t->num_threads, t->scr_flags | TOKS_SCRATCH_MEMO_MIB(0)) != 0) {
+            return NULL;                        /* no memory or no threads for one: the call is still answered */
+        }
+        t->par_pid = this_pid();
+        t->par_n = t->num_threads;
+    }
+    t->par_busy = 1;
+    return t->par;
+}
+
+/* the pool for one text, which it can only share where the tokenizer has certified cuts */
+static toks_par *wide_text(Tok *t, uint64_t len, uint32_t flags)
+{
+    if (len < WIDE_TEXT) { return NULL; }
+    if (t->cuts_for != flags + 1u) {            /* a walk over the added tokens: once per kind of call */
+        t->cuts = (uint8_t)toks_par_splits(t->ctx, flags);
+        t->cuts_for = flags + 1u;
+    }
+    return t->cuts ? wide_take(t, len) : NULL;
+}
+
+/* the pool to fill the lists of the call it just encoded: NULL when the caller did that alone */
+static toks_par *wide_lists(toks_par *w) { return w != NULL && toks_par_last(w) > 1u ? w : NULL; }
+
+static void wide_give(Tok *t, toks_par *w)
+{
+    if (w == NULL) { return; }
+    t->par_busy = 0;
+    if (t->par_n != t->num_threads) { wide_stop(t); }   /* num_threads was set during the call */
 }
 
 /* ======================================================================================================
@@ -554,60 +654,136 @@ static int ids_get(PyObject *o, ids_in *in, uint32_t *stack, Py_ssize_t stack_n)
  * outputs
  * ====================================================================================================== */
 
-/* a list of the n ints in v, sharing the tokenizer's int objects for values < n_ids */
-static PyObject *int_list(Tok *t, const uint32_t *v, int64_t n)
+/* The int objects ids are returned as, for every tokenizer of the process: made on an id's first sight, never freed.
+ * Their count is set where no DECREF reaches 0 and, from 3.12 on, none is ever written (PEP 683: an immortal object's;
+ * before it, one no program can count down). So a list slot is one pointer store, from any thread. */
+static struct { PyObject **v; uint32_t n; } Ints;
+
+#if PY_VERSION_HEX >= 0x030C0000
+#  define COUNT_FOREVER Py_REFCNT(Py_None)
+#else
+#  define COUNT_FOREVER (PY_SSIZE_T_MAX / 2)
+#endif
+
+/* room for a tokenizer's ids, all below n (toks.h: < TOKS_MAX_IDS): 0, or -1 with MemoryError. GIL held, no fill running */
+static int ints_room(uint32_t n)
 {
-    PyObject *list = PyList_New((Py_ssize_t)n);
-    if (list == NULL || n == 0) { return list; }
-    PyObject **ints = t->ints;
-    uint32_t nid = t->info.n_ids;
-    if (ints == NULL) {
-        ints = (PyObject **)PyMem_Calloc(nid != 0u ? nid : 1u, sizeof *ints);
-        if (ints == NULL) { Py_DECREF(list); return PyErr_NoMemory(); }
-        t->ints = ints;
-    }
-    for (int64_t i = 0; i < n; i++) {
-        uint32_t id = v[i];
-        PyObject *o;
-        if (id < nid) {
-            o = ints[id];
-            if (o == NULL) {
-                o = PyLong_FromUnsignedLong(id);
-                if (o == NULL) { Py_DECREF(list); return NULL; }
-                ints[id] = o;
-            }
-            Py_INCREF(o);
-        } else {
-            o = PyLong_FromUnsignedLong(id);
-            if (o == NULL) { Py_DECREF(list); return NULL; }
-        }
-        PyList_SET_ITEM(list, (Py_ssize_t)i, o);
-    }
-    return list;
+    if (n <= Ints.n) { return 0; }
+    PyObject **v = (PyObject **)PyMem_RawRealloc(Ints.v, (size_t)n * sizeof *v);
+    if (v == NULL) { PyErr_NoMemory(); return -1; }
+    memset(v + Ints.n, 0, (size_t)(n - Ints.n) * sizeof *v);
+    Ints.v = v;
+    Ints.n = n;
+    return 0;
 }
 
-/* int_list of n ids with n_pad of the file's pad id before them (pad_left) or after them */
-static PyObject *int_list_pad(Tok *t, const uint32_t *v, int64_t n, uint32_t n_pad)
+/* the int of id, for one list slot, made if this is its first sight; NULL with MemoryError. GIL held. An id no tokenizer
+ * gives has no place in Ints: a file's pad id can be any number. Its slots each own an ordinary int */
+static PyObject *int_of(uint32_t id)
 {
-    if (n_pad == 0u) { return int_list(t, v, n); }
-    PyObject *list = PyList_New((Py_ssize_t)(n + (int64_t)n_pad));
-    if (list == NULL) { return NULL; }
-    PyObject *body = int_list(t, v, n);
-    PyObject *pad = PyLong_FromUnsignedLong(t->info.pad_id);
-    if (body == NULL || pad == NULL) { Py_XDECREF(body); Py_XDECREF(pad); Py_DECREF(list); return NULL; }
-    Py_ssize_t at = t->info.pad_left ? (Py_ssize_t)n_pad : 0, p0 = t->info.pad_left ? 0 : (Py_ssize_t)n;
-    for (Py_ssize_t i = 0; i < (Py_ssize_t)n; i++) {
-        PyObject *o = PyList_GET_ITEM(body, i);
-        Py_INCREF(o);
-        PyList_SET_ITEM(list, at + i, o);
+    if (id < Ints.n && Ints.v[id] != NULL) { return Ints.v[id]; }
+    PyObject *o = PyLong_FromUnsignedLong(id);
+    if (o != NULL && id < Ints.n) {
+        Py_SET_REFCNT(o, COUNT_FOREVER);
+        Ints.v[id] = o;
     }
-    for (Py_ssize_t i = 0; i < (Py_ssize_t)n_pad; i++) {
-        Py_INCREF(pad);
-        PyList_SET_ITEM(list, p0 + i, pad);
+    return o;
+}
+
+/* a list being made: the ids v[0, n) with n_pad of the file's pad id before them (pad_left) or after them. It has size 0
+ * until list_done, so nothing that walks it before then meets a slot that is not filled */
+typedef struct filling {
+    PyObject       *list;
+    PyObject      **q;              /* its slots */
+    const uint32_t *v;
+    uint64_t        n, n_pad;
+} filling;
+
+static int list_new(filling *f, const uint32_t *v, uint64_t n, uint64_t n_pad)
+{
+    size_t z = (size_t)(n + n_pad);
+    f->v = v;
+    f->n = n;
+    f->n_pad = n_pad;
+    f->list = PyList_New(0);
+    if (f->list == NULL) { return -1; }
+    f->q = z != 0u ? (PyObject **)PyMem_Malloc(z * sizeof *f->q) : NULL;   /* PyList_New(z) would write every slot twice */
+    if (z != 0u && f->q == NULL) { Py_CLEAR(f->list); PyErr_NoMemory(); return -1; }
+    ((PyListObject *)f->list)->ob_item = f->q;
+    ((PyListObject *)f->list)->allocated = (Py_ssize_t)z;
+    return 0;
+}
+
+static PyObject *list_done(filling *f)
+{
+    PyObject *l = f->list;
+    Py_SET_SIZE((PyVarObject *)l, (Py_ssize_t)(f->n + f->n_pad));
+    f->list = NULL;
+    return l;
+}
+
+/* every slot of f[0, n), on the pool par when there is one and enough to share. The GIL is held throughout: the pool's
+ * threads store pointers, and no other thread runs Python. 0, or -1 with an exception */
+static int fill_all(Tok *t, toks_par *par, const filling *f, Py_ssize_t n)
+{
+    toks_par_objs few[8], *v = few;             /* a list is its pads and its ids, a long one in runs of WIDE_IDS */
+    uint64_t m = 0, all = 0;
+    if (ints_room(t->info.n_ids) < 0) { return -1; }
+    for (Py_ssize_t i = 0; i < n; i++) {
+        m += (uint64_t)(f[i].n_pad != 0u) + (f[i].n + WIDE_IDS - 1u) / WIDE_IDS;
+        all += f[i].n + f[i].n_pad;
     }
-    Py_DECREF(pad);
-    Py_DECREF(body);
-    return list;
+    if (m > sizeof few / sizeof few[0]) {
+        v = (toks_par_objs *)PyMem_Malloc((size_t)m * sizeof *v);
+        if (v == NULL) { PyErr_NoMemory(); return -1; }
+    }
+    m = 0;
+    for (Py_ssize_t i = 0; i < n; i++) {
+        PyObject **q = f[i].q;
+        if (f[i].n_pad != 0u) {
+            toks_par_objs pads = { (void **)(t->info.pad_left ? q : q + f[i].n), NULL, f[i].n_pad, t->info.pad_id, 0u, 0u };
+            v[m++] = pads;
+            q += t->info.pad_left ? f[i].n_pad : 0u;
+        }
+        for (uint64_t k = 0; k < f[i].n; k += WIDE_IDS) {
+            toks_par_objs run = { (void **)(q + k), f[i].v + k, f[i].n - k < WIDE_IDS ? f[i].n - k : WIDE_IDS, 0u, 0u, 0u };
+            v[m++] = run;
+        }
+    }
+    if (par != NULL && all >= 2u * WIDE_POOL) {
+        toks_par_objects(par, v, m, (void *const *)Ints.v, Ints.n);
+    } else {
+        for (uint64_t k = 0; k < m; k++) { v[k].missing = toks_objs_fill(&v[k], 0u, v[k].n, (void *const *)Ints.v, Ints.n); }
+    }
+    int r = 0;
+    for (uint64_t k = 0; k < m && r == 0; k++) {
+        for (uint64_t i = 0; v[k].missing != 0u && i < v[k].n; i++) {    /* ids seen for the first time */
+            if (v[k].to[i] == NULL && (v[k].to[i] = int_of(v[k].ids != NULL ? v[k].ids[i] : v[k].id)) == NULL) { r = -1; break; }
+        }
+    }
+    if (v != few) { PyMem_Free(v); }
+    return r;
+}
+
+/* the list of one text's ids */
+static PyObject *int_list(Tok *t, toks_par *par, const uint32_t *v, int64_t n, uint32_t n_pad)
+{
+    filling f;
+    if (n_pad == 0u && (par == NULL || n < 2 * (int64_t)WIDE_POOL)) {    /* the common one, alone */
+        PyObject *l = ints_room(t->info.n_ids) == 0 ? PyList_New((Py_ssize_t)n) : NULL;
+        if (l == NULL) { return NULL; }
+        PyObject **q = ((PyListObject *)l)->ob_item, **ints = Ints.v;
+        uint32_t top = Ints.n;
+        for (int64_t i = 0; i < n; i++) {
+            PyObject *o = v[i] < top ? ints[v[i]] : NULL;
+            if (o == NULL && (o = int_of(v[i])) == NULL) { Py_DECREF(l); return NULL; }
+            q[i] = o;
+        }
+        return l;
+    }
+    if (list_new(&f, v, (uint64_t)n, n_pad) < 0) { return NULL; }
+    if (fill_all(t, par, &f, 1) < 0) { Py_DECREF(f.list); return NULL; }
+    return list_done(&f);
 }
 
 /* the pad ids hf adds to an encoding of r ids (template included): target = the Fixed length, else `longest` (the
@@ -641,16 +817,14 @@ typedef struct {
     uint8_t   pad_left;
 } Enc;
 
-/* an Encoding of r ids in v (the template's included, not padded) and n_pad pads; text is the object encoded
- * (tx: its bytes) */
-static PyObject *enc_new(Tok *t, const uint32_t *v, int64_t r, uint32_t n_pad, uint32_t flags, PyObject *text,
+/* an Encoding of r ids (the template's included, not padded) and n_pad pads, in the list ids (stolen, also on failure);
+ * text is the object encoded (tx: its bytes) */
+static PyObject *enc_new(Tok *t, PyObject *ids, int64_t r, uint32_t n_pad, uint32_t flags, PyObject *text,
                          const text_in *tx)
 {
     PyObject *keep = (PyUnicode_Check(text) || PyBytes_Check(text)) ? Py_NewRef(text)
                                                                      : PyBytes_FromStringAndSize(tx->p, tx->n);
-    if (keep == NULL) { return NULL; }
-    PyObject *ids = int_list_pad(t, v, r, n_pad);
-    if (ids == NULL) { Py_DECREF(keep); return NULL; }
+    if (keep == NULL) { Py_DECREF(ids); return NULL; }
     Enc *e = PyObject_New(Enc, &EncodingType);
     if (e == NULL) { Py_DECREF(keep); Py_DECREF(ids); return NULL; }
     e->tok = (Tok *)Py_NewRef((PyObject *)t);
@@ -775,12 +949,19 @@ static int encode_flags(Tok *t, PyObject *ast, PyObject *mode, PyObject *cont, u
     return 0;
 }
 
-/* toks_encode / toks_pieces, without the GIL for long texts */
-static int64_t core_run(Tok *t, const text_in *tx, uint32_t flags, uint32_t *out, uint64_t cap, void *scr,
+/* toks_encode / toks_pieces, without the GIL for long texts; an encode on the pool par when there is one */
+static int64_t core_run(Tok *t, toks_par *par, const text_in *tx, uint32_t flags, uint32_t *out, uint64_t cap, void *scr,
                         int pieces)
 {
     int64_t r;
     uint64_t n = (uint64_t)tx->n;
+    if (par != NULL) {
+        toks_par_item one = { tx->p, n, out, cap, 0 };
+        Py_BEGIN_ALLOW_THREADS
+        r = toks_par_encode_on(par, scr, &one, 1, flags);
+        Py_END_ALLOW_THREADS
+        return r < 0 ? r : one.n;
+    }
     if (n >= GIL_TEXT) {
         Py_BEGIN_ALLOW_THREADS
         r = pieces ? toks_pieces(t->ctx, tx->p, n, flags, out, cap, scr)
@@ -816,19 +997,22 @@ static PyObject *one_out(Tok *t, PyObject *text, uint32_t flags, int kind)
     }
     slot *s = slot_take(t, len, 1);
     if (s == NULL) { text_release(&tx); return NULL; }
+    toks_par *par = pieces ? NULL : wide_text(t, len, cf);
     if (slot_ids(s, len + 64u) < 0) { PyErr_NoMemory(); goto give; }
-    int64_t r = core_run(t, &tx, cf, s->ids, s->ids_cap, s->scr, pieces);
+    int64_t r = core_run(t, par, &tx, cf, s->ids, s->ids_cap, s->scr, pieces);
     if (r > (int64_t)s->ids_cap) {              /* more ids than bytes + 64 (an expanding normalizer) */
         if (slot_ids(s, (uint64_t)r) < 0) { PyErr_NoMemory(); goto give; }
-        r = core_run(t, &tx, cf, s->ids, s->ids_cap, s->scr, pieces);
+        r = core_run(t, par, &tx, cf, s->ids, s->ids_cap, s->scr, pieces);
     }
     if (r < 0) {
         fail(r, "%s(flags %u) on a text of %llu bytes", what, (unsigned)cf, (unsigned long long)len);
         goto give;
     }
-    res = kind == OUT_ENC ? enc_new(t, s->ids, r, pad_count(t, flags, (uint64_t)r, (uint64_t)r), flags, text, &tx)
-                          : int_list(t, s->ids, r);
+    uint32_t n_pad = kind == OUT_ENC ? pad_count(t, flags, (uint64_t)r, (uint64_t)r) : 0u;
+    res = int_list(t, wide_lists(par), s->ids, r, n_pad);
+    if (res != NULL && kind == OUT_ENC) { res = enc_new(t, res, r, n_pad, flags, text, &tx); }
 give:
+    wide_give(t, par);
     slot_give(t, s);
     text_release(&tx);
     return res;
@@ -1109,7 +1293,9 @@ static PyObject *Tok_encode_into(Tok *self, PyObject *const *args, Py_ssize_t na
     }
     slot *s = slot_take(self, len, 1);
     if (s == NULL) { goto done; }
-    int64_t r = core_run(self, &tx, flags, cap != 0u ? (uint32_t *)ob.buf : NULL, cap, s->scr, 0);
+    toks_par *par = wide_text(self, len, flags);
+    int64_t r = core_run(self, par, &tx, flags, cap != 0u ? (uint32_t *)ob.buf : NULL, cap, s->scr, 0);
+    wide_give(self, par);
     slot_give(self, s);
     if (r < 0) {
         fail(r, "encode_into(flags %u) on a text of %llu bytes", (unsigned)flags, (unsigned long long)len);
@@ -1122,99 +1308,168 @@ done:
     return res;
 }
 
-/* a batch's texts and their ids: every text read in place, the core over the whole batch without the GIL, into one
- * growing array (cnt[i] ids each) */
+/* a batch's texts and their ids: every text read in place, the core over the whole batch without the GIL (on the pool
+ * when it takes the call), each text's ids at its own place in one array, then all of their lists filled together */
 typedef struct batch {
-    PyObject   *seq;            /* the texts: a tuple (strong references for the GIL-free part) */
-    Py_ssize_t  n, got;         /* texts; text_get done for the first got */
-    text_in    *tx;
-    int64_t    *cnt;
-    uint32_t   *out;
-    uint64_t    longest;        /* the most ids of one text */
+    PyObject      *seq;         /* the texts: a tuple (strong references for the GIL-free part) */
+    Py_ssize_t     n, got;      /* texts; text_get done for the first got */
+    text_in       *tx;
+    toks_par_item *it;          /* each text's ids: it[i].out[0, it[i].n) */
+    uint32_t      *out;         /* a big batch's array; NULL: it is the slot's staging (KEEP_IDS) */
+    uint32_t     **own;         /* a text with more ids than its place holds: its own array (NULL: no such text) */
+    filling       *f;
+    uint32_t      *n_pad;
 } batch;
 
 static void batch_free(batch *b)
 {
+    if (b->own != NULL) {
+        for (Py_ssize_t i = 0; i < b->n; i++) { PyMem_RawFree(b->own[i]); }    /* made without the GIL */
+    }
+    if (b->f != NULL) {
+        for (Py_ssize_t i = 0; i < b->n; i++) { Py_XDECREF(b->f[i].list); }
+    }
     PyMem_RawFree(b->out);
     if (b->tx != NULL) {
         for (Py_ssize_t i = 0; i < b->got && i < b->n; i++) { text_release(&b->tx[i]); }
     }
     PyMem_Free(b->tx);
-    PyMem_Free(b->cnt);
+    PyMem_Free(b->it);
+    PyMem_RawFree(b->own);
+    PyMem_Free(b->f);
+    PyMem_Free(b->n_pad);
     Py_XDECREF(b->seq);
 }
 
-/* encodes every text of texts under flags into b; 0, or -1 with an exception (b is freed either way by batch_free) */
-static int batch_run(Tok *self, const char *what, PyObject *texts, uint32_t flags, batch *b)
+#define BATCH_AHEAD 8           /* texts whose headers are fetched ahead of the walk over them */
+
+/* the texts of a batch into b (b is freed by batch_free either way): their bytes' total, or UINT64_MAX with an exception */
+static uint64_t batch_texts(Tok *self, const char *what, PyObject *texts, uint32_t flags, batch *b, uint64_t *longest)
 {
     memset(b, 0, sizeof *b);
     if (PyUnicode_Check(texts) || PyBytes_Check(texts)) {
         PyErr_Format(PyExc_TypeError, "%s takes a sequence of texts, not one text", what);
-        return -1;
+        return UINT64_MAX;
     }
     b->seq = PySequence_Tuple(texts);
-    if (b->seq == NULL) { return -1; }
+    if (b->seq == NULL) { return UINT64_MAX; }
     Py_ssize_t n = b->n = PyTuple_GET_SIZE(b->seq);
-    b->tx = (text_in *)PyMem_Calloc(n != 0 ? (size_t)n : 1u, sizeof *b->tx);
-    b->cnt = (int64_t *)PyMem_Calloc(n != 0 ? (size_t)n : 1u, sizeof *b->cnt);
-    if (b->tx == NULL || b->cnt == NULL) { PyErr_NoMemory(); return -1; }
-    uint64_t total = 0, mx = 0;
+    size_t z = n != 0 ? (size_t)n : 1u;
+    b->tx = (text_in *)PyMem_Calloc(z, sizeof *b->tx);
+    b->it = (toks_par_item *)PyMem_Calloc(z, sizeof *b->it);
+    b->f = (filling *)PyMem_Calloc(z, sizeof *b->f);
+    b->n_pad = (uint32_t *)PyMem_Calloc(z, sizeof *b->n_pad);
+    if (b->tx == NULL || b->it == NULL || b->f == NULL || b->n_pad == NULL) { PyErr_NoMemory(); return UINT64_MAX; }
+    uint64_t total = 0;
+    *longest = 0;
     for (; b->got < n; b->got++) {
-        PyObject *it = PyTuple_GET_ITEM(b->seq, b->got);
-        if (!PyUnicode_Check(it) && !PyBytes_Check(it) && !PyObject_CheckBuffer(it)) {
+        PyObject *o = PyTuple_GET_ITEM(b->seq, b->got);
+#if defined(__GNUC__) || defined(__clang__)
+        if (b->got + BATCH_AHEAD < n) { __builtin_prefetch(PyTuple_GET_ITEM(b->seq, b->got + BATCH_AHEAD)); }
+#endif
+        if (!PyUnicode_Check(o) && !PyBytes_Check(o) && !PyObject_CheckBuffer(o)) {
             PyErr_Format(PyExc_TypeError, "%s: text %zd must be str or a bytes-like object, not %.200s", what,
-                         b->got, Py_TYPE(it)->tp_name);
-            return -1;
+                         b->got, Py_TYPE(o)->tp_name);
+            return UINT64_MAX;
         }
-        if (text_get(it, &b->tx[b->got]) < 0) { return -1; }
+        if (text_get(o, &b->tx[b->got]) < 0) { return UINT64_MAX; }
         uint64_t l = (uint64_t)b->tx[b->got].n;
+        b->it[b->got].text = b->tx[b->got].p;
+        b->it[b->got].len = l;
         total += l;
-        if (l > mx) { mx = l; }
+        if (l > *longest) { *longest = l; }
         if (l > TOKS_MAX_TEXT) {
             int64_t r = toks_encode(self->ctx, b->tx[b->got].p, l, flags, NULL, 0, NULL);
             fail(r < 0 ? r : TOKS_E_LIMIT, "%s: text %zd has %llu bytes (the limit is %llu)", what, b->got,
                  (unsigned long long)l, (unsigned long long)TOKS_MAX_TEXT);
             b->got++;
-            return -1;
+            return UINT64_MAX;
         }
     }
+    return total;
+}
+
+/* encodes every text of texts under flags, and makes their lists (b.f, padded as pad_flags pads the batch) filled; 0, or
+ * -1 with an exception (b is freed by batch_free either way) */
+static int batch_run(Tok *self, const char *what, PyObject *texts, uint32_t flags, uint32_t pad_flags, batch *b)
+{
+    uint64_t mx = 0, total = batch_texts(self, what, texts, flags, b, &mx);
+    if (total == UINT64_MAX) { return -1; }
+    Py_ssize_t n = b->n;
+    if (n == 0) { return 0; }
     slot *s = slot_take(self, mx, 1);
     if (s == NULL) { return -1; }
-    uint64_t cap = total + 64u * (uint64_t)n + 64u;
-    if (cap > ((uint64_t)PY_SSIZE_T_MAX >> 3) ||
-        (b->out = (uint32_t *)PyMem_RawMalloc((size_t)cap * 4u)) == NULL) {
-        slot_give(self, s);
-        PyErr_NoMemory();
-        return -1;
+    uint64_t reach = toks_par_reach(self->ctx, flags), work = total;
+    if (mx > reach) {                                       /* a file that truncates: what an encode reads of each */
+        work = 0;
+        for (Py_ssize_t i = 0; i < n; i++) { work += b->it[i].len < reach ? b->it[i].len : reach; }
     }
-    int64_t err = 0;
-    Py_ssize_t bad = -1;
-    uint64_t used = 0;
-    PyThreadState *ts = total >= GIL_TEXT ? PyEval_SaveThread() : NULL;
+    toks_par *par = wide_take(self, work);
+    int r = -1;
+    uint64_t cap = total + 64u * (uint64_t)n;               /* a place of bytes + 64 ids each, as encode's staging */
+    uint32_t *out = NULL;
+    if (cap <= KEEP_IDS) {                                  /* the slot's, whose pages the next batch finds in place */
+        out = slot_ids(s, cap) == 0 ? s->ids : NULL;
+    } else if (cap <= ((uint64_t)PY_SSIZE_T_MAX >> 3)) {
+        out = b->out = (uint32_t *)PyMem_RawMalloc((size_t)cap * 4u);
+    }
+    if (out == NULL) { PyErr_NoMemory(); goto give; }
+    uint64_t at = 0, longest = 0;
     for (Py_ssize_t i = 0; i < n; i++) {
-        uint64_t l = (uint64_t)b->tx[i].n;
-        int64_t r = toks_encode(self->ctx, b->tx[i].p, l, flags, b->out + used, cap - used, s->scr);
-        if (r >= 0 && used + (uint64_t)r > cap) {             /* rare: grow, then the same text again */
-            uint64_t want = 2u * cap + (uint64_t)r;
-            uint32_t *p = want <= ((uint64_t)PY_SSIZE_T_MAX >> 3)
-                              ? (uint32_t *)PyMem_RawRealloc(b->out, (size_t)want * 4u) : NULL;
-            if (p == NULL) { err = TOKS_E_NOMEM; bad = i; break; }
-            b->out = p;
-            cap = want;
-            r = toks_encode(self->ctx, b->tx[i].p, l, flags, b->out + used, cap - used, s->scr);
+        b->it[i].out = out + at;
+        b->it[i].cap = b->it[i].len + 64u;
+        at += b->it[i].cap;
+    }
+    PyThreadState *ts = total >= GIL_TEXT ? PyEval_SaveThread() : NULL;
+    if (par == NULL || toks_par_encode_on(par, s->scr, b->it, (uint64_t)n, flags) != 0) {   /* not 0: no text was touched */
+        for (Py_ssize_t i = 0; i < n; i++) {
+            toks_par_item *x = &b->it[i];
+            x->n = toks_encode(self->ctx, x->text, x->len, flags, x->out, x->cap, s->scr);
         }
-        if (r < 0) { err = r; bad = i; break; }
-        b->cnt[i] = r;
-        if ((uint64_t)r > b->longest) { b->longest = (uint64_t)r; }
-        used += (uint64_t)r;
+    }
+    for (Py_ssize_t i = 0; i < n; i++) {                    /* rare: more ids than bytes + 64, the same text again */
+        toks_par_item *x = &b->it[i];
+        if (x->n <= (int64_t)x->cap) { continue; }
+        if (b->own == NULL && (b->own = (uint32_t **)PyMem_RawCalloc((size_t)n, sizeof *b->own)) == NULL) { x->n = TOKS_E_NOMEM; continue; }
+        b->own[i] = (uint32_t *)PyMem_RawMalloc((size_t)x->n * 4u);
+        x->cap = (uint64_t)x->n;
+        x->out = b->own[i];
+        x->n = x->out != NULL ? toks_encode(self->ctx, x->text, x->len, flags, x->out, x->cap, s->scr) : TOKS_E_NOMEM;
     }
     if (ts != NULL) { PyEval_RestoreThread(ts); }
-    slot_give(self, s);
-    if (err != 0) {
-        fail(err, "%s: text %zd (flags %u, %llu bytes)", what, bad, (unsigned)flags, (unsigned long long)b->tx[bad].n);
-        return -1;
+    for (Py_ssize_t i = 0; i < n; i++) {
+        if (b->it[i].n < 0) {
+            fail(b->it[i].n, "%s: text %zd (flags %u, %llu bytes)", what, i, (unsigned)flags, (unsigned long long)b->it[i].len);
+            goto give;
+        }
+        if ((uint64_t)b->it[i].n > longest) { longest = (uint64_t)b->it[i].n; }
     }
-    return 0;
+    int gc = PyGC_Disable();                                /* n lists, nothing in them to collect */
+    for (Py_ssize_t i = 0; i < n; i++) {
+        b->n_pad[i] = pad_count(self, pad_flags, (uint64_t)b->it[i].n, longest);
+        if (list_new(&b->f[i], b->it[i].out, (uint64_t)b->it[i].n, b->n_pad[i]) < 0) { break; }
+    }
+    if (gc) { PyGC_Enable(); }
+    if (b->f[n - 1].list != NULL && fill_all(self, wide_lists(par), b->f, n) == 0) { r = 0; }
+give:
+    wide_give(self, par);
+    slot_give(self, s);
+    return r;
+}
+
+/* the list of a batch's results: its lists of ids, or (enc) an Encoding of each */
+static PyObject *batch_out(Tok *self, batch *b, uint32_t flags, int enc)
+{
+    PyObject *res = PyList_New(b->n);
+    for (Py_ssize_t i = 0; res != NULL && i < b->n; i++) {
+        PyObject *l = list_done(&b->f[i]);
+        if (enc) {
+            l = enc_new(self, l, b->it[i].n, b->n_pad[i], flags, PyTuple_GET_ITEM(b->seq, i), &b->tx[i]);
+            if (l == NULL) { Py_CLEAR(res); break; }
+        }
+        PyList_SET_ITEM(res, i, l);
+    }
+    return res;
 }
 
 /* encode_batch(texts, *, ...) -> list of lists, padded as hf's encode_batch pads (the file's padding over the
@@ -1227,17 +1482,8 @@ static PyObject *Tok_encode_batch(Tok *self, PyObject *const *args, Py_ssize_t n
     if (parse(&A_BATCH, args, nargs, kwnames, a) < 0 || encode_flags(self, a[1], a[2], a[3], &flags) < 0) {
         return NULL;
     }
-    PyObject *res = NULL;
-    if (batch_run(self, "encode_batch", a[0], flags | TOKS_NO_PAD, &b) == 0 && (res = PyList_New(b.n)) != NULL) {
-        uint64_t used = 0;
-        for (Py_ssize_t i = 0; i < b.n; i++) {
-            PyObject *l = int_list_pad(self, b.out + used, b.cnt[i],
-                                       pad_count(self, flags, (uint64_t)b.cnt[i], b.longest));
-            if (l == NULL) { Py_CLEAR(res); break; }
-            PyList_SET_ITEM(res, i, l);
-            used += (uint64_t)b.cnt[i];
-        }
-    }
+    PyObject *res = batch_run(self, "encode_batch", a[0], flags | TOKS_NO_PAD, flags, &b) == 0
+                        ? batch_out(self, &b, flags, 0) : NULL;
     batch_free(&b);
     return res;
 }
@@ -1251,17 +1497,8 @@ static PyObject *Tok_encode_batch_ex(Tok *self, PyObject *const *args, Py_ssize_
     if (parse(&A_BATCH_EX, args, nargs, kwnames, a) < 0 || encode_flags(self, a[1], a[2], a[3], &flags) < 0) {
         return NULL;
     }
-    PyObject *res = NULL;
-    if (batch_run(self, "encode_batch_ex", a[0], flags | TOKS_NO_PAD, &b) == 0 && (res = PyList_New(b.n)) != NULL) {
-        uint64_t used = 0;
-        for (Py_ssize_t i = 0; i < b.n; i++) {
-            PyObject *e = enc_new(self, b.out + used, b.cnt[i], pad_count(self, flags, (uint64_t)b.cnt[i], b.longest),
-                                  flags, PyTuple_GET_ITEM(b.seq, i), &b.tx[i]);
-            if (e == NULL) { Py_CLEAR(res); break; }
-            PyList_SET_ITEM(res, i, e);
-            used += (uint64_t)b.cnt[i];
-        }
-    }
+    PyObject *res = batch_run(self, "encode_batch_ex", a[0], flags | TOKS_NO_PAD, flags, &b) == 0
+                        ? batch_out(self, &b, flags, 1) : NULL;
     batch_free(&b);
     return res;
 }
@@ -1714,13 +1951,14 @@ static PyObject *Tok_repr(Tok *self)
 
 static PyObject *mod_load_obj = NULL;           /* toks._toks._load, for __reduce__ */
 
-/* pickling: (toks._toks._load, (kind, source, tier, source_sha256, encode_special_tokens)) */
+/* pickling: (toks._toks._load, (kind, source, tier, source_sha256, encode_special_tokens[, num_threads])), the last one
+ * only when it was set: releases up to 0.4.2 read the rest */
 static PyObject *Tok_reduce(Tok *self, PyObject *noargs)
 {
     (void)noargs;
-    return Py_BuildValue("O(iOIy#O)", mod_load_obj, (int)self->kind, self->source, (unsigned)self->tier_asked,
-                         (const char *)self->info.source_sha256, (Py_ssize_t)32,
-                         self->encode_special ? Py_True : Py_False);
+    return Py_BuildValue(self->num_threads != 0u ? "O(iOIy#OI)" : "O(iOIy#O)", mod_load_obj, (int)self->kind, self->source,
+                         (unsigned)self->tier_asked, (const char *)self->info.source_sha256, (Py_ssize_t)32,
+                         self->encode_special ? Py_True : Py_False, (unsigned)self->num_threads);
 }
 
 static PyObject *Tok_get_encode_special(Tok *self, void *closure)
@@ -1739,6 +1977,33 @@ static int Tok_set_encode_special(Tok *self, PyObject *v, void *closure)
     int b = PyObject_IsTrue(v);
     if (b < 0) { return -1; }
     self->encode_special = (uint8_t)b;
+    return 0;
+}
+
+/* num_threads: the pool's cap; the pool itself is made again on the next call worth one */
+static PyObject *Tok_get_num_threads(Tok *self, void *closure)
+{
+    (void)closure;
+    wide_forked(self);
+    return PyLong_FromUnsignedLong(self->num_threads != 0u ? self->num_threads : WIDE_DEFAULT);
+}
+
+static int Tok_set_num_threads(Tok *self, PyObject *v, void *closure)
+{
+    (void)closure;
+    if (v == NULL) {
+        PyErr_SetString(PyExc_AttributeError, "cannot delete num_threads");
+        return -1;
+    }
+    long n = v == Py_None ? 0 : PyLong_AsLong(v);
+    if (n == -1 && PyErr_Occurred()) { return -1; }
+    if (v != Py_None && (n < 1 || n > 1024)) {
+        PyErr_Format(PyExc_ValueError, "num_threads must be 1..1024, or None for the default, not %R", v);
+        return -1;
+    }
+    wide_forked(self);
+    self->num_threads = (uint32_t)n;
+    if (!self->par_busy && self->par_n != self->num_threads) { wide_stop(self); }   /* busy: wide_give does */
     return 0;
 }
 
@@ -1911,16 +2176,18 @@ static PyObject *Tok_from_buffer(PyTypeObject *cls, PyObject *const *args, Py_ss
     return res;
 }
 
-/* toks._toks._load(kind, source, tier, sha256, encode_special): unpickling */
+/* toks._toks._load(kind, source, tier, sha256, encode_special[, num_threads]): unpickling */
 static PyObject *mod_load(PyObject *mod, PyObject *const *args, Py_ssize_t nargs)
 {
     (void)mod;
-    if (nargs != 5 || !PyLong_Check(args[0]) || !PyLong_Check(args[2]) || !PyBytes_Check(args[3])) {
-        PyErr_SetString(PyExc_TypeError, "_load(kind, source, tier, sha256, encode_special_tokens)");
+    if (nargs < 5 || nargs > 6 || !PyLong_Check(args[0]) || !PyLong_Check(args[2]) || !PyBytes_Check(args[3]) ||
+        (nargs == 6 && !PyLong_Check(args[5]))) {
+        PyErr_SetString(PyExc_TypeError, "_load(kind, source, tier, sha256, encode_special_tokens, num_threads=0)");
         return NULL;
     }
     long kind = PyLong_AsLong(args[0]);
     unsigned long tier = PyLong_AsUnsignedLong(args[2]);
+    unsigned long threads = nargs == 6 ? PyLong_AsUnsignedLong(args[5]) : 0u;
     if (PyErr_Occurred()) { return NULL; }
     if (tier > TOKS_TIER_AVX512) { tier = TOKS_TIER_AUTO; }
     PyObject *t;
@@ -1946,15 +2213,13 @@ static PyObject *mod_load(PyObject *mod, PyObject *const *args, Py_ssize_t nargs
     int b = PyObject_IsTrue(args[4]);
     if (b < 0) { Py_DECREF(t); return NULL; }
     k->encode_special = (uint8_t)b;
+    k->num_threads = threads <= 1024u ? (uint32_t)threads : 0u;
     return t;
 }
 
 static void Tok_dealloc(Tok *self)
 {
-    if (self->ints != NULL) {
-        for (uint32_t i = 0; i < self->info.n_ids; i++) { Py_XDECREF(self->ints[i]); }
-        PyMem_Free(self->ints);
-    }
+    wide_stop(self);
     slot *s = self->pool;
     while (s != NULL) {
         slot *nx = s->next;
@@ -2115,11 +2380,11 @@ static PyMethodDef Tok_methods[] = {
      "array('I'), ...). Returns the total count n; out[:min(n, len(out))] holds the exact prefix."},
     {"encode_batch", FASTKW(Tok_encode_batch), METH_FASTCALL | METH_KEYWORDS,
      "encode_batch(texts, *, add_special_tokens=True, added_tokens=None, continuation=False) -> list[list[int]]\n\n"
-     "encode of every text, run without the GIL, padded as hf's encode_batch pads (a BatchLongest file: to the "
-     "longest member)."},
+     "encode of every text, run without the GIL on up to num_threads threads, padded as hf's encode_batch pads (a "
+     "BatchLongest file: to the longest member)."},
     {"encode_batch_ex", FASTKW(Tok_encode_batch_ex), METH_FASTCALL | METH_KEYWORDS,
      "encode_batch_ex(texts, *, add_special_tokens=True, added_tokens=None, continuation=False) -> list[Encoding]\n\n"
-     "hf's Tokenizer.encode_batch(texts), run without the GIL."},
+     "hf's Tokenizer.encode_batch(texts), run without the GIL on up to num_threads threads."},
     {"pieces", FASTKW(Tok_pieces), METH_FASTCALL | METH_KEYWORDS,
      "pieces(text, *, added_tokens=None, continuation=False) -> list[int]\n\n"
      "The pieces the model sees, as end offsets into the normalized utf-8 bytes (an added token is one piece)."},
@@ -2171,6 +2436,10 @@ static PyMethodDef Tok_methods[] = {
 static PyGetSetDef Tok_getset[] = {
     {"encode_special_tokens", (getter)Tok_get_encode_special, (setter)Tok_set_encode_special,
      "hf's encode_special_tokens: when True, encode's default mode is added_tokens='nonspecial'", NULL},
+    {"num_threads", (getter)Tok_get_num_threads, (setter)Tok_set_num_threads,
+     "the most threads one call uses, the caller's included (default 8, never more than the fast cores the process may "
+     "run on). A batch or a long text takes only as many as pay, and a small one none; 1: always the caller alone. None "
+     "sets the default. A child forked after such a call has 1 until it sets its own", NULL},
     {"source", (getter)Tok_get_source, NULL, "what was loaded: the path, the bytes or the str", NULL},
     {"n_vocab", (getter)Tok_get_n_vocab, NULL, "tiktoken's: max_token_value + 1", NULL},
     {"max_token_value", (getter)Tok_get_max_token_value, NULL, "tiktoken's: the highest id", NULL},

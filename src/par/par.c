@@ -5,7 +5,7 @@
  * toks_split_points, the post-processor from the core (split.h). docs/usage.md (threads) is the user's view.
  *
  * The pool: n participants share one read-only context. The calling thread is participant 0 and n - 1 threads
- * are the rest, created once: n is the caller's cap (default min(4, the fast cores), never more than the cpus
+ * are the rest, created once: n is the caller's cap (default min(8, the fast cores), never more than the cpus
  * the process may run on). Workers prefer the fast cores: on linux a worker is confined to the cpus of the
  * highest capacity class (cpu_capacity, else the highest max frequency) when the process may run on several
  * classes (a GB10's X925s, not its A725s); on apple it takes the caller's QoS class. Each participant owns a
@@ -49,6 +49,14 @@
  * job must be the one it was asked into), so a call returns once its work is done and no straggler is inside,
  * without waiting for workers that wake late. env TOKS_PAR_EAGER=1 at toks_par_create skips the model (k = n
  * whenever the units allow): a measurement knob for tests and scaling benches.
+ *
+ * A binding's call (par.h, toks_par_encode_on) brings its own scratch, and with it the memo of everything it encoded
+ * before (SPEC §6). Going wide must not lose that: a conversation of 128 KiB replays in 10-20 us, less than any split
+ * of it. So the caller starts alone, as if there were no pool (alone()). At the first text its memo does not hold it looks
+ * ahead (toks_memo_news: a gap walk and O(1) a gap, over as soon as it is clear), and only when most of what is left is
+ * new does the rest, from there on, become a job. Its participants read the caller's memo, write none and log the text
+ * gaps they went through; the fragments a cut left are joined again (the ids are contiguous in out by then), and the
+ * caller's memo takes the gaps by its own rules, their bytes copied on the pool.
  */
 #if defined(__linux__)
 #  define _GNU_SOURCE 1                    /* sched_getaffinity, pthread_attr_setaffinity_np, syscall */
@@ -57,6 +65,7 @@
 #endif
 #include "core.h"
 #include "split.h"
+#include "par.h"
 
 #include "atomic.h"                        /* toks_a32 / toks_a64: C11 atomics, or cl's Interlocked intrinsics */
 #include <stdio.h>                         /* the cgroup files (toks_par_quota_cpus): /proc's report no size */
@@ -69,6 +78,7 @@
 #else
 #  include <pthread.h>
 #  include <sched.h>
+#  include <signal.h>
 #  include <time.h>
 #  include <unistd.h>
 #  if defined(__linux__)
@@ -86,7 +96,7 @@ extern int __ulock_wake(uint32_t op, void *addr, uint64_t wake_value);
 #  endif
 #endif
 
-#define PAR_DEFAULT_N  4u                  /* n_threads 0: a couple of participants (SPEC §0.3) */
+#define PAR_DEFAULT_N  8u                  /* n_threads 0: a few participants (SPEC §0.3) */
 #define PAR_MAX_N      1024u
 #define PAR_MIN_BYTES  (16u << 10)         /* a call of fewer bytes stays on the caller: no clock, no wake */
 #define PAR_MIN_UNIT   (8u << 10)          /* a unit (one claim) holds at least this many bytes */
@@ -94,6 +104,8 @@ extern int __ulock_wake(uint32_t op, void *addr, uint64_t wake_value);
 #define PAR_UNITS_PER  8u                  /* units per participant: dynamic claiming evens out the rest */
 #define PAR_EFF        768u                /* the efficiency floor, of 1024: a participant joins only while the */
                                            /* model keeps every participant >= 75% busy */
+#define PAR_EFF_SOON   512u                /* the floor of a started pool (par.h), whose caller wants the result sooner: */
+                                           /* each participant half busy, and the call done in 3/4 of the time at most */
 #define PAR_UNIT_NS    200u                /* the model's fixed cost of a unit (a claim, two clock reads, a call) */
 #define PAR_SCR_MIN    (1u << 20)          /* a participant's first scratch holds texts of this many bytes */
 #define PAR_C0         2500u               /* ps per byte before the first measure (400 MB/s) */
@@ -108,6 +120,13 @@ extern int __ulock_wake(uint32_t op, void *addr, uint64_t wake_value);
 #define PAR_LINE       128u                /* apple's line; two of x86's (adjacent-line prefetch) */
 #define PAR_OVERFLOW   (-1000)             /* internal: a part's ids did not fit its slab */
 #define PAR_PART       UINT64_MAX          /* unit.b of a unit that is one part */
+#define PAR_COPY       (32u << 10)         /* the memo's records are copied in slices of this many bytes */
+#define PAR_OBJS       8192u               /* objects are written in slices of this many */
+#define PAR_HEAD       1024u               /* how far past the caller's stop the cut is searched where the parts begin */
+#define PAR_KEEP_TEXT  (4u << 20)          /* a started pool keeps scratches for texts of this many bytes between calls */
+#define PAR_KEEP_IDS   (16u << 20)         /* and staging for this many ids */
+
+enum { JOB_ENCODE, JOB_COPY, JOB_OBJS };   /* what a job's units are */
 
 typedef struct { _Alignas(PAR_LINE) toks_a32 v; } line32;
 typedef struct { _Alignas(PAR_LINE) toks_a64 v; } line64;
@@ -129,6 +148,7 @@ typedef struct slot {                      /* one participant; slot 0 is the cal
     uint32_t grew;                         /* its scratch grew in that job (the job is no sample of the model) */
     toks_a32 joined;                       /* that job's number (written after t_join) */
     uint32_t was_asleep;                   /* the caller's note: asleep when the job asked it in */
+    toks_a32 ready;                        /* 1 once it takes jobs: a started pool's worker makes its scratch first */
     struct toks_par *par;
     uint32_t id;
 } slot;
@@ -141,9 +161,12 @@ typedef struct part {                      /* a split item's part */
     uint64_t slab;                         /* after the item's first part: ids at stage + slab, room len + 4 */
     uint64_t nxt;                          /* its encoder's list of parts waiting to be placed */
     int64_t  cnt;                          /* its toks_encode result */
+    toks_gaps log;                         /* the gaps it computed (a call on the caller's memo) */
     uint32_t first;                        /* 1: the item's first part */
     toks_a32 done;                         /* 1 once cnt and the ids are final */
 } part;
+
+typedef struct copy { uint8_t *to; const uint8_t *from; uint64_t at; } copy;   /* at: the bytes before it */
 
 struct toks_par {
     line32  busy;                          /* one call at a time */
@@ -166,7 +189,6 @@ struct toks_par {
     uint64_t o_wake, o_join;               /* the model: what a worker costs a call, woken / spinning (ns) */
     uint64_t lat_wake;                     /* a sleeping worker's join delay alone (ns): the spin's length */
     uint64_t wake0, join0;                 /* create's measures: what a cost forgets back to on serial calls */
-    uint64_t call_bytes;                   /* the job's bytes */
     uint64_t eps;                          /* the model: going wide's proportional cost (the copies, the caches a */
                                            /* split shares less), of 1024 of the encode time */
     uint64_t tail_len;                     /* the job's smallest units (bytes) */
@@ -188,6 +210,26 @@ struct toks_par {
     uint64_t cuts_cap;
     uint32_t *stage;                       /* grow-only staging ids */
     uint64_t stage_ids;
+    void    *scr0;                         /* toks_par_encode_on's scratch: participant 0's, and the memo's */
+    uint32_t logs, learn;                  /* the job's encodes only read scr0's memo; and log their gaps for it */
+    uint64_t reach;                        /* toks_reach: a longer document counts as this many bytes */
+    toks_ask ask;                          /* how far alone() got with the job's first item */
+    uint64_t skip, skip_ids;               /* a job of one item: its parts start here, after this many ids of its text */
+    toks_gap head;                         /* with skip: the gap the caller stopped at, up to skip (n 0: none) */
+    uint32_t early, raw;                   /* toks_par_start's pool; a job that asked in a worker not ready yet */
+    toks_gaps *ilog;                       /* learn: each whole item's log, over gaps[] */
+    uint64_t ilog_cap;
+    toks_gap *gaps;
+    uint64_t gaps_cap;
+    toks_rec *recs;
+    uint64_t recs_cap;
+    copy    *copies;                       /* the memo's records, as bytes to copy: n_copies, and an end */
+    uint64_t n_copies, copies_cap;
+    toks_par_objs *objs;                   /* toks_par_objects' */
+    uint64_t n_objs;
+    void *const *objects;
+    uint32_t n_objects;
+    uint32_t job;                          /* JOB_* */
 };
 
 /* ---- platform: relax, clock, sleep / wake on an address, threads, cpus ----------------------------------- */
@@ -428,7 +470,15 @@ static int thr_start(thr_t *t, slot *s, const topo *tp, int fast)
 #else
     (void)tp; (void)fast;
 #endif
+    /* the host's signals are for the host's threads (a ctrl-c must interrupt its sleep, not a worker's); the ones a
+     * fault raises stay deliverable where they happen */
+    static const int FAULTS[] = { SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGABRT, SIGTRAP };
+    sigset_t none, was;
+    sigfillset(&none);
+    for (uint32_t i = 0u; i < sizeof FAULTS / sizeof FAULTS[0]; i++) { sigdelset(&none, FAULTS[i]); }   /* bound: 6 */
+    pthread_sigmask(SIG_SETMASK, &none, &was);
     int r = pthread_create(t, &at, thr_main, s);
+    pthread_sigmask(SIG_SETMASK, &was, NULL);
     pthread_attr_destroy(&at);
     return r;
 }
@@ -441,7 +491,7 @@ static void thr_join(thr_t t) { pthread_join(t, NULL); }
  * is set when it grew (that unit's time is then not a sample of the encode cost) */
 static int64_t scratch_fit(const struct toks_par *p, slot *s, uint64_t len, int *grew)
 {
-    if (s->scr != NULL && len <= s->scr_len) { return 0; }
+    if ((s->scr != NULL && len <= s->scr_len) || (s->id == 0u && p->scr0 != NULL)) { return 0; }   /* scr0 holds every item */
     uint64_t want = s->scr_len * 2u;
     if (want < len) { want = len; }
     if (want < PAR_SCR_MIN) { want = PAR_SCR_MIN; }
@@ -478,7 +528,27 @@ static int64_t grow(void **a, uint64_t *cap, uint64_t want, uint64_t z)
 
 static int item_ok(const toks_par_item *it) { return it->len <= TOKS_MAX_TEXT && (it->text != NULL || it->len == 0u); }
 
-static uint64_t item_bytes(const toks_par_item *it) { return item_ok(it) ? it->len : 0u; }
+/* the bytes item i counts for in the job */
+static uint64_t item_bytes(const struct toks_par *p, uint64_t i)
+{
+    const toks_par_item *it = &p->items[i];
+    uint64_t n = item_ok(it) ? it->len - (i == 0u ? p->skip : 0u) : 0u;
+    return n < p->reach ? n : p->reach;
+}
+
+static void *scr_of(const struct toks_par *p, const slot *s) { return s->id == 0u && p->scr0 != NULL ? p->scr0 : s->scr; }
+
+static const toks_gaps NO_LOG = { NULL, 0u, 0u, 0u, NULL, NULL, NULL, 0u, 0u };
+
+/* one toks_encode of the job's on s; with p->logs scr0's memo is only read, and what the call computed is in *log */
+static int64_t encode_one(const struct toks_par *p, const slot *s, const void *text, uint64_t len, uint32_t flags,
+                          uint32_t *out, uint64_t cap, toks_gaps *log)
+{
+    if (p->logs == 0u) { return toks_encode(p->ctx, text, len, flags, out, cap, scr_of(p, s)); }
+    log->from = toks_scr_header(p->scr0);
+    log->flags = p->flags;
+    return toks_encode_log(p->ctx, text, len, flags, out, cap, scr_of(p, s), log);
+}
 
 /* whole items [a, b) on s: each one toks_encode straight into its own out */
 static void run_group(struct toks_par *p, slot *s, uint64_t a, uint64_t b)
@@ -487,9 +557,10 @@ static void run_group(struct toks_par *p, slot *s, uint64_t a, uint64_t b)
     uint64_t t0 = now_ns(), bytes = 0u;
     for (uint64_t i = a; i < b; i++) {     /* bound: the unit's items */
         toks_par_item *it = &p->items[i];
+        toks_gaps none = NO_LOG, *log = p->learn != 0u ? &p->ilog[i] : &none;
         int64_t r = item_ok(it) ? scratch_fit(p, s, it->len, &grew) : 0;   /* else toks_encode reports it */
-        it->n = (r < 0) ? r : toks_encode(p->ctx, it->text, it->len, p->flags, it->out, it->cap, s->scr);
-        bytes += item_bytes(it);
+        it->n = (r < 0) ? r : encode_one(p, s, it->text, it->len, p->flags, it->out, it->cap, log);
+        bytes += item_bytes(p, i) - log->held;   /* a replay is no sample of an encode */
     }
     if (!grew) {
         s->busy_ns += now_ns() - t0;
@@ -502,20 +573,22 @@ static void run_part(struct toks_par *p, slot *s, uint64_t i)
 {
     part *q = &p->parts[i];
     toks_par_item *it = &p->items[q->item];
-    uint32_t fl = p->flags | TOKS_NO_POSTPROCESS | (q->first ? 0u : TOKS_CONTINUATION);
+    uint32_t fl = p->flags | TOKS_NO_POSTPROCESS | (q->a == 0u ? 0u : TOKS_CONTINUATION);
+    const uint8_t *text = (const uint8_t *)it->text + q->a;
+    toks_gaps none = NO_LOG, *log = p->learn != 0u ? &q->log : &none;
     int grew = 0;
     int64_t r = scratch_fit(p, s, q->len, &grew);
     uint64_t t0 = now_ns();
     if (r == 0 && q->first) {              /* its final place is known: straight into out */
-        uint64_t c0 = (it->cap > p->n_pre) ? it->cap - p->n_pre : 0u;
-        r = toks_encode(p->ctx, it->text, q->len, fl, c0 != 0u ? it->out + p->n_pre : NULL, c0, s->scr);
+        uint64_t at = p->n_pre + p->skip_ids, c0 = (it->cap > at) ? it->cap - at : 0u;
+        r = encode_one(p, s, text, q->len, fl, c0 != 0u ? it->out + at : NULL, c0, log);
     } else if (r == 0) {
-        r = toks_encode(p->ctx, (const uint8_t *)it->text + q->a, q->len, fl, p->stage + q->slab, q->len + 4u, s->scr);
+        r = encode_one(p, s, text, q->len, fl, p->stage + q->slab, q->len + 4u, log);
         if (r > (int64_t)(q->len + 4u)) { r = PAR_OVERFLOW; }
     }
     if (!grew) {
         s->busy_ns += now_ns() - t0;
-        s->busy_bytes += q->len;
+        s->busy_bytes += q->len - log->held;
     }
     s->grew |= (uint32_t)grew;
     q->cnt = r;
@@ -552,7 +625,7 @@ static void advance(struct toks_par *p, cursor *c, uint64_t upto, int wait)
         if (q->first) { c->sum = 0u; c->bad = 0; }
         if (q->cnt < 0) { c->bad = 1; }
         if (c->k == c->head) {
-            place(p, c->k, p->n_pre + c->sum, c->bad);
+            place(p, c->k, p->n_pre + p->skip_ids + c->sum, c->bad);
             c->head = q->nxt;
         }
         c->sum += (q->cnt > 0) ? (uint64_t)q->cnt : 0u;
@@ -560,8 +633,18 @@ static void advance(struct toks_par *p, cursor *c, uint64_t upto, int wait)
     }
 }
 
+static void slice(const struct toks_par *p, uint64_t u);   /* below, with what makes these jobs */
+
 static void run_job(struct toks_par *p, slot *s)
 {
+    if (p->job != JOB_ENCODE) {
+        for (;;) {                         /* bound: n_units claims */
+            uint64_t u = toks_a64_add_relaxed(&p->next.v, 1u);
+            if (u >= p->n_units) { return; }
+            slice(p, u);
+            toks_a64_add_release(&p->fin.v, 1u);
+        }
+    }
     cursor c = { 0u, 0u, UINT64_MAX, UINT64_MAX, 0 };
     for (;;) {                             /* bound: n_units claims */
         uint64_t u = toks_a64_add_relaxed(&p->next.v, 1u);
@@ -607,11 +690,11 @@ static int64_t part_add(struct toks_par *p, uint64_t i, uint64_t a, uint64_t b, 
     q->item = i;
     q->a = a;
     q->len = b - a;
-    q->first = (a == 0u);
+    q->first = (a == p->skip);
     q->slab = *ids;
     q->cnt = 0;
     toks_a32_store_relaxed(&q->done, 0u);
-    if (a != 0u) { *ids += q->len + 4u; }   /* a slab holds b_j + 4 ids */
+    if (!q->first) { *ids += q->len + 4u; }   /* a slab holds b_j + 4 ids */
     p->units[p->n_units].a = p->n_parts;
     p->units[p->n_units].b = PAR_PART;
     p->n_units++;
@@ -629,14 +712,14 @@ static int64_t split(struct toks_par *p, uint64_t i, uint64_t len, uint64_t t, u
     uint64_t want = (len + tail - 1u) / tail;
     if (want > 0xFFFFFFFFu) { want = 0xFFFFFFFFu; }
     if (grow((void **)&p->cuts, &p->cuts_cap, want + 1u, 8u) != 0) { return TOKS_E_NOMEM; }
-    int64_t nc = toks_split_points(p->ctx, it->text, len, p->flags, (uint32_t)want, p->cuts, want - 1u, NULL);
+    int64_t nc = toks_split_points(p->ctx, (const uint8_t *)it->text + p->skip, len, p->flags, (uint32_t)want, p->cuts, want - 1u, NULL);
     if (nc <= 0) { return unit_add(p, i, i + 1u); }
     p->cuts[nc] = len;
     uint64_t a = 0u;
     for (uint64_t j = 0u; j <= (uint64_t)nc; j++) {   /* bound: nc + 1 cuts: a part ends at some of them */
         uint64_t b = p->cuts[j];
         if (j < (uint64_t)nc && at + b <= head && b - a < t) { continue; }   /* a head part grows toward t */
-        if (part_add(p, i, a, b, ids) != 0) { return TOKS_E_NOMEM; }
+        if (part_add(p, i, p->skip + a, p->skip + b, ids) != 0) { return TOKS_E_NOMEM; }
         a = b;
     }
     return 0;
@@ -651,7 +734,7 @@ static int64_t plan(struct toks_par *p, uint64_t bytes, uint32_t k)
     p->n_units = 0u;
     p->n_parts = 0u;
     for (uint64_t i = 0u; i < p->n_items; i++) {   /* bound: n_items */
-        uint64_t len = item_bytes(&p->items[i]);
+        uint64_t len = item_bytes(p, i);
         if (len >= 2u * t) {
             if ((g < i && unit_add(p, g, i) != 0) || split(p, i, len, t, tail, at, head, &ids) != 0) {
                 return TOKS_E_NOMEM;
@@ -681,12 +764,27 @@ static int64_t plan(struct toks_par *p, uint64_t bytes, uint32_t k)
     return 0;
 }
 
-/* after the job: each split item's count and post-processor ids, or its serial encode when a part failed */
+/* item i on the caller, the first one from where alone() left it */
+static void on_caller(struct toks_par *p, uint64_t i)
+{
+    slot *s0 = &p->slots[0];
+    toks_par_item *it = &p->items[i];
+    int grew = 0;
+    int64_t r = item_ok(it) ? scratch_fit(p, s0, it->len, &grew) : 0;
+    s0->grew |= (uint32_t)grew;
+    it->n = r < 0 ? r
+            : i == 0u && p->ask.at != 0u
+                  ? toks_encode_ask(p->ctx, it->text, it->len, p->flags, it->out, it->cap, p->scr0, &p->ask)
+                  : toks_encode(p->ctx, it->text, it->len, p->flags, it->out, it->cap, scr_of(p, s0));
+}
+
+/* after the job: each split item's count and post-processor ids, or its encode on the caller when a part failed */
 static void finish_parts(struct toks_par *p)
 {
     for (uint64_t j = 0u; j < p->n_parts;) {   /* bound: n_parts, one item's run of parts at a time */
-        toks_par_item *it = &p->items[p->parts[j].item];
-        uint64_t n = p->n_pre;
+        uint64_t item = p->parts[j].item;
+        toks_par_item *it = &p->items[item];
+        uint64_t n = p->n_pre + p->skip_ids;
         int bad = 0;
         do {                               /* bound: the item's parts */
             int64_t r = p->parts[j].cnt;
@@ -699,12 +797,195 @@ static void finish_parts(struct toks_par *p)
             for (uint64_t i = 0u; i < p->n_suf && n + i < it->cap; i++) { toks_st32(it->out + n + i, p->suf[i]); }
             it->n = (int64_t)(n + p->n_suf);
         } else {
-            slot *s0 = &p->slots[0];
-            int grew = 0;
-            int64_t r = scratch_fit(p, s0, it->len, &grew);
-            it->n = (r < 0) ? r : toks_encode(p->ctx, it->text, it->len, p->flags, it->out, it->cap, s0->scr);
+            on_caller(p, item);
         }
     }
+}
+
+/* ---- the caller's memo (toks_par_encode_on) ----------------------------------------------------------------- */
+
+/* a job on the caller's memo: the caller alone, item after item, until it meets text the memo does not hold with enough
+ * of it ahead to share. 1: the job is the items from there on now, *bytes of them, and p->ask says how far the first one
+ * got; 0: the job is done */
+static int alone(struct toks_par *p, uint64_t *bytes)
+{
+    toks_ask *a = &p->ask;
+    uint64_t n = p->n_items;
+    a->few = *bytes / 64u;
+    a->least = TOKS_PAR_SOON;
+    for (uint64_t i = 0u; i < n; i++) {    /* bound: n_items */
+        toks_par_item *it = &p->items[i];
+        uint64_t len = item_bytes(p, i);
+        a->more = *bytes - len;
+        a->at = 0u;
+        it->n = toks_encode_ask(p->ctx, it->text, it->len, p->flags, it->out, it->cap, p->scr0, a);
+        if (it->n == TOKS_STOPPED) {
+            toks_news c = { 0u, 0u };
+            int share = a->more == 0u;     /* the call looked ahead itself */
+            for (uint64_t j = i; j < n && !share; j++) {   /* bound: n_items */
+                const toks_par_item *x = &p->items[j];
+                share = item_ok(x) && toks_memo_news(p->ctx, x->text, x->len, p->flags, p->scr0, TOKS_PAR_SOON, *bytes, &c);
+            }
+            a->least = UINT64_MAX;         /* it does not stop again */
+            if (share) {
+                p->items = it;
+                p->n_items = n - i;
+                return 1;
+            }
+            it->n = toks_encode_ask(p->ctx, it->text, it->len, p->flags, it->out, it->cap, p->scr0, a);
+        }
+        *bytes -= len;
+    }
+    return 0;
+}
+
+/* a job of one text the caller stopped in: where its parts begin, so that what it has done stays done. That is the first
+ * certified cut inside the gap it stopped at, never the gap's start: a call that begins there would not see the byte before
+ * it, which an added token's rules may ask for. 0: they begin at the text's start */
+static uint64_t skip_to(const struct toks_par *p)
+{
+    const toks_par_item *it = p->items;
+    uint64_t c = p->ask.at + 1u;
+    toks_cuts k;
+    if (p->n_items != 1u || p->ask.at == 0u || !toks_cuts_of(p->ctx, p->flags, &k)) { return 0u; }
+    uint64_t e = c + PAR_HEAD < p->ask.u.end ? c + PAR_HEAD : p->ask.u.end;
+    while (c < e && !toks_cut_ok(p->ctx, &k, (const uint8_t *)it->text, it->len, c)) { c++; }   /* bound: PAR_HEAD */
+    return c < e ? c : 0u;
+}
+
+/* with skip: the caller's ids up to it, after those it has. 0, or an error */
+static int64_t head(struct toks_par *p)
+{
+    const toks_par_item *it = p->items;
+    if (p->skip == 0u) { return 0; }
+    int64_t k = toks_encode_head(p->ctx, it->text, it->len, p->flags, it->out, it->cap, p->scr0, &p->ask, p->skip);
+    if (k < 0) { return k; }
+    toks_gap g = { (const uint8_t *)it->text + p->ask.at, it->out + p->ask.n, p->skip - p->ask.at, (uint64_t)k, 0u };
+    p->head = g;
+    p->skip_ids = p->ask.n - p->n_pre + (uint64_t)k;
+    return 0;
+}
+
+/* room for the job's logs when scr0's memo could hold the job: every whole item's and every part's, over gaps[] */
+static int log_plan(struct toks_par *p, uint64_t bytes)
+{
+    if (2u * bytes > toks_memo_room(p->ctx, p->scr0) || grow((void **)&p->ilog, &p->ilog_cap, p->n_items, sizeof(toks_gaps)) != 0 ||
+        grow((void **)&p->gaps, &p->gaps_cap, bytes / 256u + 2u * (p->n_items + p->n_parts), sizeof(toks_gap)) != 0) {
+        return 0;
+    }
+    toks_gap *v = p->gaps;
+    uint64_t j = 0u;
+    for (uint64_t i = 0u; i < p->n_items; i++) {   /* bound: n_items */
+        toks_gaps l = NO_LOG;
+        l.v = v;
+        l.cap = item_bytes(p, i) / 256u + 2u;
+        if (j < p->n_parts && p->parts[j].item == i) {
+            for (; j < p->n_parts && p->parts[j].item == i; j++) {   /* bound: the item's parts */
+                l.v = v;
+                l.cap = p->parts[j].len / 256u + 2u;
+                p->parts[j].log = l;
+                v += l.cap;
+            }
+        } else {
+            p->ilog[i] = l;
+            v += l.cap;
+        }
+    }
+    return 1;
+}
+
+/* the gaps of split item *it (parts [j, e)), whole again and with their ids where they are now, in its first part's
+ * log: a cut leaves the pieces of a gap (head: the caller's) end to end in the text, and their ids end to end in out */
+static toks_gaps rejoin(struct toks_par *p, const toks_par_item *it, uint64_t j, uint64_t e)
+{
+    toks_gaps w = p->parts[j].log;
+    uint64_t at = p->n_pre + p->skip_ids;
+    w.n = 0u;
+    for (; j < e; j++) {                   /* bound: the item's parts */
+        const part *q = &p->parts[j];
+        const uint32_t *from = q->first ? it->out + at : p->stage + q->slab;
+        w.lost |= q->log.lost | (uint32_t)(q->cnt < 0);
+        for (uint64_t g = 0u; w.lost == 0u && g < q->log.n; g++) {   /* bound: the part's gaps */
+            toks_gap x = q->log.v[g];
+            x.ids = it->out + at + (x.ids - from);
+            if (w.n == 0u && p->head.n != 0u && p->head.g + p->head.n == x.g) {
+                x.n += p->head.n;
+                x.k += p->head.k;
+                x.g = p->head.g, x.ids = p->head.ids, x.hash = 0u;
+                w.v[w.n++] = x;
+            } else if (w.n != 0u && w.v[w.n - 1u].g + w.v[w.n - 1u].n == x.g) {
+                w.v[w.n - 1u].n += x.n;
+                w.v[w.n - 1u].k += x.k;
+                w.v[w.n - 1u].hash = 0u;
+            } else {
+                w.v[w.n++] = x;            /* never past the logs read so far: they lie end to end in gaps[] */
+            }
+        }
+        at += q->cnt > 0 ? (uint64_t)q->cnt : 0u;
+    }
+    return w;
+}
+
+static void copy_slice(const struct toks_par *p, uint64_t u)    /* bytes [u, u + 1) * PAR_COPY of copies[] end to end */
+{
+    const copy *c = p->copies;
+    uint64_t a = u * PAR_COPY, b = a + PAR_COPY, lo = 0u, hi = p->n_copies;
+    while (hi - lo > 1u) {                 /* bound: log2(n_copies): the last copy that starts at or before a */
+        uint64_t mid = lo + (hi - lo) / 2u;
+        if (c[mid].at <= a) { lo = mid; } else { hi = mid; }
+    }
+    for (; lo < p->n_copies && c[lo].at < b; lo++) {   /* bound: the slice's copies */
+        uint64_t x = c[lo].at < a ? a : c[lo].at, y = c[lo + 1u].at < b ? c[lo + 1u].at : b;
+        memcpy(c[lo].to + (x - c[lo].at), c[lo].from + (x - c[lo].at), (size_t)(y - x));
+    }
+}
+
+static void slices(struct toks_par *p, uint32_t k, uint32_t job, uint64_t n);   /* below */
+
+/* the job's gaps into scr0's memo, by its rules, item after item as serial calls would: each item's records are published
+ * at once (a text twice in the job is recorded once), and the bytes of those still alive after the last item are copied
+ * before anything can read them (in any order: live records share no byte; a dead one's could land on a live one) */
+static void remember(struct toks_par *p, uint32_t k)
+{
+    uint64_t j = 0u, nr = 0u, ng = 0u, at = 0u;
+    for (uint64_t i = 0u; i < p->n_items; i++) {   /* bound: n_items: each item's whole gaps */
+        const toks_par_item *it = &p->items[i];
+        toks_gaps *l = &p->ilog[i];
+        uint64_t e = j;
+        while (e < p->n_parts && p->parts[e].item == i) { e++; }                /* bound: the item's parts */
+        if (e != j) { *l = rejoin(p, it, j, e); }
+        j = e;
+        if (it->n < 0 || (uint64_t)it->n > it->cap || (uint64_t)it->n < p->n_pre + p->n_suf) { l->lost = 1u; }
+        ng += l->lost == 0u ? l->n + 1u : 0u;
+    }
+    if (grow((void **)&p->recs, &p->recs_cap, ng, sizeof(toks_rec)) != 0 ||
+        grow((void **)&p->copies, &p->copies_cap, 2u * ng + 1u, sizeof(copy)) != 0) {
+        return;
+    }
+    for (uint64_t i = 0u; i < p->n_items; i++) {   /* bound: n_items */
+        const toks_par_item *it = &p->items[i];
+        const toks_gaps *l = &p->ilog[i];
+        if (l->lost != 0u) { continue; }
+        uint64_t mark = toks_memo_mark(p->ctx, p->scr0);
+        uint64_t n = toks_memo_learn(p->ctx, p->scr0, it->text, it->len, p->flags, l->v, l->n, p->skip != 0u ? p->ask.big : 0u,
+                                     it->out + p->n_pre, (uint64_t)it->n - p->n_pre - p->n_suf, p->recs + nr);
+        if (n != 0u) { toks_memo_seal(p->ctx, p->scr0, mark); }
+        nr += n;
+    }
+    uint64_t pos = toks_memo_mark(p->ctx, p->scr0), ring = toks_memo_room(p->ctx, p->scr0), nc = 0u;
+    for (uint64_t i = 0u; i < nr; i++) {   /* bound: nr: a record is its text, then its ids */
+        const toks_rec *r = &p->recs[i];
+        if (pos - r->pos > ring) { continue; }
+        copy t = { r->at, r->gap.g, at };
+        copy d = { r->at + ((r->gap.n + 7u) & ~7ull), (const uint8_t *)(const void *)r->gap.ids, at + r->gap.n };
+        p->copies[nc++] = t;
+        p->copies[nc++] = d;
+        at += r->gap.n + 4u * r->gap.k;
+    }
+    copy end = { NULL, NULL, at };
+    p->copies[nc] = end;
+    p->n_copies = nc;
+    if (nc != 0u) { slices(p, at < 4u * PAR_COPY ? 1u : k, JOB_COPY, (at + PAR_COPY - 1u) / PAR_COPY); }
 }
 
 /* ---- the cost model --------------------------------------------------------------------------------------- */
@@ -750,22 +1031,29 @@ static uint64_t c_dec(const struct toks_par *p) { return p->c_ser < p->c_ps ? p-
 /* participants for a call of `bytes` at time `now`: the most that keep the model's efficiency est / (k T(k)) >=
  * PAR_EFF / 1024, k T(k) = est + extra + the join delays of workers 1 .. k - 1, each by its state: a sleeping
  * worker costs a wake, unless calls come back to back (the last ended within a spin): then the one wake buys
- * workers that stay spinning for the calls after it */
+ * workers that stay spinning for the calls after it. A started pool's floor is PAR_EFF_SOON, and a sleeping worker's
+ * delay is no cost there (nothing runs while it wakes): it is left asleep only when it would come too late to help */
 static uint32_t choose_k(const struct toks_par *p, uint64_t bytes, uint64_t now)
 {
-    if (p->n == 1u || bytes < PAR_MIN_BYTES) { return 1u; }
+    if (p->n == 1u || bytes < (p->early != 0u && !p->eager ? TOKS_PAR_SOON : PAR_MIN_BYTES)) { return 1u; }
     uint64_t kmax = bytes / PAR_MIN_UNIT;
     if (kmax > p->n) { kmax = p->n; }
     if (p->eager) { return (uint32_t)kmax; }
-    uint64_t c = c_dec(p), est = bytes / 1000u * c, delays = 0u;
-    int hot = p->t_last != 0u && now - p->t_last < toks_a64_load_relaxed(&p->spin_ns);
+    uint64_t c = c_dec(p), est = bytes / 1000u * c, delays = 0u, work = est, late = 0u;
+    int hot = p->t_last != 0u && now - p->t_last < toks_a64_load_relaxed(&p->spin_ns), soon = p->early != 0u;
     uint32_t k = 1u;
     while (k < kmax) {                     /* bound: n */
         int asleep = toks_a32_load_relaxed(&p->slots[k].asleep) != 0u;
-        delays += asleep && !hot ? p->o_wake : p->o_join;
+        delays += asleep && !hot && !soon ? p->o_wake : p->o_join;
         uint64_t all = est + extra(p, bytes, k + 1u, est, c) + delays;
-        if (est / 1024u * 1024u < all / 1024u * PAR_EFF) { break; }
+        if (est / 1024u * 1024u < all / 1024u * (soon ? PAR_EFF_SOON : PAR_EFF)) { break; }
+        if (asleep) { late = p->lat_wake; }
+        work = all;
         k++;
+    }
+    if (soon && k > 1u) {                  /* the caller works alone until they are there, then all of them share the rest */
+        uint64_t rest = work > late ? work - late : 0u;
+        if (late + rest / k > est - est / 4u) { return 1u; }
     }
     return k;
 }
@@ -801,7 +1089,7 @@ static void learn(struct toks_par *p, uint32_t k, uint32_t q, uint64_t t0, uint6
     if (bytes >= PAR_MIN_BYTES) { ewma(&p->c_ps, ns * 1000u / bytes); }
     set_spin(p);
     if (grew) { return; }                  /* a scratch grew: no sample of the costs */
-    uint64_t est = p->call_bytes / 1000u * p->c_ps, all = (uint64_t)k * (t_end - t0);
+    uint64_t est = bytes / 1000u * p->c_ps, all = (uint64_t)k * (t_end - t0);
     uint64_t idle = (uint64_t)(k - 1u) * (p->tail_len / 2u * p->c_ps / 1000u) + p->n_units * PAR_UNIT_NS;
     if (ns >= 2000000u) {                  /* long: the proportional rest */
         uint64_t fixed = ns + delays + idle;
@@ -821,6 +1109,9 @@ static void worker_loop(slot *s)
 {
     struct toks_par *p = s->par;
     uint32_t seen = 0u;
+    int grew = 0;
+    if (p->early != 0u && scratch_fit(p, s, PAR_SCR_MIN, &grew) != 0) { /* no memory now: its first unit asks again */ }
+    toks_a32_store_release(&s->ready, 1u);
     for (;;) {                             /* bound: one pass per job until quit */
         uint32_t w = toks_a32_load_acquire(&s->word);
         if (w == seen) {
@@ -866,8 +1157,9 @@ static void lock(struct toks_par *p)
 
 static void unlock(struct toks_par *p) { toks_a32_store(&p->busy.v, 0u); }
 
-/* opens job q to workers 1 .. k - 1: exactly the workers it takes, each woken on its own word if asleep */
-static uint32_t open_job(struct toks_par *p, uint32_t k)
+/* opens job q to workers 1 .. k - 1: exactly the workers it takes, each woken on its own word if asleep (or, with
+ * awake, left asleep) */
+static uint32_t open_job(struct toks_par *p, uint32_t k, int awake)
 {
     uint32_t q = toks_a32_load(&p->seq.v) + 1u;
     if (q == 0u) { q = 1u; }               /* words start at 0: a job's number is never 0 */
@@ -876,8 +1168,11 @@ static uint32_t open_job(struct toks_par *p, uint32_t k)
     toks_a32_store(&p->seq.v, q);
     toks_a32_store(&p->open.v, 1u);
     p->t_go = now_ns();
+    p->raw = 0u;
     for (uint32_t j = 1u; j < k; j++) {    /* bound: k */
         slot *s = &p->slots[j];
+        if (awake && toks_a32_load(&s->asleep) != 0u) { continue; }
+        p->raw |= (uint32_t)(toks_a32_load_acquire(&s->ready) == 0u);
         toks_a32_store(&s->word, q);
         s->was_asleep = toks_a32_load(&s->asleep);
         if (s->was_asleep != 0u) { addr_wake(&s->word); }
@@ -899,12 +1194,53 @@ static void dispatch(struct toks_par *p, uint32_t k, uint64_t t0)
     s0->busy_ns = 0u;
     s0->busy_bytes = 0u;
     s0->grew = 0u;
-    uint32_t q = open_job(p, k);
+    uint32_t q = open_job(p, k, 0);
     run_job(p, s0);
     while (toks_a64_load_acquire(&p->fin.v) < p->n_units) { relax(); }   /* bound: the job */
     uint64_t t_end = now_ns();
     close_job(p);
-    learn(p, k, q, t0, t_end);
+    if (p->raw == 0u) { learn(p, k, q, t0, t_end); }   /* a worker still being made is no sample */
+}
+
+static void objs_slice(const struct toks_par *p, uint64_t u)    /* slots [u, u + 1) * PAR_OBJS of objs[] end to end */
+{
+    toks_par_objs *v = p->objs;
+    uint64_t a = u * PAR_OBJS, b = a + PAR_OBJS, lo = 0u, hi = p->n_objs;
+    while (hi - lo > 1u) {                 /* bound: log2(n_objs): the last one that starts at or before a */
+        uint64_t mid = lo + (hi - lo) / 2u;
+        if (v[mid].at <= a) { lo = mid; } else { hi = mid; }
+    }
+    for (; lo < p->n_objs && v[lo].at < b; lo++) {   /* bound: the slice's */
+        uint64_t x = v[lo].at < a ? a - v[lo].at : 0u, y = v[lo].at + v[lo].n > b ? b - v[lo].at : v[lo].n;
+        if (x < y && toks_objs_fill(&v[lo], x, y, p->objects, p->n_objects) != 0u) {
+            toks_a32_store_relaxed((toks_a32 *)(void *)&v[lo].missing, 1u);   /* a long one may have several slices */
+        }
+    }
+}
+
+/* slice u of a JOB_COPY or JOB_OBJS. An eager pool (the tests') takes the odd ones first: no result depends on the order */
+static void slice(const struct toks_par *p, uint64_t u)
+{
+    uint64_t odd = p->n_units / 2u;
+    if (p->eager) { u = u < odd ? 2u * u + 1u : 2u * (u - odd); }
+    if (p->job == JOB_COPY) { copy_slice(p, u); } else { objs_slice(p, u); }
+}
+
+/* the n slices of a JOB_COPY or JOB_OBJS on participants 0 .. k - 1; sleeping workers only for >= 4 slices each */
+static void slices(struct toks_par *p, uint32_t k, uint32_t job, uint64_t n)
+{
+    p->job = job;
+    p->n_units = n;
+    if (k > n) { k = (uint32_t)n; }
+    if (k > 1u) {
+        (void)open_job(p, k, n < 4u * (uint64_t)k);
+        run_job(p, &p->slots[0]);
+        while (toks_a64_load_acquire(&p->fin.v) < n) { relax(); }   /* bound: the job */
+        close_job(p);
+    } else {
+        for (uint64_t u = 0u; u < n; u++) { slice(p, u); }   /* bound: n */
+    }
+    p->job = JOB_ENCODE;
 }
 
 /* create's measure of this host: an empty job, open until every worker has joined (or 20 ms): four times with
@@ -925,7 +1261,7 @@ static void calibrate(struct toks_par *p)
             for (t = now_ns(); now_ns() - t < 2000000u; ) { relax(); }   /* bound: 2 ms, deep in the kernel */
         }
         p->n_units = 0u;
-        uint32_t q = open_job(p, p->n);
+        uint32_t q = open_job(p, p->n, 0);
         uint64_t t = p->t_go, sum = 0u, cnt = 0u;
         for (uint32_t j = 1u; j < p->n; j++) {   /* bound: n - 1 workers, 20 ms */
             slot *s = &p->slots[j];
@@ -947,50 +1283,78 @@ static void calibrate(struct toks_par *p)
     set_spin(p);
 }
 
+/* the job's items on the caller alone */
+static void serial(struct toks_par *p)
+{
+    p->slots[0].grew = 0u;
+    for (uint64_t i = 0u; i < p->n_items; i++) { on_caller(p, i); }   /* bound: n_items */
+}
+
+/* a started pool gives back what only a huge text needed (a worker not ready yet makes its scratch right now) */
+static void trim(struct toks_par *p)
+{
+    for (uint32_t i = 1u; p->early != 0u && i < p->n; i++) {   /* bound: n */
+        slot *s = &p->slots[i];
+        if (toks_a32_load_acquire(&s->ready) == 0u || s->scr_len <= PAR_KEEP_TEXT) { continue; }
+        toks_plat_arena_free(s->scr, s->scr_bytes);
+        s->scr = NULL;
+        s->scr_bytes = s->scr_len = 0u;
+    }
+    if (p->early != 0u && p->stage_ids > PAR_KEEP_IDS) {
+        toks_plat_arena_free((uint8_t *)p->stage, p->stage_ids * 4u);
+        p->stage = NULL;
+        p->stage_ids = 0u;
+    }
+}
+
 /* every item of the job, on as many participants as its bytes justify */
 static void run_items(struct toks_par *p, uint64_t bytes)
 {
-    int timed = p->n > 1u && bytes >= PAR_MIN_BYTES;
-    uint64_t t0 = timed ? now_ns() : 0u;
-    p->call_bytes = bytes;
-    uint32_t k = timed ? choose_k(p, bytes, t0) : 1u;
-    if (k > 1u && plan(p, bytes, k) == 0 && p->n_units > 1u) {
+    p->last_k = 1u;
+    p->ask.at = p->skip = p->skip_ids = p->head.n = 0u;
+    if (p->n == 1u || bytes < PAR_MIN_BYTES) {
+        serial(p);
+        return;
+    }
+    if (p->scr0 != NULL && toks_memo_room(p->ctx, p->scr0) != 0u && !alone(p, &bytes)) { return; }
+    p->skip = skip_to(p);
+    bytes -= p->skip;
+    uint64_t t0 = now_ns(), pos, hits = 0u, hits1 = 0u;
+    uint32_t k = choose_k(p, bytes, t0);
+    if (k > 1u && plan(p, bytes, k) == 0 && p->n_units > 1u && head(p) == 0) {
         if (k > p->n_units) { k = (uint32_t)p->n_units; }
         p->last_k = k;
+        p->logs = p->scr0 != NULL;
+        p->learn = p->logs != 0u && log_plan(p, bytes);
         dispatch(p, k, t0);
         finish_parts(p);
+        if (p->learn != 0u) { remember(p, k); }
+        p->logs = p->learn = 0u;
+        for (uint64_t i = 0u; i < p->n_items; i++) {   /* bound: n_items: a worker had no memory for it */
+            if (p->items[i].n == TOKS_E_NOMEM) { on_caller(p, i); }
+        }
+        trim(p);
         p->t_last = now_ns();
         return;
     }
-    slot *s0 = &p->slots[0];               /* the caller alone: timed for the model when the call could split */
-    p->last_k = 1u;
-    if (timed) {
-        s0->busy_ns = 0u;
-        s0->busy_bytes = 0u;
-        s0->grew = 0u;
-        run_group(p, s0, 0u, p->n_items);
-        if (s0->busy_bytes >= PAR_MIN_BYTES) {
-            ewma(&p->c_ps, s0->busy_ns * 1000u / s0->busy_bytes);
-            ewma(&p->c_ser, s0->busy_ns * 1000u / s0->busy_bytes);
-        }
-        p->o_wake -= p->o_wake > p->wake0 ? (p->o_wake - p->wake0) / 64u : 0u;   /* forget slowly: a cost */
-        p->o_join -= p->o_join > p->join0 ? (p->o_join - p->join0) / 64u : 0u;   /* that kept calls serial */
-        p->t_last = now_ns();                                                     /* gets measured again */
-        return;
+    slot *s0 = &p->slots[0];               /* the caller alone: timed for the model, the call could split */
+    if (p->scr0 != NULL) { toks_scr_memo_ctr(toks_scr_header(p->scr0), &pos, &hits); }
+    serial(p);
+    if (p->scr0 != NULL) { toks_scr_memo_ctr(toks_scr_header(p->scr0), &pos, &hits1); }
+    p->t_last = now_ns();
+    if (s0->grew == 0u && hits1 == hits) {   /* a replayed gap is no sample of an encode */
+        ewma(&p->c_ps, (p->t_last - t0) * 1000u / bytes);
+        ewma(&p->c_ser, (p->t_last - t0) * 1000u / bytes);
     }
-    for (uint64_t i = 0u; i < p->n_items; i++) {   /* bound: n_items */
-        toks_par_item *it = &p->items[i];
-        int grew = 0;
-        int64_t r = item_ok(it) ? scratch_fit(p, s0, it->len, &grew) : 0;
-        it->n = (r < 0) ? r : toks_encode(p->ctx, it->text, it->len, p->flags, it->out, it->cap, s0->scr);
-    }
-}
+    p->o_wake -= p->o_wake > p->wake0 ? (p->o_wake - p->wake0) / 64u : 0u;   /* forget slowly: a cost */
+    p->o_join -= p->o_join > p->join0 ? (p->o_join - p->join0) / 64u : 0u;   /* that kept calls serial */
+}                                                                             /* gets measured again */
 
 /* ---- public ------------------------------------------------------------------------------------------- */
 
 static uint64_t up(uint64_t v) { return (v + PAR_LINE - 1u) & ~(uint64_t)(PAR_LINE - 1u); }
 
-int64_t toks_par_create(toks_par **out, const toks_ctx *ctx, uint32_t n_threads, uint32_t scratch_flags)
+static int64_t make(toks_par **out, const toks_ctx *ctx, uint32_t n_threads, uint32_t scratch_flags, uint32_t early)
 {
     if (out == NULL) { return TOKS_E_ARG; }
     *out = NULL;
@@ -1014,6 +1378,7 @@ int64_t toks_par_create(toks_par **out, const toks_ctx *ctx, uint32_t n_threads,
     p->n = n;
     p->n_fast = tp.n_fast;
     p->scr_flags = scratch_flags;
+    p->early = early;
     p->mem = m;
     p->mem_bytes = bytes;
     p->slots = (slot *)(void *)(m + o_slots);
@@ -1036,9 +1401,19 @@ int64_t toks_par_create(toks_par **out, const toks_ctx *ctx, uint32_t n_threads,
             return TOKS_E_NOMEM;
         }
     }
-    if (n > 1u) { calibrate(p); }
+    if (n > 1u && early == 0u) { calibrate(p); }
     *out = p;
     return 0;
+}
+
+int64_t toks_par_create(toks_par **out, const toks_ctx *ctx, uint32_t n_threads, uint32_t scratch_flags)
+{
+    return make(out, ctx, n_threads, scratch_flags, 0u);
+}
+
+int64_t toks_par_start(toks_par **out, const toks_ctx *ctx, uint32_t n_threads, uint32_t scratch_flags)
+{
+    return make(out, ctx, n_threads, scratch_flags, 1u);
 }
 
 void toks_par_destroy(toks_par *p)
@@ -1055,6 +1430,10 @@ void toks_par_destroy(toks_par *p)
     toks_plat_free(p->units, p->units_cap * sizeof(unit));
     toks_plat_free(p->parts, p->parts_cap * sizeof(part));
     toks_plat_free(p->cuts, p->cuts_cap * 8u);
+    toks_plat_free(p->ilog, p->ilog_cap * sizeof(toks_gaps));
+    toks_plat_free(p->gaps, p->gaps_cap * sizeof(toks_gap));
+    toks_plat_free(p->recs, p->recs_cap * sizeof(toks_rec));
+    toks_plat_free(p->copies, p->copies_cap * sizeof(copy));
     toks_plat_arena_free(p->mem, p->mem_bytes);
 }
 
@@ -1064,9 +1443,12 @@ static int flags_ok(uint32_t flags)
            (flags & TOKS_ADDED_MASK) != TOKS_ADDED_MASK;
 }
 
-static void job_begin(struct toks_par *p, toks_par_item *items, uint64_t n_items, uint32_t flags)
+static void job_begin(struct toks_par *p, toks_par_item *items, uint64_t n_items, uint32_t flags, void *scr)
 {
     p->flags = flags;
+    p->scr0 = scr;
+    p->reach = toks_reach(p->ctx, flags);
+    p->skip = 0u;
     p->items = items;
     p->n_items = n_items;
     toks_pp_ids(p->ctx, flags, &p->pre, &p->n_pre, &p->suf, &p->n_suf);
@@ -1074,14 +1456,54 @@ static void job_begin(struct toks_par *p, toks_par_item *items, uint64_t n_items
     p->n_parts = 0u;
 }
 
-int64_t toks_par_encode_batch(toks_par *p, toks_par_item *items, uint64_t n_items, uint32_t flags)
+static int64_t batch(toks_par *p, void *scr, toks_par_item *items, uint64_t n_items, uint32_t flags)
 {
     if (p == NULL || (items == NULL && n_items != 0u) || !flags_ok(flags)) { return TOKS_E_ARG; }
     lock(p);
     uint64_t bytes = 0u;
-    for (uint64_t i = 0u; i < n_items; i++) { bytes += item_bytes(&items[i]); }   /* bound: n_items */
-    job_begin(p, items, n_items, flags);
+    job_begin(p, items, n_items, flags, scr);
+    for (uint64_t i = 0u; i < n_items; i++) { bytes += item_bytes(p, i); }   /* bound: n_items */
     run_items(p, bytes);
+    unlock(p);
+    return 0;
+}
+
+int64_t toks_par_encode_batch(toks_par *p, toks_par_item *items, uint64_t n_items, uint32_t flags)
+{
+    return batch(p, NULL, items, n_items, flags);
+}
+
+int64_t toks_par_encode_on(toks_par *p, void *scr, toks_par_item *items, uint64_t n_items, uint32_t flags)
+{
+    return scr == NULL ? TOKS_E_ARG : batch(p, scr, items, n_items, flags);
+}
+
+uint32_t toks_par_last(const toks_par *p) { return p->last_k; }
+uint64_t toks_par_skipped(const toks_par *p) { return p->last_k > 1u ? p->skip : 0u; }
+
+int toks_par_splits(const toks_ctx *ctx, uint32_t flags)
+{
+    toks_cuts k;
+    return toks_cuts_of(ctx, flags, &k);
+}
+
+uint64_t toks_par_reach(const toks_ctx *ctx, uint32_t flags) { return toks_reach(ctx, flags); }
+
+int64_t toks_par_objects(toks_par *p, toks_par_objs *v, uint64_t n, void *const *objects, uint32_t n_objects)
+{
+    if (p == NULL || (n != 0u && v == NULL) || (n_objects != 0u && objects == NULL)) { return TOKS_E_ARG; }
+    lock(p);
+    uint64_t at = 0u;
+    for (uint64_t i = 0u; i < n; i++) {    /* bound: n */
+        v[i].at = at;
+        v[i].missing = 0u;
+        at += v[i].n;
+    }
+    p->objs = v;
+    p->n_objs = n;
+    p->objects = objects;
+    p->n_objects = n_objects;
+    slices(p, p->last_k, JOB_OBJS, (at + PAR_OBJS - 1u) / PAR_OBJS);
     unlock(p);
     return 0;
 }
@@ -1094,8 +1516,8 @@ int64_t toks_par_encode(toks_par *p, const void *text, uint64_t len, uint32_t fl
     }
     toks_par_item one = { text, len, out, cap, 0 };
     lock(p);
-    job_begin(p, &one, 1u, flags);
-    run_items(p, item_bytes(&one));
+    job_begin(p, &one, 1u, flags, NULL);
+    run_items(p, item_bytes(p, 0u));
     unlock(p);
     return one.n;
 }

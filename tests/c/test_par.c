@@ -11,9 +11,13 @@
  *     invalid items (their toks_encode argument errors), big items that the batch splits at cuts, canaries
  *     past every item's cap;
  *   - the policy: a call under 16 KiB never takes a second participant, no call takes more than the pool's cap,
- *     the default pool is a couple (<= 4), toks_par_get_info's fields and argument errors; the floor: the eager
+ *     the default pool is a few (<= 8), toks_par_get_info's fields and argument errors; the floor: the eager
  *     pools of >= 2 participants go wide on the inputs of >= 16 KiB with cuts and on the batches (a toks_par that
  *     never parallelizes fails here even with every id equal; eager skips the cost model, so no load decides it);
+ *   - a binding's calls (par.h): toks_par_encode_on over the caller's scratch, on conversations that grow by a turn and
+ *     on batches, each again, with memos of 0, 1 and 4 MiB, every result against a serial encode without a memo; what
+ *     went wide is then in the caller's memo (toks_encode on that scratch gives the same ids, a replay hits and takes
+ *     one participant); toks_par_objects against a plain loop; started pools (toks_par_start) answer from their first call;
  *   - two caller threads sharing one pool, calls separated by sleeps longer than the spin (workers park and
  *     are woken), create / destroy cycles, the argument errors.
  * Tokenizers: the fixtures (tests/data/compile, tests/data/spm) and, when present, the real gpt2, llama3,
@@ -27,6 +31,8 @@
 #endif
 #include "toks.h"
 #include "core.h"                          /* toks_par_quota_cpus: the cgroup quota rule on a fake tree */
+#include "split.h"                         /* toks_memo_news, toks_memo_room */
+#include "../../src/par/par.h"             /* a binding's calls */
 
 #include <inttypes.h>
 #include <stdio.h>
@@ -127,6 +133,47 @@ static toks_ctx *load(const char *name)
     return ctx;
 }
 
+/* llama3style.json with added tokens whose rules read the bytes next to them: a match refused for the letter before it, ones
+ * that take the spaces around them, one that starts with a space. pad: and a padding of the file's own */
+static toks_ctx *neighbours(int pad)
+{
+    static const char *const ADD[7][2] = {
+        { "role_", "\"single_word\": false, \"lstrip\": false, \"rstrip\": false, \"special\": false" },
+        { "qzname", "\"single_word\": true, \"lstrip\": false, \"rstrip\": false, \"special\": false" },
+        { "<r>", "\"single_word\": false, \"lstrip\": false, \"rstrip\": true, \"special\": false" },
+        { " <b>", "\"single_word\": false, \"lstrip\": false, \"rstrip\": false, \"special\": true" },
+        { "<b>", "\"single_word\": false, \"lstrip\": false, \"rstrip\": false, \"special\": false" },
+        { "<l>", "\"single_word\": false, \"lstrip\": true, \"rstrip\": false, \"special\": false" },
+        { "andy", "\"single_word\": true, \"lstrip\": false, \"rstrip\": false, \"special\": true" },
+    };
+    static const char LIST[] = "\"added_tokens\": [", PAD[] = "\"padding\": null";
+    uint64_t n, k = 0;
+    char *b = (char *)slurp("tests/data/compile/llama3style.json", &n), *j = (char *)malloc((size_t)n + 4096u);
+    if (b != NULL) { b[n] = 0; }
+    char *list = b != NULL ? strstr(b, LIST) : NULL, *none = b != NULL ? strstr(b, PAD) : NULL;
+    toks_ctx *ctx = NULL;
+    CHECK(list != NULL && none != NULL && none < list, "llama3style.json: no added tokens after its padding");
+    if (list != NULL && none != NULL && none < list) {
+        k = (uint64_t)(none - b);
+        memcpy(j, b, (size_t)k);
+        k += (uint64_t)sprintf(j + k, "%s", pad ? "\"padding\": {\"strategy\": \"BatchLongest\", \"direction\": \"Right\", \"pad_to_multiple_of\": 16, "
+                                                 "\"pad_id\": 5, \"pad_type_id\": 0, \"pad_token\": \"x\"}" : PAD);
+        none += sizeof PAD - 1u;
+        list += sizeof LIST - 1u;
+        memcpy(j + k, none, (size_t)(list - none));
+        k += (uint64_t)(list - none);
+        for (int i = 0; i < 7; i++) {
+            k += (uint64_t)sprintf(j + k, "{\"id\": %d, \"content\": \"%s\", \"normalized\": false, %s},", 273 + i, ADD[i][0], ADD[i][1]);
+        }
+        memcpy(j + k, list, (size_t)(b + n - list));
+        k += (uint64_t)(b + n - list);
+        int64_t r = toks_load_mem_copy(&ctx, j, k, NULL);
+        CHECK(r == 0, "llama3style.json with seven more tokens: %" PRId64, r);
+    }
+    free(b); free(j);
+    return ctx;
+}
+
 /* ================================================================ inputs */
 
 static const char *const WORDS[] = {
@@ -137,11 +184,36 @@ static const char *const WORDS[] = {
 };
 #define N_WORDS (sizeof WORDS / sizeof WORDS[0])
 
-/* n bytes of text of a kind: 0 words and separators (cuts everywhere), 1 a long CJK / letter run with rare
- * breaks (few cuts), 2 one letter run (no cut at all) */
+/* added tokens of the tokenizer under test, for gen's kind 0 (own_tokens; none: WORDS' alone) */
+static struct { const char *p; size_t n; } OWN[32];
+static uint32_t n_own;
+static void own_tokens(const toks_ctx *ctx)
+{
+    const void *b;
+    uint64_t n;
+    uint32_t id;
+    n_own = 0;
+    for (uint32_t i = 0; ctx != NULL && i < 4000u && n_own < 32u && toks_added(ctx, i, &b, &n, &id) >= 0; i += i < 24u ? 1u : 97u) {
+        if (n != 0u && n < 64u) { OWN[n_own].p = (const char *)b; OWN[n_own++].n = (size_t)n; }
+    }
+}
+
+/* neighbours()'s tokens under test: half the texts start with a token and then bytes another token's rules refuse because of
+ * it, and a quarter are tokens and short gaps from the first byte to the last */
+static int glue;
+static const char *const GLUE[] = { "role_qzname ", "<r>  <b> ", "<r> <b>", "role_andy ", "<b>andy<b> ", "<|a|>qznamex ", "<l>qzname" };
+
+/* n bytes of text of a kind: 0 words and separators (cuts everywhere; with OWN tokens some texts start with one, and one
+ * is often followed by another), 1 a long CJK / letter run with rare breaks (few cuts), 2 one letter run (no cut at all) */
 static uint64_t gen(uint8_t *t, uint64_t n, int kind)
 {
     uint64_t k = 0;
+    int own = n_own != 0u && kind == 0 && rnd() % 3u == 0u, dense = glue && kind == 0 && rnd() % 4u == 0u;
+    if (glue && kind == 0 && n > 64u && rnd() % 2u == 0u) {
+        const char *g = GLUE[rnd() % (sizeof GLUE / sizeof GLUE[0])];
+        k = strlen(g);
+        memcpy(t, g, (size_t)k);
+    }
     while (k < n) {
         const char *w;
         if (kind == 2) { w = "a"; }
@@ -151,10 +223,16 @@ static uint64_t gen(uint8_t *t, uint64_t n, int kind)
             w = r < 55u ? WORDS[rnd() % N_WORDS] : r < 85u ? " " : r < 93u ? "\n" : r < 97u ? ", " : "\n\n";
         }
         size_t l = strlen(w);
+        if (own || (n_own != 0u && kind == 0 && rnd() % (dense ? 12u : 400u) == 0u)) {
+            uint32_t i = (uint32_t)(rnd() % n_own);
+            w = OWN[i].p, l = OWN[i].n;
+            own = rnd() % 2u == 0u;
+        }
         if (k + l > n) { break; }
         memcpy(t + k, w, l);
         k += l;
     }
+    if (dense && k + 3u <= n) { memcpy(t + k, "<b>", 3u); k += 3u; }
     return k;
 }
 
@@ -332,6 +410,300 @@ static void batches(const char *label, toks_ctx *ctx, int scale)
     free(it); free(txt); free(rf); free(buf); free(cap); free(scr);
 }
 
+/* ================================================================ a binding's calls: the caller's scratch and memo */
+
+static uint64_t fresh_of(const toks_ctx *ctx, const void *text, uint64_t len, uint32_t flags, void *scr)
+{                                          /* the bytes of text scr's memo does not hold, all of them counted (a few  */
+    toks_news c = { 0u, 0u };              /* twice: a space that two tokens take) */
+    CHECK(toks_memo_news(ctx, text, len, flags, scr, UINT64_MAX, len, &c) == 0 && c.seen >= len && c.seen <= len + len / 1024u + 8u,
+          "news: %" PRIu64 " of %" PRIu64, c.seen, len);
+    return c.fresh;
+}
+
+static uint64_t memo_hits(void *scr)
+{
+    uint64_t pos, hits;
+    toks_scr_memo_ctr(toks_scr_header(scr), &pos, &hits);
+    return hits;
+}
+
+/* items on the caller's scratch against serial ids: counts, prefixes, nothing past cap; the participants it took */
+static uint32_t on_check(toks_par *p, void *mine, const char *what, toks_par_item *it, ref *r, uint64_t n, uint32_t flags)
+{
+    for (uint64_t i = 0; i < n; i++) {
+        for (uint64_t k = 0; k < it[i].cap + 8u; k++) { it[i].out[k] = CANARY; }
+        it[i].n = 12345;
+    }
+    CHECK(toks_par_encode_on(p, mine, it, n, flags) == 0, "%s: encode_on", what);
+    for (uint64_t i = 0; i < n; i++) {
+        uint64_t m = r[i].n < it[i].cap ? r[i].n : it[i].cap;
+        int same = it[i].n == (int64_t)r[i].n && memcmp(it[i].out, r[i].ids, (size_t)m * 4u) == 0;
+        for (uint64_t k = it[i].cap; same && k < it[i].cap + 8u; k++) { same = it[i].out[k] == CANARY; }
+        CHECK(same, "%s: item %" PRIu64 " of %" PRIu64 " (%" PRIu64 " B, flags %u): n %" PRId64 " want %" PRIu64, what, i, n,
+              it[i].len, flags, it[i].n, r[i].n);
+    }
+    return info(p).last;
+}
+
+/* toks_par_objects: n_v runs of ids (some of one id, some empty, one long) as pointers, some of them missing */
+static void objects(toks_par *p, uint32_t n_v)
+{
+    enum { NO = 3000 };
+    static char obj[NO];
+    void **table = (void **)calloc(NO, sizeof *table);
+    toks_par_objs *v = (toks_par_objs *)calloc(n_v + 1u, sizeof *v);
+    for (uint32_t i = 0; i < NO; i++) { table[i] = i % 997u == 5u ? NULL : &obj[i]; }
+    for (uint32_t i = 0; i < n_v; i++) {
+        uint64_t n = i % 40u == 3u ? 40000u + rnd() % 9000u : rnd() % 7u == 0u ? 0u : rnd() % 1200u;
+        uint32_t *ids = (uint32_t *)malloc(4u * n + 4u), some = (uint32_t)(rnd() % 3u);   /* 0: no id is missing */
+        for (uint64_t k = 0; k < n; k++) { ids[k] = some != 0u && rnd() % 5000u == 0u ? (rnd() % 2u ? 5u : NO + 7u) : 6u + (uint32_t)(rnd() % 900u); }
+        toks_par_objs one = { (void **)malloc((n + 1u) * sizeof(void *)), i % 6u == 5u ? NULL : ids, n, (uint32_t)(i % 12u == 5u ? 5u : 77u), 9u, 9u };
+        one.to[n] = &one;                                /* past its end: never written */
+        v[i] = one;
+        if (one.ids == NULL) { free(ids); }
+    }
+    CHECK(toks_par_objects(p, v, n_v, table, NO) == 0, "objects");
+    for (uint32_t i = 0; i < n_v; i++) {
+        uint32_t none = 0, bad = v[i].to[v[i].n] == NULL;
+        for (uint64_t k = 0; k < v[i].n; k++) {
+            uint32_t id = v[i].ids != NULL ? v[i].ids[k] : v[i].id;
+            void *want = id < NO ? table[id] : NULL;
+            none |= want == NULL;
+            bad |= v[i].to[k] != want;
+        }
+        CHECK(!bad && v[i].missing == none, "objects %u of %u (%" PRIu64 "): bad %u missing %u want %u", i, n_v, v[i].n, bad, v[i].missing, none);
+        free(v[i].to); free((void *)(uintptr_t)v[i].ids);
+    }
+    free(v); free(table);
+}
+
+/* toks_encode_ask: stopped where it says and gone on with, a text's ids are toks_encode's; the caller's memo, when it holds
+ * the first half already, is what makes it stop in the middle. So are those of a pool's two halves: up to a certified cut
+ * in the gap it stopped at (toks_encode_head), and from there. n_mid: the calls that stopped after their first gap */
+static void stops(const char *label, toks_ctx *ctx, void *mine, void *cold, uint32_t flags, uint64_t *n_mid)
+{
+    enum { MAXT = 60000 };
+    uint8_t *t = (uint8_t *)malloc(MAXT + 1u);
+    uint32_t *o = (uint32_t *)malloc(4u * (MAXT + 208u)), *ids = (uint32_t *)malloc(4u * (MAXT + 200u));
+    for (uint32_t i = 0; i < 24u; i++) {
+        uint64_t len = gen(t, rnd() % 4u == 0u ? rnd() % 700u : rnd() % MAXT, rnd() % 8u == 0u ? 1 : 0);
+        uint64_t half = rnd() % (len + 1u);
+        while (half < len && (t[half] & 0xC0u) == 0x80u) { half++; }
+        if (i % 3u != 0u) { (void)toks_encode(ctx, t, half, flags, o, half + 90u, mine); }
+        int64_t n = toks_encode(ctx, t, len, flags, ids, len + 90u, cold);
+        uint64_t cap = i % 7u == 6u ? rnd() % (len + 1u) : len + 90u, m = (uint64_t)n < cap ? (uint64_t)n : cap;
+        for (uint64_t k = 0; k < cap + 8u; k++) { o[k] = CANARY; }
+        toks_ask a;
+        toks_cuts k;
+        memset(&a, 0, sizeof a);
+        a.few = rnd() % 2u ? rnd() % 3000u : 0u, a.least = 1u + rnd() % 9000u, a.more = rnd() % 2u ? rnd() % 20000u : 0u;
+        int64_t r = toks_encode_ask(ctx, t, len, flags, o, cap, mine, &a);
+        if (r == TOKS_STOPPED) {
+            CHECK(a.at < len && len - a.at + a.more >= a.least, "%s: stopped at %" PRIu64 " of %" PRIu64, label, a.at, len);
+            *n_mid += a.at != 0u;
+            uint64_t know = a.n < m ? a.n : m;           /* a prefix is final when the call stops */
+            CHECK(a.at == 0u || memcmp(o, ids, (size_t)know * 4u) == 0, "%s: the ids before the stop", label);
+            uint32_t left = a.at != 0u && cap >= (uint64_t)n && toks_cuts_of(ctx, flags, &k) ? 3u : 0u;
+            for (uint64_t c = a.at + 1u; left != 0u && c < a.u.end; c += 1u + rnd() % 3u) {
+                if (!toks_cut_ok(ctx, &k, t, len, c)) { continue; }
+                int64_t h = toks_encode_head(ctx, t, len, flags, o, cap, mine, &a, c), at = (int64_t)a.n + h;
+                int64_t rest = toks_encode(ctx, t + c, len - c, flags | TOKS_CONTINUATION | TOKS_NO_POSTPROCESS, o + at, cap - (uint64_t)at, cold);
+                CHECK(h >= 0 && rest >= 0 && at + rest <= n && memcmp(o, ids, (size_t)(at + rest) * 4u) == 0,
+                      "%s: the gap at %" PRIu64 " up to a cut at %" PRIu64 ", and from there (%" PRIu64 " B, flags %u)", label, a.at, c, len, flags);
+                left--;
+            }
+            a.least = UINT64_MAX;
+            r = toks_encode_ask(ctx, t, len, flags, o, cap, mine, &a);
+        }
+        CHECK(r == n && memcmp(o, ids, (size_t)m * 4u) == 0 && o[cap] == CANARY, "%s: ask %" PRId64 " want %" PRId64 " (%" PRIu64 " B, flags %u)",
+              label, r, n, len, flags);
+        CHECK(toks_encode(ctx, t, len, flags, o, len + 90u, mine) == n && memcmp(o, ids, (size_t)n * 4u) == 0, "%s: replay after ask", label);
+    }
+    free(t); free(o); free(ids);
+}
+
+/* a conversation: every step appends a turn (added tokens in it, short and long gaps) and encodes all of it; a held
+ * text takes one participant and hits; toks_encode on the caller's scratch reads what a wide call recorded. n_tail: the
+ * calls that did both, replayed what the memo holds and went wide with a long new turn; n_skip: those that shared the new
+ * turn alone */
+static void talk(const char *label, toks_ctx *ctx, toks_par *p, void *mine, void *cold, uint32_t flags, uint64_t *n_wide,
+                 uint64_t *n_held, uint64_t *n_tail, uint64_t *n_skip)
+{
+    enum { MAXT = 1500000 };
+    uint8_t *t = (uint8_t *)malloc(MAXT + 1u);
+    uint32_t *o = (uint32_t *)malloc(4u * (MAXT + 200u)), *ids = (uint32_t *)malloc(4u * (MAXT + 200u));
+    uint64_t len = 0;
+    for (uint32_t turn = 0; turn < 24u; turn++) {
+        uint64_t add = turn % 6u == 1u ? 30000u + rnd() % 90000u : rnd() % 4000u;
+        len += gen(t + len, len + add > MAXT ? 0u : add, rnd() % 12u == 0u ? 1 : 0);
+        ref r = { 0u, ids };
+        int64_t n = toks_encode(ctx, t, len, flags, ids, len + 90u, cold);
+        CHECK(n >= 0, "serial %" PRId64, n);
+        r.n = (uint64_t)n;
+        toks_par_item one = { t, len, o, rnd() % 5u == 0u ? rnd() % (len + 1u) : len + 90u, 0 };
+        uint64_t h0 = memo_hits(mine);
+        uint32_t k = on_check(p, mine, label, &one, &r, 1u, flags);
+        *n_wide += k > 1u;
+        *n_tail += k > 1u && memo_hits(mine) > h0;
+        *n_skip += k > 1u && memo_hits(mine) > h0 && toks_par_skipped(p) != 0u;
+        if (turn % 3u != 0u) { continue; }
+        uint64_t left = fresh_of(ctx, t, len, flags, mine);
+        h0 = memo_hits(mine);
+        k = on_check(p, mine, "again", &one, &r, 1u, flags);
+        if (left <= len / 8u && len >= (16u << 10)) {
+            CHECK(k == 1u && memo_hits(mine) > h0, "%s: a held text of %" PRIu64 " B took %u", label, len, k);
+            (*n_held)++;
+        }
+        memset(o, 0xA5, (size_t)(len + 90u) * 4u);
+        CHECK(toks_encode(ctx, t, len, flags, o, len + 90u, mine) == n && memcmp(o, ids, (size_t)n * 4u) == 0,
+              "%s: toks_encode on the caller's scratch after the pool (%" PRIu64 " B)", label, len);
+    }
+    free(t); free(o); free(ids);
+}
+
+/* a batch, three times: texts of every size, some twice in it, some with a capacity too small, and then twice more with
+ * a third of its texts new, at its end or everywhere in it; the caller's memo then holds what the same serial calls leave
+ * in a scratch of its flags (mf), when it can hold all of it (texts and ids: one that laps keeps what came at the right time) */
+static void again(const char *label, toks_ctx *ctx, toks_par *p, void *mine, void *cold, uint32_t flags, uint32_t mf,
+                  uint64_t *n_wide)
+{
+    enum { NB = 60 };
+    toks_par_item it[NB];
+    ref r[NB];
+    uint64_t mb = toks_scratch_bytes(ctx, 150000u, mf), a = 0, b = 0, all = 0, need = 0;
+    void *serial_scr = malloc((size_t)mb);
+    CHECK(toks_scratch_init(ctx, serial_scr, mb, mf) == 0, "scratch");
+    for (uint32_t i = 0; i < NB; i++) {
+        uint64_t want = i % 20u == 7u ? 60000u + rnd() % 60000u : i % 5u == 0u ? rnd() % 300u : rnd() % 9000u;
+        uint8_t *x = (uint8_t *)malloc(want + 1u);
+        uint64_t l = gen(x, want, i % 11u == 3u ? 1 : 0);
+        if (i % 13u == 12u) { free(x); l = it[i - 5u].len; x = (uint8_t *)malloc(l + 1u); memcpy(x, it[i - 5u].text, l); }
+        r[i].ids = (uint32_t *)malloc(4u * (l + 90u));
+        r[i].n = (uint64_t)toks_encode(ctx, x, l, flags, r[i].ids, l + 90u, cold);
+        uint64_t cap = i % 9u == 4u ? r[i].n / 2u : l + 90u;
+        toks_par_item one = { x, l, (uint32_t *)malloc(4u * (cap + 8u)), cap, 0 };
+        it[i] = one;
+    }
+    for (int rep = 0; rep < 3; rep++) {
+        *n_wide += on_check(p, mine, "batch", it, r, NB, flags) > 1u;
+        for (uint32_t i = 0; i < NB; i++) { (void)toks_encode(ctx, it[i].text, it[i].len, flags, it[i].out, it[i].cap, serial_scr); }
+    }
+    uint32_t every = rnd() % 2u;                         /* 1: every third text; 0: the last third */
+    for (uint32_t i = every ? 2u : 2u * NB / 3u; i < NB; i += every ? 3u : 1u) {
+        uint8_t *x = (uint8_t *)(uintptr_t)it[i].text;
+        it[i].len = gen(x, it[i].len, 0);
+        r[i].n = (uint64_t)toks_encode(ctx, x, it[i].len, flags, r[i].ids, it[i].len + 90u, cold);
+    }
+    for (int rep = 0; rep < 2; rep++) {
+        *n_wide += on_check(p, mine, "mixed", it, r, NB, flags) > 1u;
+        for (uint32_t i = 0; i < NB; i++) { (void)toks_encode(ctx, it[i].text, it[i].len, flags, it[i].out, it[i].cap, serial_scr); }
+    }
+    for (uint32_t i = 0; i < NB; i++) {
+        all += it[i].len;
+        need += 2u * it[i].len + 4u * r[i].n;            /* a third of it was written twice */
+        if (it[i].cap >= r[i].n) {                       /* a text whose ids did not fit is not recorded by the pool */
+            a += fresh_of(ctx, it[i].text, it[i].len, flags, mine);
+            b += fresh_of(ctx, it[i].text, it[i].len, flags, serial_scr);
+        }
+        free((void *)(uintptr_t)it[i].text); free(it[i].out); free(r[i].ids);
+    }
+    toks_info inf;
+    memset(&inf, 0, sizeof inf);
+    inf.size = sizeof inf;
+    int padded = toks_get_info(ctx, &inf) == 0 && inf.pad_on != 0u && (flags & (TOKS_NO_PAD | TOKS_CONTINUATION)) == 0u;   /* never recorded */
+    CHECK(a <= b + all / 50u || need + need / 3u > toks_memo_room(ctx, mine) || padded,
+          "%s: %" PRIu64 " bytes of a batch are not in the caller's memo, %" PRIu64 " after serial calls", label, a, b);
+    free(serial_scr);
+}
+
+/* one batch whose own records lap the memo: it fills a 1 MiB ring, is refused, and then holds the refused texts again, which
+ * starts the next lap over its first records. Only the records still in the ring may be copied (they are copied in
+ * parallel: a dead one's bytes could land on a live one's), and what the memo answers afterwards is right. 1 when the
+ * batch's records did lap (a tokenizer with few ids a byte never fills the ring with half its size of text) */
+static int laps(const char *label, toks_ctx *ctx, void *cold)
+{
+    enum { NB = 1480, L = 330, FIRST = 1000, MIB = 1 };
+    uint64_t mb = toks_scratch_bytes(ctx, 4096u, TOKS_SCRATCH_MEMO_MIB(MIB));
+    void *mine = malloc((size_t)mb);
+    uint8_t *t = (uint8_t *)malloc(FIRST * (size_t)L);
+    uint32_t *o = (uint32_t *)malloc(4u * NB * (size_t)(L + 98u)), *ids = (uint32_t *)malloc(4u * FIRST * (size_t)(L + 90u));
+    toks_par_item *it = (toks_par_item *)calloc(NB, sizeof *it);
+    ref *r = (ref *)calloc(NB, sizeof *r);
+    toks_par *p = NULL;
+    set_eager(1);
+    CHECK(toks_scratch_init(ctx, mine, mb, TOKS_SCRATCH_MEMO_MIB(MIB)) == 0 &&
+          toks_par_start(&p, ctx, 8u, TOKS_SCRATCH_MEMO_MIB(0)) == 0, "laps: start");
+    set_eager(0);
+    for (uint32_t i = 0; i < FIRST; i++) {
+        for (uint32_t k = 0; k < L; k++) { t[i * L + k] = (uint8_t)"~!@#$%^&*()_+{}|:<>?=-[];,./`QXZ"[rnd() % 32u]; }
+        int64_t n = toks_encode(ctx, t + i * L, L, 0u, ids + i * (L + 90u), L + 90u, cold);
+        CHECK(n >= 0 && n <= L + 90, "laps: serial %" PRId64, n);
+        r[i].n = (uint64_t)n, r[i].ids = ids + i * (L + 90u);
+    }
+    for (uint32_t i = 0; i < NB; i++) {              /* the last of the first ones, again and again */
+        uint32_t of = i < FIRST ? i : FIRST - 1u - (i - FIRST) % 160u;
+        toks_par_item one = { t + of * (size_t)L, L, o + i * (size_t)(L + 98u), L + 90u, 0 };
+        it[i] = one, r[i] = r[of];
+    }
+    uint64_t m0 = toks_memo_mark(ctx, mine), ring = toks_memo_room(ctx, mine);
+    uint32_t k = p != NULL ? on_check(p, mine, "laps", it, r, NB, 0u) : 0u;
+    int lapped = k > 1u && toks_memo_mark(ctx, mine) - m0 > ring;
+    for (uint32_t i = 0; i < FIRST; i++) {
+        int64_t n = toks_encode(ctx, it[i].text, L, 0u, o, L + 90u, mine);
+        CHECK(n == (int64_t)r[i].n && memcmp(o, r[i].ids, (size_t)n * 4u) == 0, "%s: text %u after a batch that lapped the memo", label, i);
+    }
+    toks_par_destroy(p);
+    free(mine); free(t); free(o); free(ids); free(it); free(r);
+    return lapped;
+}
+
+static void on_caller(const char *label, toks_ctx *ctx, int scale)
+{
+    static const uint32_t MEMO[3] = { 0u, TOKS_SCRATCH_MEMO_MIB(0), TOKS_SCRATCH_MEMO_MIB(1) };
+    uint64_t held = 0, wide = 0, tail = 0, skip = 0, mid = 0, sb = toks_scratch_bytes(ctx, 1500000u, 0u);
+    void *cold = malloc((size_t)sb);
+    toks_par *p = NULL;
+    own_tokens(ctx);
+    for (uint32_t round = 0; round < 6u * (uint32_t)scale; round++) {
+        uint32_t mf = MEMO[round % 3u], flags = FLAGS[(round * 5u) % 6u] | (round % 4u == 3u ? TOKS_NO_PAD | TOKS_NO_TRUNCATE : 0u);
+        uint64_t mb = toks_scratch_bytes(ctx, 1500000u, mf);
+        char *block = (char *)malloc((size_t)mb + 64u);
+        void *mine = block + 8u * (1u + round % 7u);         /* the caller's scratch at any alignment */
+        CHECK(toks_scratch_init(ctx, mine, mb, mf) == 0 && toks_scratch_init(ctx, cold, sb, TOKS_SCRATCH_MEMO_MIB(0)) == 0, "scratch");
+        set_eager(round % 2u == 0u);
+        CHECK(toks_par_start(&p, ctx, round % 3u == 2u ? 3u : 8u, TOKS_SCRATCH_MEMO_MIB(0)) == 0 && p != NULL, "start");
+        set_eager(0);
+        if (p == NULL) { free(block); continue; }
+        again(label, ctx, p, mine, cold, flags, mf, &wide);
+        talk(label, ctx, p, mine, cold, flags, &wide, &held, &tail, &skip);
+        stops(label, ctx, mine, cold, flags, &mid);
+        for (uint32_t n = 0; n < 900u; n = n * 3u + 1u) { objects(p, n); }
+        toks_par_destroy(p);
+        free(block);
+    }
+    int lapped = laps(label, ctx, cold);
+    uint32_t o[128];
+    const char *t = "a few words";
+    toks_par_item one = { t, 11u, o, 100u, 0 };
+    p = pool(ctx, 2u, 0u, 0);
+    CHECK(toks_par_encode_on(p, NULL, &one, 1u, 0u) == TOKS_E_ARG && toks_par_encode_on(NULL, cold, &one, 1u, 0u) == TOKS_E_ARG &&
+          toks_par_encode_on(p, cold, NULL, 1u, 0u) == TOKS_E_ARG && toks_par_encode_on(p, cold, &one, 1u, 3u) == TOKS_E_ARG &&
+          toks_par_objects(NULL, NULL, 0u, NULL, 0u) == TOKS_E_ARG && toks_par_objects(p, NULL, 1u, NULL, 0u) == TOKS_E_ARG &&
+          toks_par_objects(p, NULL, 0u, NULL, 0u) == 0, "argument errors");
+    toks_par_destroy(p);
+    for (int k = 0; k < 20; k++) {                       /* a started pool: used at once, or never */
+        CHECK(toks_par_start(&p, ctx, 1u + (uint32_t)k % 9u, 0u) == 0, "start");
+        if (k % 2 == 0) { CHECK(toks_par_encode_on(p, cold, &one, 1u, 0u) == 0 && one.n > 0, "first call"); }
+        toks_par_destroy(p);
+    }
+    CHECK(skip >= tail - tail / 8u, "%s: %" PRIu64 " of %" PRIu64 " calls encoded what the caller had done again", label, tail - skip, tail);
+    printf("  %-14s toks_par_encode_on: %" PRIu64 " wide calls, %" PRIu64 " replays, %" PRIu64 " that did both (%" PRIu64
+           " shared the new part alone) and %" PRIu64 " stops equal serial%s\n", label, wide, held, tail, skip, mid,
+           lapped ? ", a batch that lapped its memo" : "");
+    own_tokens(NULL);
+    free(cold);
+}
+
 /* ================================================================ shared pool, policy, errors */
 
 typedef struct shared { toks_par *p; const uint8_t *t; uint64_t len; ref *r; int bad; } shared;
@@ -410,11 +782,11 @@ static void shared_pool(toks_ctx *ctx)
     CHECK(toks_par_get_info(NULL, &in) == TOKS_E_ARG && toks_par_get_info(p, NULL) == TOKS_E_ARG, "get_info NULL");
     toks_par_destroy(p);
 
-    /* the policy, as the pool decides: under 16 KiB nobody else; the default pool is a couple; a big call
+    /* the policy, as the pool decides: under 16 KiB nobody else; the default pool is a few; a big call
      * spreads only after the model measured it is worth it, and never past the cap */
     p = pool(ctx, 0u, 0u, 0);
     in = info(p);
-    CHECK(in.threads >= 1u && in.threads <= 4u && in.fast >= 1u, "default pool: %u threads, %u fast", in.threads, in.fast);
+    CHECK(in.threads >= 1u && in.threads <= 8u && in.fast >= 1u, "default pool: %u threads, %u fast", in.threads, in.fast);
     CHECK(in.ns_per_mib > 0u && in.wake_ns > 0u && in.join_ns > 0u, "a model before the first call");
     CHECK(in.threads == 1u ? in.min_bytes == 0u : in.min_bytes >= (16u << 10), "min_bytes %" PRIu64, in.min_bytes);
     for (int k = 0; k < 4; k++) {
@@ -594,7 +966,7 @@ static long thread_count(void)
 #endif
 }
 
-/* toks.h's pool sizes and threads: the default pool is min(4, fast); no more participants than the cpus the process
+/* toks.h's pool sizes and threads: the default pool is min(8, fast); no more participants than the cpus the process
  * may run on, for any request (1024 here); fast is at most those; a pool's threads exist from create on (no thread
  * per call) and toks_par_destroy joins them (the process's thread count is back where it was); min_bytes is the
  * smallest call that goes wide (an eager pool, whose decision reads no clock) */
@@ -605,7 +977,7 @@ static void pool_counts(toks_ctx *ctx)
     if (p == NULL) { return; }
     toks_par_info in = info(p);
     CHECK(in.fast >= 1u && (long)in.fast <= cpus, "fast %u, %ld cpus online", in.fast, cpus);
-    CHECK(in.threads == (in.fast < 4u ? in.fast : 4u), "the default pool: %u threads, %u fast (want min(4, fast))", in.threads,
+    CHECK(in.threads == (in.fast < 8u ? in.fast : 8u), "the default pool: %u threads, %u fast (want min(8, fast))", in.threads,
           in.fast);
     toks_par_destroy(p);
     p = pool(ctx, 1024u, 0u, 0);
@@ -699,8 +1071,17 @@ int main(int argc, char **argv)
         if (c == NULL) { continue; }
         const char *label = strrchr(FIX[k], '/') + 1;
         docs(label, c, scale, 0);
+        on_caller(label, c, scale);
         if (k < 2 || k == 4) { batches(label, c, scale); }
         if (k == 0) { shared_pool(c); pool_counts(c); }
+        toks_unload(c);
+    }
+    for (int pad = 0; pad < 2; pad++) {
+        toks_ctx *c = neighbours(pad);
+        if (c == NULL) { continue; }
+        glue = 1;
+        on_caller(pad ? "neighbours, pad" : "neighbours", c, scale);
+        glue = 0;
         toks_unload(c);
     }
     static const char *const REAL[] = { "gpt2", "llama3", "glm53", "qwen38", "gemma4" };
@@ -708,6 +1089,7 @@ int main(int argc, char **argv)
         toks_ctx *c = load(REAL[k]);
         if (c == NULL) { continue; }
         docs(REAL[k], c, scale, 1);
+        on_caller(REAL[k], c, scale);
         if (scale > 1 || k == 1) { batches(REAL[k], c, scale); }
         toks_unload(c);
     }
