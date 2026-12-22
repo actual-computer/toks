@@ -1,0 +1,296 @@
+HOST tr9970x Linux 6.8.0-117-generic x86_64
+CPU  AMD Ryzen Threadripper 9970X 32-Cores microcode  0xb008121
+OS #117-Ubuntu SMP PREEMPT_DYNAMIC Tue May  5 19:26:24 UTC 2026
+GOVERNOR cpu24 powersave boost
+THP always [madvise] never
+GIT aceb2e496a30 PINCPU 24
+Python 3.12.3
+BIN toks._toks 7121121efe51b1bc7e98259b52a4689cfd410334c5431f39dddaaab49c165185
+BIN tokenizers.tokenizers 4b8a9f37d45362c6e10869040e8a70121b1b294c3a73313507ae0cb896dfc2a6
+CORPUS en 1353eaefbc8d2900cbf7acfb9078d1307b0ebcaaed16247432cc36087661f3a4 2048653 bytes: build/text/gut-en-1342.txt build/text/gut-en-2701.txt
+CORPUS code a7dbee59d29f63a043c32f5564d5f8a4fa4e2b4ec14fe8278f7ad7507b39acf8 614699 bytes: build/text/code-cpython.py build/text/code-toks.c
+CORPUS ml 85d1754c0ab788e2dab51a0a81920a8cfe463a902d305ef8b2a7275f6fb80463 6443660 bytes: build/text/wiki-ar.txt build/text/wiki-de.txt build/text/wiki-el.txt build/text/wiki-fr.txt build/text/wiki-he.txt build/text/wiki-hi.txt build/text/wiki-ka.txt build/text/wiki-ru.txt build/text/wiki-ta.txt build/text/wiki-th.txt build/text/wiki-uk.txt build/text/wiki-vi.txt build/text/gut-de-2229.txt build/text/gut-es-2000.txt build/text/gut-fr-17489.txt
+CORPUS cjk 0a4d7d2bc20799e3314f31ab406421ebcb38f3bd265044f6bfa9a63b71544bf2 3129985 bytes: build/text/wiki-zh.txt build/text/wiki-ja.txt build/text/wiki-ko.txt build/text/gut-zh-24264.txt
+TOKENIZER wp-bge-base-ft 91f1def9b9391fdabe028cd3f3fcc4efd34e5d1f08c3bf2de513ebb5911a1854
+== wp-bge-base-ft en
+LOAD before 1.64 0.85 0.53
+PINNED cpu 24 siblings 24,56:
+{"hf": "1.0.0", "toks": "0.4.2", "threads": 1, "size": 65518, "batch": true, "ns": [{"toks": [584176, 344582], "hf": [2224113, 1942376]}, {"hf": [2101998, 1944139], "toks": [423232, 317021]}, {"toks": [411124, 318473], "hf": [2110561, 1933993]}, {"hf": [2092374, 1929016], "toks": [417353, 319435]}], "ids": 26400, "sha256": "5d96a19ce774849cfcf35eb80855e8d9223bf705dbced1400cb5f9266470db8e", "texts": 440}
+PINNED cpu 24 siblings 24,56:
+BUSY cpu24 93% cpu56 0%
+LOAD after 1.64 0.85 0.53
+TOKENIZER wp-minilm-l6 be50c3628f2bf5bb5e3a7f17b1f74611b2561a3a27eeab05e5aa30f411572037
+== wp-minilm-l6 en
+LOAD before 1.64 0.85 0.53
+PINNED cpu 24 siblings 24,56:
+{"hf": "1.0.0", "toks": "0.4.2", "threads": 1, "size": 65518, "batch": true, "ns": [{"toks": [648834, 390392], "hf": [2468664, 2083089]}, {"hf": [2354731, 2055158], "toks": [452226, 339425]}, {"toks": [436712, 338884], "hf": [2223884, 2044250]}, {"hf": [2206597, 2037070], "toks": [442862, 345854]}], "ids": 56320, "sha256": "6432aa6e3c13fce0768bb99037556f2bdb61a9375a8f07fc257cbbbef4b702b8", "texts": 440}
+PINNED cpu 24 siblings 24,56:
+BUSY cpu24 92% cpu56 0%
+LOAD after 1.64 0.85 0.53
+TOKENIZER wp-bert-base-uncased ce64fce797c24f68df90b40a3f74f579b336a493db14bd583fd520ea0d8c9a98
+== wp-bert-base-uncased en
+LOAD before 1.64 0.85 0.53
+PINNED cpu 24 siblings 24,56:
+{"hf": "1.0.0", "toks": "0.4.2", "threads": 1, "size": 65518, "batch": true, "ns": [{"toks": [570415, 325313], "hf": [2176482, 1878770]}, {"hf": [2033103, 1864057], "toks": [394558, 296800]}, {"toks": [380237, 292043], "hf": [2033845, 1869025]}, {"hf": [2025062, 1861253], "toks": [394258, 292073]}], "ids": 14341, "sha256": "6158ca8288f98cf4b9c6f4c89692c4b8a7992efa6b801097fcacbe02fee23b7a", "texts": 440}
+PINNED cpu 24 siblings 24,56:
+BUSY cpu24 89% cpu56 0%
+LOAD after 1.64 0.85 0.53
+HOST tr9970x Linux 6.8.0-117-generic x86_64
+CPU  AMD Ryzen Threadripper 9970X 32-Cores microcode  0xb008121
+OS #117-Ubuntu SMP PREEMPT_DYNAMIC Tue May  5 19:26:24 UTC 2026
+GOVERNOR cpu24 powersave boost
+THP always [madvise] never
+GIT aceb2e496a30+_toks.c:917b106291bf PINCPU 24
+Python 3.12.3
+BIN toks._toks e93afcad8a270d5bb6c26b740c936dae0909459fb0112c570f2ea21fb41fd165
+BIN tokenizers.tokenizers 4b8a9f37d45362c6e10869040e8a70121b1b294c3a73313507ae0cb896dfc2a6
+CORPUS en 1353eaefbc8d2900cbf7acfb9078d1307b0ebcaaed16247432cc36087661f3a4 2048653 bytes: build/text/gut-en-1342.txt build/text/gut-en-2701.txt
+CORPUS code a7dbee59d29f63a043c32f5564d5f8a4fa4e2b4ec14fe8278f7ad7507b39acf8 614699 bytes: build/text/code-cpython.py build/text/code-toks.c
+CORPUS ml 85d1754c0ab788e2dab51a0a81920a8cfe463a902d305ef8b2a7275f6fb80463 6443660 bytes: build/text/wiki-ar.txt build/text/wiki-de.txt build/text/wiki-el.txt build/text/wiki-fr.txt build/text/wiki-he.txt build/text/wiki-hi.txt build/text/wiki-ka.txt build/text/wiki-ru.txt build/text/wiki-ta.txt build/text/wiki-th.txt build/text/wiki-uk.txt build/text/wiki-vi.txt build/text/gut-de-2229.txt build/text/gut-es-2000.txt build/text/gut-fr-17489.txt
+CORPUS cjk 0a4d7d2bc20799e3314f31ab406421ebcb38f3bd265044f6bfa9a63b71544bf2 3129985 bytes: build/text/wiki-zh.txt build/text/wiki-ja.txt build/text/wiki-ko.txt build/text/gut-zh-24264.txt
+TOKENIZER wp-bge-base-ft 91f1def9b9391fdabe028cd3f3fcc4efd34e5d1f08c3bf2de513ebb5911a1854
+== wp-bge-base-ft en
+LOAD before 1.64 0.85 0.53
+PINNED cpu 24 siblings 24,56:
+{"hf": "1.0.0", "toks": "0.4.2", "threads": 1, "size": 65518, "batch": true, "ns": [{"toks": [544846, 315429], "hf": [2228530, 1933603]}, {"hf": [2091713, 1940433], "toks": [432315, 298963]}, {"toks": [386817, 295899], "hf": [2106816, 1931500]}, {"hf": [2094597, 1930788], "toks": [400508, 295508]}], "ids": 26400, "sha256": "5d96a19ce774849cfcf35eb80855e8d9223bf705dbced1400cb5f9266470db8e", "texts": 440}
+PINNED cpu 24 siblings 24,56:
+BUSY cpu24 89% cpu56 0%
+LOAD after 1.64 0.85 0.53
+TOKENIZER wp-minilm-l6 be50c3628f2bf5bb5e3a7f17b1f74611b2561a3a27eeab05e5aa30f411572037
+== wp-minilm-l6 en
+LOAD before 1.64 0.85 0.53
+PINNED cpu 24 siblings 24,56:
+{"hf": "1.0.0", "toks": "0.4.2", "threads": 1, "size": 65518, "batch": true, "ns": [{"toks": [620371, 366486], "hf": [2404497, 2041476]}, {"hf": [2330564, 2030370], "toks": [447579, 323351]}, {"toks": [411424, 318022], "hf": [2204894, 2028236]}, {"hf": [2181699, 2019934], "toks": [416181, 322809]}], "ids": 56320, "sha256": "6432aa6e3c13fce0768bb99037556f2bdb61a9375a8f07fc257cbbbef4b702b8", "texts": 440}
+PINNED cpu 24 siblings 24,56:
+BUSY cpu24 93% cpu56 0%
+LOAD after 1.64 0.85 0.53
+TOKENIZER wp-bert-base-uncased ce64fce797c24f68df90b40a3f74f579b336a493db14bd583fd520ea0d8c9a98
+== wp-bert-base-uncased en
+LOAD before 1.64 0.85 0.53
+PINNED cpu 24 siblings 24,56:
+{"hf": "1.0.0", "toks": "0.4.2", "threads": 1, "size": 65518, "batch": true, "ns": [{"toks": [569664, 309520], "hf": [2168268, 1883647]}, {"hf": [2031682, 1861804], "toks": [399887, 293635]}, {"toks": [383281, 292614], "hf": [2045482, 1873082]}, {"hf": [2031041, 1866671], "toks": [389881, 294107]}], "ids": 14341, "sha256": "6158ca8288f98cf4b9c6f4c89692c4b8a7992efa6b801097fcacbe02fee23b7a", "texts": 440}
+PINNED cpu 24 siblings 24,56:
+BUSY cpu24 89% cpu56 0%
+LOAD after 1.64 0.85 0.53
+HOST tr9970x Linux 6.8.0-117-generic x86_64
+CPU  AMD Ryzen Threadripper 9970X 32-Cores microcode  0xb008121
+OS #117-Ubuntu SMP PREEMPT_DYNAMIC Tue May  5 19:26:24 UTC 2026
+GOVERNOR cpu24 powersave boost
+THP always [madvise] never
+GIT aceb2e496a30+_toks.c:917b106291bf PINCPU 24
+Python 3.12.3
+BIN toks._toks e93afcad8a270d5bb6c26b740c936dae0909459fb0112c570f2ea21fb41fd165
+BIN tokenizers.tokenizers 4b8a9f37d45362c6e10869040e8a70121b1b294c3a73313507ae0cb896dfc2a6
+CORPUS en 1353eaefbc8d2900cbf7acfb9078d1307b0ebcaaed16247432cc36087661f3a4 2048653 bytes: build/text/gut-en-1342.txt build/text/gut-en-2701.txt
+CORPUS code a7dbee59d29f63a043c32f5564d5f8a4fa4e2b4ec14fe8278f7ad7507b39acf8 614699 bytes: build/text/code-cpython.py build/text/code-toks.c
+CORPUS ml 85d1754c0ab788e2dab51a0a81920a8cfe463a902d305ef8b2a7275f6fb80463 6443660 bytes: build/text/wiki-ar.txt build/text/wiki-de.txt build/text/wiki-el.txt build/text/wiki-fr.txt build/text/wiki-he.txt build/text/wiki-hi.txt build/text/wiki-ka.txt build/text/wiki-ru.txt build/text/wiki-ta.txt build/text/wiki-th.txt build/text/wiki-uk.txt build/text/wiki-vi.txt build/text/gut-de-2229.txt build/text/gut-es-2000.txt build/text/gut-fr-17489.txt
+CORPUS cjk 0a4d7d2bc20799e3314f31ab406421ebcb38f3bd265044f6bfa9a63b71544bf2 3129985 bytes: build/text/wiki-zh.txt build/text/wiki-ja.txt build/text/wiki-ko.txt build/text/gut-zh-24264.txt
+TOKENIZER wp-bge-base-ft 91f1def9b9391fdabe028cd3f3fcc4efd34e5d1f08c3bf2de513ebb5911a1854
+== wp-bge-base-ft en
+LOAD before 1.64 0.85 0.53
+PINNED cpu 24 siblings 24,56:
+{"hf": "1.0.0", "toks": "0.4.2", "threads": 1, "size": 65518, "batch": true, "ns": [{"toks": [564136, 327447], "hf": [2249342, 1943017]}, {"hf": [2103621, 1941194], "toks": [433277, 296389]}, {"toks": [389150, 296300], "hf": [2111813, 1933543]}, {"hf": [2102359, 1933883], "toks": [404653, 293525]}], "ids": 26400, "sha256": "5d96a19ce774849cfcf35eb80855e8d9223bf705dbced1400cb5f9266470db8e", "texts": 440}
+PINNED cpu 24 siblings 24,56:
+BUSY cpu24 89% cpu56 4%
+LOAD after 1.64 0.85 0.53
+TOKENIZER wp-minilm-l6 be50c3628f2bf5bb5e3a7f17b1f74611b2561a3a27eeab05e5aa30f411572037
+== wp-minilm-l6 en
+LOAD before 1.64 0.85 0.53
+PINNED cpu 24 siblings 24,56:
+{"hf": "1.0.0", "toks": "0.4.2", "threads": 1, "size": 65518, "batch": true, "ns": [{"toks": [633541, 368419], "hf": [2421013, 2042908]}, {"hf": [2333940, 2016398], "toks": [420487, 319064]}, {"toks": [412165, 319194], "hf": [2199446, 2024361]}, {"hf": [2184864, 2020345], "toks": [449262, 326695]}], "ids": 56320, "sha256": "6432aa6e3c13fce0768bb99037556f2bdb61a9375a8f07fc257cbbbef4b702b8", "texts": 440}
+PINNED cpu 24 siblings 24,56:
+BUSY cpu24 89% cpu56 0%
+LOAD after 1.64 0.85 0.53
+TOKENIZER wp-bert-base-uncased ce64fce797c24f68df90b40a3f74f579b336a493db14bd583fd520ea0d8c9a98
+== wp-bert-base-uncased en
+LOAD before 1.64 0.85 0.53
+PINNED cpu 24 siblings 24,56:
+{"hf": "1.0.0", "toks": "0.4.2", "threads": 1, "size": 65518, "batch": true, "ns": [{"toks": [571557, 311212], "hf": [2168760, 1875725]}, {"hf": [2032453, 1855024], "toks": [405845, 292444]}, {"toks": [385795, 293255], "hf": [2034636, 1853922]}, {"hf": [2021726, 1857968], "toks": [391834, 287977]}], "ids": 14341, "sha256": "6158ca8288f98cf4b9c6f4c89692c4b8a7992efa6b801097fcacbe02fee23b7a", "texts": 440}
+PINNED cpu 24 siblings 24,56:
+BUSY cpu24 92% cpu56 0%
+LOAD after 1.64 0.85 0.53
+HOST tr9970x Linux 6.8.0-117-generic x86_64
+CPU  AMD Ryzen Threadripper 9970X 32-Cores microcode  0xb008121
+OS #117-Ubuntu SMP PREEMPT_DYNAMIC Tue May  5 19:26:24 UTC 2026
+GOVERNOR cpu24 powersave boost
+THP always [madvise] never
+GIT aceb2e496a30 PINCPU 24
+Python 3.12.3
+BIN toks._toks 7121121efe51b1bc7e98259b52a4689cfd410334c5431f39dddaaab49c165185
+BIN tokenizers.tokenizers 4b8a9f37d45362c6e10869040e8a70121b1b294c3a73313507ae0cb896dfc2a6
+CORPUS en 1353eaefbc8d2900cbf7acfb9078d1307b0ebcaaed16247432cc36087661f3a4 2048653 bytes: build/text/gut-en-1342.txt build/text/gut-en-2701.txt
+CORPUS code a7dbee59d29f63a043c32f5564d5f8a4fa4e2b4ec14fe8278f7ad7507b39acf8 614699 bytes: build/text/code-cpython.py build/text/code-toks.c
+CORPUS ml 85d1754c0ab788e2dab51a0a81920a8cfe463a902d305ef8b2a7275f6fb80463 6443660 bytes: build/text/wiki-ar.txt build/text/wiki-de.txt build/text/wiki-el.txt build/text/wiki-fr.txt build/text/wiki-he.txt build/text/wiki-hi.txt build/text/wiki-ka.txt build/text/wiki-ru.txt build/text/wiki-ta.txt build/text/wiki-th.txt build/text/wiki-uk.txt build/text/wiki-vi.txt build/text/gut-de-2229.txt build/text/gut-es-2000.txt build/text/gut-fr-17489.txt
+CORPUS cjk 0a4d7d2bc20799e3314f31ab406421ebcb38f3bd265044f6bfa9a63b71544bf2 3129985 bytes: build/text/wiki-zh.txt build/text/wiki-ja.txt build/text/wiki-ko.txt build/text/gut-zh-24264.txt
+TOKENIZER wp-bge-base-ft 91f1def9b9391fdabe028cd3f3fcc4efd34e5d1f08c3bf2de513ebb5911a1854
+== wp-bge-base-ft en
+LOAD before 1.64 0.85 0.53
+PINNED cpu 24 siblings 24,56:
+{"hf": "1.0.0", "toks": "0.4.2", "threads": 1, "size": 65518, "batch": true, "ns": [{"toks": [581862, 342820], "hf": [2248821, 1947714]}, {"hf": [2102489, 1937268], "toks": [422491, 317532]}, {"toks": [415680, 313185], "hf": [2108368, 1935115]}, {"hf": [2100876, 1929257], "toks": [419766, 314207]}], "ids": 26400, "sha256": "5d96a19ce774849cfcf35eb80855e8d9223bf705dbced1400cb5f9266470db8e", "texts": 440}
+PINNED cpu 24 siblings 24,56:
+BUSY cpu24 89% cpu56 0%
+LOAD after 1.64 0.85 0.53
+TOKENIZER wp-minilm-l6 be50c3628f2bf5bb5e3a7f17b1f74611b2561a3a27eeab05e5aa30f411572037
+== wp-minilm-l6 en
+LOAD before 1.64 0.85 0.53
+PINNED cpu 24 siblings 24,56:
+{"hf": "1.0.0", "toks": "0.4.2", "threads": 1, "size": 65518, "batch": true, "ns": [{"toks": [643165, 388419], "hf": [2409966, 2042558]}, {"hf": [2334050, 2020324], "toks": [451415, 341448]}, {"toks": [440068, 350372], "hf": [2208400, 2030529]}, {"hf": [2184554, 2024360], "toks": [446477, 338844]}], "ids": 56320, "sha256": "6432aa6e3c13fce0768bb99037556f2bdb61a9375a8f07fc257cbbbef4b702b8", "texts": 440}
+PINNED cpu 24 siblings 24,56:
+BUSY cpu24 89% cpu56 0%
+LOAD after 1.64 0.85 0.53
+TOKENIZER wp-bert-base-uncased ce64fce797c24f68df90b40a3f74f579b336a493db14bd583fd520ea0d8c9a98
+== wp-bert-base-uncased en
+LOAD before 1.64 0.85 0.53
+PINNED cpu 24 siblings 24,56:
+{"hf": "1.0.0", "toks": "0.4.2", "threads": 1, "size": 65518, "batch": true, "ns": [{"toks": [571026, 312203], "hf": [2163933, 1874192]}, {"hf": [2025733, 1856116], "toks": [433658, 305394]}, {"toks": [394688, 289630], "hf": [2030450, 1862134]}, {"hf": [2023860, 1852901], "toks": [398214, 289459]}], "ids": 14341, "sha256": "6158ca8288f98cf4b9c6f4c89692c4b8a7992efa6b801097fcacbe02fee23b7a", "texts": 440}
+PINNED cpu 24 siblings 24,56:
+BUSY cpu24 89% cpu56 0%
+LOAD after 1.64 0.85 0.53
+HOST tr9970x Linux 6.8.0-117-generic x86_64
+CPU  AMD Ryzen Threadripper 9970X 32-Cores microcode  0xb008121
+OS #117-Ubuntu SMP PREEMPT_DYNAMIC Tue May  5 19:26:24 UTC 2026
+GOVERNOR cpu24 powersave boost
+THP always [madvise] never
+GIT aceb2e496a30+_toks.c:917b106291bf PINCPU 24
+Python 3.12.3
+BIN toks._toks e93afcad8a270d5bb6c26b740c936dae0909459fb0112c570f2ea21fb41fd165
+BIN tokenizers.tokenizers 4b8a9f37d45362c6e10869040e8a70121b1b294c3a73313507ae0cb896dfc2a6
+CORPUS en 1353eaefbc8d2900cbf7acfb9078d1307b0ebcaaed16247432cc36087661f3a4 2048653 bytes: build/text/gut-en-1342.txt build/text/gut-en-2701.txt
+CORPUS code a7dbee59d29f63a043c32f5564d5f8a4fa4e2b4ec14fe8278f7ad7507b39acf8 614699 bytes: build/text/code-cpython.py build/text/code-toks.c
+CORPUS ml 85d1754c0ab788e2dab51a0a81920a8cfe463a902d305ef8b2a7275f6fb80463 6443660 bytes: build/text/wiki-ar.txt build/text/wiki-de.txt build/text/wiki-el.txt build/text/wiki-fr.txt build/text/wiki-he.txt build/text/wiki-hi.txt build/text/wiki-ka.txt build/text/wiki-ru.txt build/text/wiki-ta.txt build/text/wiki-th.txt build/text/wiki-uk.txt build/text/wiki-vi.txt build/text/gut-de-2229.txt build/text/gut-es-2000.txt build/text/gut-fr-17489.txt
+CORPUS cjk 0a4d7d2bc20799e3314f31ab406421ebcb38f3bd265044f6bfa9a63b71544bf2 3129985 bytes: build/text/wiki-zh.txt build/text/wiki-ja.txt build/text/wiki-ko.txt build/text/gut-zh-24264.txt
+TOKENIZER wp-bge-base-ft 91f1def9b9391fdabe028cd3f3fcc4efd34e5d1f08c3bf2de513ebb5911a1854
+== wp-bge-base-ft en
+LOAD before 1.64 0.85 0.53
+PINNED cpu 24 siblings 24,56:
+{"hf": "1.0.0", "toks": "0.4.2", "threads": 1, "size": 65518, "batch": true, "ns": [{"toks": [551876, 326345], "hf": [2232225, 1935596]}, {"hf": [2100746, 1933212], "toks": [440909, 302719]}, {"toks": [390492, 297110], "hf": [2110821, 1928696]}, {"hf": [2099694, 1928164], "toks": [403533, 294316]}], "ids": 26400, "sha256": "5d96a19ce774849cfcf35eb80855e8d9223bf705dbced1400cb5f9266470db8e", "texts": 440}
+PINNED cpu 24 siblings 24,56:
+BUSY cpu24 92% cpu56 0%
+LOAD after 1.64 0.85 0.53
+TOKENIZER wp-minilm-l6 be50c3628f2bf5bb5e3a7f17b1f74611b2561a3a27eeab05e5aa30f411572037
+== wp-minilm-l6 en
+LOAD before 1.64 0.85 0.53
+PINNED cpu 24 siblings 24,56:
+{"hf": "1.0.0", "toks": "0.4.2", "threads": 1, "size": 65518, "batch": true, "ns": [{"toks": [642114, 366035], "hf": [2394161, 2036699]}, {"hf": [2435264, 2019102], "toks": [416542, 316770]}, {"toks": [408510, 321558], "hf": [2200799, 2024861]}, {"hf": [2186336, 2021096], "toks": [419135, 316991]}], "ids": 56320, "sha256": "6432aa6e3c13fce0768bb99037556f2bdb61a9375a8f07fc257cbbbef4b702b8", "texts": 440}
+PINNED cpu 24 siblings 24,56:
+BUSY cpu24 89% cpu56 0%
+LOAD after 1.75 0.89 0.54
+TOKENIZER wp-bert-base-uncased ce64fce797c24f68df90b40a3f74f579b336a493db14bd583fd520ea0d8c9a98
+== wp-bert-base-uncased en
+LOAD before 1.75 0.89 0.54
+PINNED cpu 24 siblings 24,56:
+{"hf": "1.0.0", "toks": "0.4.2", "threads": 1, "size": 65518, "batch": true, "ns": [{"toks": [570366, 331313], "hf": [2179776, 1868804]}, {"hf": [2026563, 1852561], "toks": [425806, 298533]}, {"toks": [383111, 294828], "hf": [2033945, 1857107]}, {"hf": [2022688, 1856415], "toks": [391665, 293675]}], "ids": 14341, "sha256": "6158ca8288f98cf4b9c6f4c89692c4b8a7992efa6b801097fcacbe02fee23b7a", "texts": 440}
+PINNED cpu 24 siblings 24,56:
+BUSY cpu24 89% cpu56 0%
+LOAD after 1.75 0.89 0.54
+HOST tr9970x Linux 6.8.0-117-generic x86_64
+CPU  AMD Ryzen Threadripper 9970X 32-Cores microcode  0xb008121
+OS #117-Ubuntu SMP PREEMPT_DYNAMIC Tue May  5 19:26:24 UTC 2026
+GOVERNOR cpu24 powersave boost
+THP always [madvise] never
+GIT aceb2e496a30 PINCPU 24
+Python 3.12.3
+BIN toks._toks 7121121efe51b1bc7e98259b52a4689cfd410334c5431f39dddaaab49c165185
+BIN tokenizers.tokenizers 4b8a9f37d45362c6e10869040e8a70121b1b294c3a73313507ae0cb896dfc2a6
+CORPUS en 1353eaefbc8d2900cbf7acfb9078d1307b0ebcaaed16247432cc36087661f3a4 2048653 bytes: build/text/gut-en-1342.txt build/text/gut-en-2701.txt
+CORPUS code a7dbee59d29f63a043c32f5564d5f8a4fa4e2b4ec14fe8278f7ad7507b39acf8 614699 bytes: build/text/code-cpython.py build/text/code-toks.c
+CORPUS ml 85d1754c0ab788e2dab51a0a81920a8cfe463a902d305ef8b2a7275f6fb80463 6443660 bytes: build/text/wiki-ar.txt build/text/wiki-de.txt build/text/wiki-el.txt build/text/wiki-fr.txt build/text/wiki-he.txt build/text/wiki-hi.txt build/text/wiki-ka.txt build/text/wiki-ru.txt build/text/wiki-ta.txt build/text/wiki-th.txt build/text/wiki-uk.txt build/text/wiki-vi.txt build/text/gut-de-2229.txt build/text/gut-es-2000.txt build/text/gut-fr-17489.txt
+CORPUS cjk 0a4d7d2bc20799e3314f31ab406421ebcb38f3bd265044f6bfa9a63b71544bf2 3129985 bytes: build/text/wiki-zh.txt build/text/wiki-ja.txt build/text/wiki-ko.txt build/text/gut-zh-24264.txt
+TOKENIZER wp-bge-base-ft 91f1def9b9391fdabe028cd3f3fcc4efd34e5d1f08c3bf2de513ebb5911a1854
+== wp-bge-base-ft en
+LOAD before 1.75 0.89 0.54
+PINNED cpu 24 siblings 24,56:
+{"hf": "1.0.0", "toks": "0.4.2", "threads": 1, "size": 65518, "batch": true, "ns": [{"toks": [578888, 342449], "hf": [2234769, 1942957]}, {"hf": [2095629, 1938840], "toks": [419005, 315409]}, {"toks": [409111, 313796], "hf": [2108718, 1929486]}, {"hf": [2086094, 1918480], "toks": [463904, 320456]}], "ids": 26400, "sha256": "5d96a19ce774849cfcf35eb80855e8d9223bf705dbced1400cb5f9266470db8e", "texts": 440}
+PINNED cpu 24 siblings 24,56:
+BUSY cpu24 89% cpu56 0%
+LOAD after 1.75 0.89 0.54
+TOKENIZER wp-minilm-l6 be50c3628f2bf5bb5e3a7f17b1f74611b2561a3a27eeab05e5aa30f411572037
+== wp-minilm-l6 en
+LOAD before 1.75 0.89 0.54
+PINNED cpu 24 siblings 24,56:
+{"hf": "1.0.0", "toks": "0.4.2", "threads": 1, "size": 65518, "batch": true, "ns": [{"toks": [663968, 384974], "hf": [2397186, 2055197]}, {"hf": [2437357, 2033074], "toks": [447739, 343170]}, {"toks": [432767, 339144], "hf": [2213097, 2037660]}, {"hf": [2200238, 2035537], "toks": [444975, 343601]}], "ids": 56320, "sha256": "6432aa6e3c13fce0768bb99037556f2bdb61a9375a8f07fc257cbbbef4b702b8", "texts": 440}
+PINNED cpu 24 siblings 24,56:
+BUSY cpu24 89% cpu56 0%
+LOAD after 1.75 0.89 0.54
+TOKENIZER wp-bert-base-uncased ce64fce797c24f68df90b40a3f74f579b336a493db14bd583fd520ea0d8c9a98
+== wp-bert-base-uncased en
+LOAD before 1.75 0.89 0.54
+PINNED cpu 24 siblings 24,56:
+{"hf": "1.0.0", "toks": "0.4.2", "threads": 1, "size": 65518, "batch": true, "ns": [{"toks": [562814, 313316], "hf": [2163912, 1874303]}, {"hf": [2019503, 1854974], "toks": [417884, 289760]}, {"toks": [381559, 290621], "hf": [2026294, 1852710]}, {"hf": [2014896, 1852099], "toks": [387648, 290420]}], "ids": 14341, "sha256": "6158ca8288f98cf4b9c6f4c89692c4b8a7992efa6b801097fcacbe02fee23b7a", "texts": 440}
+PINNED cpu 24 siblings 24,56:
+BUSY cpu24 89% cpu56 0%
+LOAD after 1.75 0.89 0.54
+HOST tr9970x Linux 6.8.0-117-generic x86_64
+CPU  AMD Ryzen Threadripper 9970X 32-Cores microcode  0xb008121
+OS #117-Ubuntu SMP PREEMPT_DYNAMIC Tue May  5 19:26:24 UTC 2026
+GOVERNOR cpu24 powersave boost
+THP always [madvise] never
+GIT aceb2e496a30 PINCPU 24
+Python 3.12.3
+BIN toks._toks 7121121efe51b1bc7e98259b52a4689cfd410334c5431f39dddaaab49c165185
+BIN tokenizers.tokenizers 4b8a9f37d45362c6e10869040e8a70121b1b294c3a73313507ae0cb896dfc2a6
+CORPUS en 1353eaefbc8d2900cbf7acfb9078d1307b0ebcaaed16247432cc36087661f3a4 2048653 bytes: build/text/gut-en-1342.txt build/text/gut-en-2701.txt
+CORPUS code a7dbee59d29f63a043c32f5564d5f8a4fa4e2b4ec14fe8278f7ad7507b39acf8 614699 bytes: build/text/code-cpython.py build/text/code-toks.c
+CORPUS ml 85d1754c0ab788e2dab51a0a81920a8cfe463a902d305ef8b2a7275f6fb80463 6443660 bytes: build/text/wiki-ar.txt build/text/wiki-de.txt build/text/wiki-el.txt build/text/wiki-fr.txt build/text/wiki-he.txt build/text/wiki-hi.txt build/text/wiki-ka.txt build/text/wiki-ru.txt build/text/wiki-ta.txt build/text/wiki-th.txt build/text/wiki-uk.txt build/text/wiki-vi.txt build/text/gut-de-2229.txt build/text/gut-es-2000.txt build/text/gut-fr-17489.txt
+CORPUS cjk 0a4d7d2bc20799e3314f31ab406421ebcb38f3bd265044f6bfa9a63b71544bf2 3129985 bytes: build/text/wiki-zh.txt build/text/wiki-ja.txt build/text/wiki-ko.txt build/text/gut-zh-24264.txt
+TOKENIZER wp-bge-base-ft 91f1def9b9391fdabe028cd3f3fcc4efd34e5d1f08c3bf2de513ebb5911a1854
+== wp-bge-base-ft en
+LOAD before 1.75 0.89 0.54
+PINNED cpu 24 siblings 24,56:
+{"hf": "1.0.0", "toks": "0.4.2", "threads": 1, "size": 65518, "batch": true, "ns": [{"toks": [587171, 344813], "hf": [2239156, 1939151]}, {"hf": [2097932, 1938922], "toks": [421058, 315318]}, {"toks": [412115, 316600], "hf": [2111213, 1927914]}, {"hf": [2095509, 1925731], "toks": [424153, 314317]}], "ids": 26400, "sha256": "5d96a19ce774849cfcf35eb80855e8d9223bf705dbced1400cb5f9266470db8e", "texts": 440}
+PINNED cpu 24 siblings 24,56:
+BUSY cpu24 92% cpu56 0%
+LOAD after 1.75 0.89 0.54
+TOKENIZER wp-minilm-l6 be50c3628f2bf5bb5e3a7f17b1f74611b2561a3a27eeab05e5aa30f411572037
+== wp-minilm-l6 en
+LOAD before 1.75 0.89 0.54
+PINNED cpu 24 siblings 24,56:
+{"hf": "1.0.0", "toks": "0.4.2", "threads": 1, "size": 65518, "batch": true, "ns": [{"toks": [652759, 397012], "hf": [2389214, 2026183]}, {"hf": [2321661, 2016278], "toks": [451926, 350031]}, {"toks": [440268, 349260], "hf": [2192957, 2024260]}, {"hf": [2184583, 2014796], "toks": [451245, 349990]}], "ids": 56320, "sha256": "6432aa6e3c13fce0768bb99037556f2bdb61a9375a8f07fc257cbbbef4b702b8", "texts": 440}
+PINNED cpu 24 siblings 24,56:
+BUSY cpu24 89% cpu56 0%
+LOAD after 1.75 0.89 0.54
+TOKENIZER wp-bert-base-uncased ce64fce797c24f68df90b40a3f74f579b336a493db14bd583fd520ea0d8c9a98
+== wp-bert-base-uncased en
+LOAD before 1.75 0.89 0.54
+PINNED cpu 24 siblings 24,56:
+{"hf": "1.0.0", "toks": "0.4.2", "threads": 1, "size": 65518, "batch": true, "ns": [{"toks": [571487, 314477], "hf": [2219136, 1926442]}, {"hf": [2077400, 1907874], "toks": [421349, 295559]}, {"toks": [388019, 296740], "hf": [2086766, 1907453]}, {"hf": [2065883, 1907744], "toks": [396741, 297271]}], "ids": 14341, "sha256": "6158ca8288f98cf4b9c6f4c89692c4b8a7992efa6b801097fcacbe02fee23b7a", "texts": 440}
+PINNED cpu 24 siblings 24,56:
+BUSY cpu24 89% cpu56 0%
+LOAD after 1.75 0.89 0.54
+HOST tr9970x Linux 6.8.0-117-generic x86_64
+CPU  AMD Ryzen Threadripper 9970X 32-Cores microcode  0xb008121
+OS #117-Ubuntu SMP PREEMPT_DYNAMIC Tue May  5 19:26:24 UTC 2026
+GOVERNOR cpu24 powersave boost
+THP always [madvise] never
+GIT aceb2e496a30+_toks.c:917b106291bf PINCPU 24
+Python 3.12.3
+BIN toks._toks e93afcad8a270d5bb6c26b740c936dae0909459fb0112c570f2ea21fb41fd165
+BIN tokenizers.tokenizers 4b8a9f37d45362c6e10869040e8a70121b1b294c3a73313507ae0cb896dfc2a6
+CORPUS en 1353eaefbc8d2900cbf7acfb9078d1307b0ebcaaed16247432cc36087661f3a4 2048653 bytes: build/text/gut-en-1342.txt build/text/gut-en-2701.txt
+CORPUS code a7dbee59d29f63a043c32f5564d5f8a4fa4e2b4ec14fe8278f7ad7507b39acf8 614699 bytes: build/text/code-cpython.py build/text/code-toks.c
+CORPUS ml 85d1754c0ab788e2dab51a0a81920a8cfe463a902d305ef8b2a7275f6fb80463 6443660 bytes: build/text/wiki-ar.txt build/text/wiki-de.txt build/text/wiki-el.txt build/text/wiki-fr.txt build/text/wiki-he.txt build/text/wiki-hi.txt build/text/wiki-ka.txt build/text/wiki-ru.txt build/text/wiki-ta.txt build/text/wiki-th.txt build/text/wiki-uk.txt build/text/wiki-vi.txt build/text/gut-de-2229.txt build/text/gut-es-2000.txt build/text/gut-fr-17489.txt
+CORPUS cjk 0a4d7d2bc20799e3314f31ab406421ebcb38f3bd265044f6bfa9a63b71544bf2 3129985 bytes: build/text/wiki-zh.txt build/text/wiki-ja.txt build/text/wiki-ko.txt build/text/gut-zh-24264.txt
+TOKENIZER wp-bge-base-ft 91f1def9b9391fdabe028cd3f3fcc4efd34e5d1f08c3bf2de513ebb5911a1854
+== wp-bge-base-ft en
+LOAD before 1.75 0.89 0.54
+PINNED cpu 24 siblings 24,56:
+{"hf": "1.0.0", "toks": "0.4.2", "threads": 1, "size": 65518, "batch": true, "ns": [{"toks": [548051, 325554], "hf": [2241020, 1935656]}, {"hf": [2093716, 1940673], "toks": [423052, 290511]}, {"toks": [386796, 293265], "hf": [2108178, 1926883]}, {"hf": [2099505, 1928876], "toks": [401869, 299534]}], "ids": 26400, "sha256": "5d96a19ce774849cfcf35eb80855e8d9223bf705dbced1400cb5f9266470db8e", "texts": 440}
+PINNED cpu 24 siblings 24,56:
+BUSY cpu24 92% cpu56 0%
+LOAD after 1.75 0.89 0.54
+TOKENIZER wp-minilm-l6 be50c3628f2bf5bb5e3a7f17b1f74611b2561a3a27eeab05e5aa30f411572037
+== wp-minilm-l6 en
+LOAD before 1.75 0.89 0.54
+PINNED cpu 24 siblings 24,56:
+{"hf": "1.0.0", "toks": "0.4.2", "threads": 1, "size": 65518, "batch": true, "ns": [{"toks": [627732, 362931], "hf": [2396094, 2031461]}, {"hf": [2320319, 2014767], "toks": [419396, 318133]}, {"toks": [416903, 326325], "hf": [2198655, 2019092]}, {"hf": [2184804, 2015196], "toks": [420848, 327306]}], "ids": 56320, "sha256": "6432aa6e3c13fce0768bb99037556f2bdb61a9375a8f07fc257cbbbef4b702b8", "texts": 440}
+PINNED cpu 24 siblings 24,56:
+BUSY cpu24 93% cpu56 0%
+LOAD after 1.75 0.89 0.54
+TOKENIZER wp-bert-base-uncased ce64fce797c24f68df90b40a3f74f579b336a493db14bd583fd520ea0d8c9a98
+== wp-bert-base-uncased en
+LOAD before 1.75 0.89 0.54
+PINNED cpu 24 siblings 24,56:
+{"hf": "1.0.0", "toks": "0.4.2", "threads": 1, "size": 65518, "batch": true, "ns": [{"toks": [568222, 311593], "hf": [2205686, 1862515]}, {"hf": [2014486, 1849215], "toks": [392585, 289730]}, {"toks": [386026, 288007], "hf": [2026534, 1856216]}, {"hf": [2028547, 1857828], "toks": [394298, 295188]}], "ids": 14341, "sha256": "6158ca8288f98cf4b9c6f4c89692c4b8a7992efa6b801097fcacbe02fee23b7a", "texts": 440}
+PINNED cpu 24 siblings 24,56:
+BUSY cpu24 89% cpu56 0%
+LOAD after 1.75 0.89 0.54
