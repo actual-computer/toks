@@ -94,6 +94,8 @@ def save(fig, name, theme):
     OUT.mkdir(parents=True, exist_ok=True)
     path = OUT / f"{name}-{theme}.svg"
     fig.savefig(path, format="svg", transparent=True, metadata={"Date": None, "Creator": "tools/readme_charts.py"})
+    if name.startswith("hf-"):
+        path.write_text("\n".join(line.rstrip() for line in path.read_text().splitlines()) + "\n")
     plt.close(fig)
     print(f"wrote {path.relative_to(ROOT)}")
 
@@ -636,6 +638,53 @@ def chart_png_breakdown(png, builds, name, theme):
     save(fig, name, theme)
 
 
+def chart_python(theme):
+    from bench.hf_python_table import comparison
+    grid, t = comparison(), THEMES[theme]
+    models = list(dict.fromkeys(m for m, _ in grid))
+    fig, axes = plt.subplots(1, 4, figsize=(10, 5.2))
+    fig.subplots_adjust(left=.15, right=.99, bottom=.06, top=.78, wspace=.09)
+    fig.text(.02, .93, "First pass · Python lists · MB/s", color=t["ink"], size=14, weight="bold")
+    fig.text(.02, .87, "Threadripper 9970X · one thread · 4 KiB chunks · aceb2e496a30", color=t["ink2"])
+    fig.text(.64, .93, "Upper: toks 0.4.2", color=t["toks"], weight="bold")
+    fig.text(.64, .87, "Lower: HF tokenizers 1.0.0", color=t["ink2"], weight="bold")
+    limit = max(max(pair[0]) for pair in grid.values())
+    for j, (ax, corpus) in enumerate(zip(axes, CORPORA)):
+        ax.set_title(("English", "Code", "Multilingual", "CJK")[j], color=t["ink"], weight="bold")
+        ax.set_xlim(0, limit * 1.42)
+        ax.set_ylim(len(models), 0)
+        ax.set_axis_off()
+        for y, model in enumerate(models):
+            if not j:
+                ax.text(-limit * .06, y + .5, NAMES[model], ha="right", va="center", color=t["ink"])
+            for offset, rate, key in zip((.32, .68), grid[model, corpus][0], ("toks", "hf")):
+                ax.barh(y + offset, rate, height=.28, color=t[key])
+                ax.text(rate + limit * .03, y + offset, f"{rate:.1f}", va="center", color=t["ink"], size=9)
+    save(fig, "hf-throughput", theme)
+
+    fig, axes = plt.subplots(1, 2, figsize=(9, 4.2))
+    fig.subplots_adjust(left=.17, bottom=.04, top=.73, right=.98, wspace=.12)
+    fig.text(.02, .93, "Python lists · toks 0.4.2 throughput ÷ HF tokenizers 1.0.0", color=t["ink"], size=14, weight="bold")
+    fig.text(.02, .87, "Threadripper 9970X · one thread · 4 KiB chunks · higher favors toks", color=t["ink2"])
+    for i, ax in enumerate(axes):
+        ax.set_title(("First pass", "Immediate replay")[i], color=t["ink"], weight="bold", pad=22)
+        ax.set_xlim(0, 4)
+        ax.set_ylim(len(models), 0)
+        ax.set_axis_off()
+        for j, label in enumerate(("English", "Code", "Multilingual", "CJK")):
+            ax.text(j + .5, -.2, label, ha="center", color=t["ink2"], size=9)
+        for y, model in enumerate(models):
+            if not i:
+                ax.text(-.12, y + .5, NAMES[model], ha="right", va="center", color=t["ink"])
+            for j, c in enumerate(CORPORA):
+                a, b = grid[model, c][i]
+                ratio = a / b
+                color = t["giga"] if ratio < 1 else t["toks"]
+                ax.add_patch(plt.Rectangle((j, y), .98, .95, color=color, alpha=min(.45, ratio ** .5 / 10)))
+                ax.text(j + .49, y + .5, f"{ratio:.2f}×", ha="center", va="center", color=t["ink"])
+    save(fig, "hf-python", theme)
+
+
 def main():
     tables, commits = parse_e2e()
     par = parse_par()
@@ -643,6 +692,7 @@ def main():
     png, png_builds = parse_png()
     stages, commit, xmax = parse_stages()
     for theme in THEMES:
+        chart_python(theme)
         chart_throughput(tables, commits, "gb10c-neon", "speed-gb10c", theme)
         chart_throughput(tables, commits, "tr9970x-avx2", "speed-tr9970x", theme)
         chart_models(tables, commits, "gb10c-neon", ["glm53", "kimik3"], "modern-models", theme)

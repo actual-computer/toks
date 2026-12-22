@@ -7,16 +7,15 @@
 **The tokenizer that keeps up with your memory bus.** (ﾉ◕ヮ◕)ﾉ*:・ﾟ✧
 
 toks is Actual Computer's tokenizer. Give it the `tokenizer.json` your model ships with and it returns exactly the
-ids [Hugging Face tokenizers](https://github.com/huggingface/tokenizers) would, 13-151x faster. It's a small C
+ids [Hugging Face tokenizers](https://github.com/huggingface/tokenizers) would. It's a small C
 library with hand-written asm kernels for arm64 (NEON) and x86-64 (AVX2), no runtime and no dependencies, plus a
 Python package with an hf-style `Tokenizer` API.
 
 - **Exact.** Same ids as hf tokenizers 0.23.2, checked over hundreds of thousands of cases per model on every
   CPU tier. A tokenizer toks can't reproduce exactly gets refused at load, with the missing feature named. You
   never get quietly different ids.
-- **Fast.** On one core with fresh text, toks is 13-151x faster than hf tokenizers in every cell of the speed
-  table, 4-23x faster than tiktoken in every cell tiktoken can run, and ahead of gigatoken, the fastest tokenizer
-  we know of, in 252 of 255 cold cells ([receipts below](#how-fast)).
+- **Fast.** [Compare Python encode against HF tokenizers 1.0.0](#how-fast), including the time to build
+  Python lists on both sides. The earlier native benchmarks are archived separately below.
 - **Tiny and embeddable.** A plain C ABI ([`include/toks.h`](include/toks.h)) with caller-owned buffers. Nothing
   is allocated after load, the core has no threads and no callbacks, and the input is read where it sits without
   being copied. It's built to live inside inference engines.
@@ -32,15 +31,42 @@ the asm kernels ([How fast](#how-fast) has those).
 > [portable C-only configuration](docs/portable.md). ABI 0.4 is unchanged. 0.4.0 added
 > [`libtoks_img`](docs/image.md), the optional image library, and [`toks.image.ImageProcessor`](python/README.md#images).
 >
-> The tokenizer speed numbers below were measured at `245cc5c`, the 0.3.0 release candidate. The
+> The archived native speed table was measured at `245cc5c`, the 0.3.0 release candidate. The
 > [0.3 release report](docs/release/0.3.md) lists the checks and outstanding items for that release. Commit ids
 > and PR numbers quoted in this README and under `docs/` from before the first public commit belong to the
 > private history this tree was cut from; the receipts they name are in the tree.
 
 ## How fast
 
-On one core with fresh text, toks runs 13-151x faster than hf tokenizers in every cell of the speed table on the
-asm tiers: 88 cells per machine on gb10c, tr9970x and m2ultra2 (the chipset keys of
+### Python vs Hugging Face tokenizers 1.0.0
+
+**First pass: 40/40 wins, 1.99× median (1.44–7.87×); replay: 40/40 wins, 5.61× median (1.51–30.01×).**
+
+One Threadripper 9970X core, toks 0.4.2 (`aceb2e496a30`) and HF's compiled tokenizer. Both return Python
+lists of ids: `tok.encode(text)` vs `compiled.encode(text).ids`. Loading and compilation are outside the timer.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/hf-throughput-dark.svg">
+  <img alt="First-pass MB/s for toks and HF 1.0.0 on the same scale. Closest race: GPT-2 on code, 216.5 vs 150.4 MB/s." src="docs/img/hf-throughput-light.svg">
+</picture>
+
+The closest first pass was GPT-2 on code. Here's the throughput ratio for every pair, plus a second pass over the same text:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/hf-python-dark.svg">
+  <img alt="Python encode throughput ratios for English, code, multilingual and CJK text. First pass and replay are separate. Full table follows in the linked results." src="docs/img/hf-python-light.svg">
+</picture>
+
+Each first pass starts with fresh tokenizers and streams the corpus in newline-aligned 4 KiB chunks. Replay
+uses those same tokenizers on the same chunks. We checked every timed list against HF after timing.
+[Throughput, raw timings and reproduction](docs/bench/hf-python.md). This measures single-threaded Python
+`encode`, not native kernels or parallel batches. Kimi K3 uses a different wrapper, so it isn't in this comparison.
+
+<details>
+<summary>Historical native benchmarks · HF 0.23.2, tiktoken, gigatoken and parallel scaling</summary>
+
+These charts predate HF 1.0.0. The HF column uses 0.23.2 except for Kimi K3 (the transformers wrapper).
+The native table covers 88 cells per machine on gb10c, tr9970x and m2ultra2 (the chipset keys of
 [`docs/machines.md`](docs/machines.md)), 4 KiB chunks and whole-corpus calls, all of them exact.
 Every number here comes with its cell: machine, tier, state, chunk size and commit. All of them were measured at
 commit `245cc5c`, the release candidate; the release commit `d56a5c1` differs from it in one id-buffer bound in the
@@ -85,7 +111,7 @@ tiktoken-format file with its own pre-tokenizer cuts; neither is a GPT-2-era for
 toks 280.1 and 474.3 MB/s, gigatoken 113.2 and 157.9, hf 3.69 and 3.84. On tr9970x-avx2 the same cells are toks 295.0
 and 383.2 MB/s (GLM 5.3) and 286.9 and 432.3 MB/s (Kimi K3).*
 
-And the whole table against hf tokenizers, the reference everyone runs, as ratios, cold:
+The historical cold ratios:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/vs-hf-dark.svg">
@@ -93,7 +119,7 @@ And the whole table against hf tokenizers, the reference everyone runs, as ratio
 </picture>
 
 *toks cold ÷ hf tokenizers 0.23.2, 4 KiB chunks, one thread, gb10c-neon and tr9970x-avx2, commit `245cc5c`. Darker
-is further ahead, and every cell prints its ratio. hf has no cache state (it runs as it ships, its own caches warm).
+is further ahead, and every cell prints its ratio. The reference ran with its own caches warm.
 The smallest multiple is Gemma 4 on multilingual text on the GB10 (Cortex-X925): 14x. The largest is Kimi K3 on code
 on the GB10: 124x.*
 
@@ -144,6 +170,8 @@ also measures tiktoken's and hf's own `encode_batch` on the same machines and po
 (100 MB) is too short for two disjoint 64 MiB spans, so about half of the timed text was already in the warm-up:
 those rows are a half replay where gigatoken's 512 MiB cache counts. They are not a pass row. Receipts:
 [`docs/bench/par.md`](docs/bench/par.md).*
+
+</details>
 
 ## What it speaks, exactly
 
@@ -338,7 +366,7 @@ allows. The target isn't another library. It's the **physics floor** of the mach
 to stream the text in and the ids out at that machine's measured memory bandwidth (internal spec §0.1).
 Whatever separates toks from that floor is the backlog.
 
-Exactness comes first, and speed is built on top of it. hf tokenizers is the **oracle**: whatever ids it
+Exactness comes first, and speed is built on top of it. hf tokenizers 0.23.2 is the **oracle**: whatever ids it
 produces are the right answer by definition. tiktoken, [gigatoken](https://github.com/marcelroed/gigatoken) and
 the asm tokenizer toks replaces (tok v1, [credits](#credits)) are **bars on the way to the floor**. We measure
 against them in every cell and clear them in all but the handful listed above; none of them is the goal.
