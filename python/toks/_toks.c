@@ -554,11 +554,24 @@ static int ids_get(PyObject *o, ids_in *in, uint32_t *stack, Py_ssize_t stack_n)
  * outputs
  * ====================================================================================================== */
 
-/* a list of the n ints in v, sharing the tokenizer's int objects for values < n_ids */
-static PyObject *int_list(Tok *t, const uint32_t *v, int64_t n)
+/* Fill the final list directly, sharing the tokenizer's ints. No temporary body or second refcount pass. */
+static PyObject *int_list_pad(Tok *t, const uint32_t *v, int64_t n, uint32_t n_pad)
 {
-    PyObject *list = PyList_New((Py_ssize_t)n);
-    if (list == NULL || n == 0) { return list; }
+    PyObject *list = PyList_New((Py_ssize_t)(n + (int64_t)n_pad));
+    if (list == NULL) { return NULL; }
+    Py_ssize_t at = 0;
+    if (n_pad != 0u) {
+        PyObject *pad = PyLong_FromUnsignedLong(t->info.pad_id);
+        if (pad == NULL) { Py_DECREF(list); return NULL; }
+        Py_ssize_t p0 = t->info.pad_left ? 0 : (Py_ssize_t)n;
+        at = t->info.pad_left ? (Py_ssize_t)n_pad : 0;
+        for (Py_ssize_t i = 0; i < (Py_ssize_t)n_pad; i++) {
+            Py_INCREF(pad);
+            PyList_SET_ITEM(list, p0 + i, pad);
+        }
+        Py_DECREF(pad);
+    }
+    if (n == 0) { return list; }
     PyObject **ints = t->ints;
     uint32_t nid = t->info.n_ids;
     if (ints == NULL) {
@@ -581,32 +594,8 @@ static PyObject *int_list(Tok *t, const uint32_t *v, int64_t n)
             o = PyLong_FromUnsignedLong(id);
             if (o == NULL) { Py_DECREF(list); return NULL; }
         }
-        PyList_SET_ITEM(list, (Py_ssize_t)i, o);
+        PyList_SET_ITEM(list, at + (Py_ssize_t)i, o);
     }
-    return list;
-}
-
-/* int_list of n ids with n_pad of the file's pad id before them (pad_left) or after them */
-static PyObject *int_list_pad(Tok *t, const uint32_t *v, int64_t n, uint32_t n_pad)
-{
-    if (n_pad == 0u) { return int_list(t, v, n); }
-    PyObject *list = PyList_New((Py_ssize_t)(n + (int64_t)n_pad));
-    if (list == NULL) { return NULL; }
-    PyObject *body = int_list(t, v, n);
-    PyObject *pad = PyLong_FromUnsignedLong(t->info.pad_id);
-    if (body == NULL || pad == NULL) { Py_XDECREF(body); Py_XDECREF(pad); Py_DECREF(list); return NULL; }
-    Py_ssize_t at = t->info.pad_left ? (Py_ssize_t)n_pad : 0, p0 = t->info.pad_left ? 0 : (Py_ssize_t)n;
-    for (Py_ssize_t i = 0; i < (Py_ssize_t)n; i++) {
-        PyObject *o = PyList_GET_ITEM(body, i);
-        Py_INCREF(o);
-        PyList_SET_ITEM(list, at + i, o);
-    }
-    for (Py_ssize_t i = 0; i < (Py_ssize_t)n_pad; i++) {
-        Py_INCREF(pad);
-        PyList_SET_ITEM(list, p0 + i, pad);
-    }
-    Py_DECREF(pad);
-    Py_DECREF(body);
     return list;
 }
 
@@ -827,7 +816,7 @@ static PyObject *one_out(Tok *t, PyObject *text, uint32_t flags, int kind)
         goto give;
     }
     res = kind == OUT_ENC ? enc_new(t, s->ids, r, pad_count(t, flags, (uint64_t)r, (uint64_t)r), flags, text, &tx)
-                          : int_list(t, s->ids, r);
+                          : int_list_pad(t, s->ids, r, 0u);
 give:
     slot_give(t, s);
     text_release(&tx);

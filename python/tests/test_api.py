@@ -495,6 +495,20 @@ def test_encode_batch_longest():
     assert t.encode_batch([]) == [] == t.encode_batch_ex([])
 
 
+def test_batch_padding_empty_body():
+    # An empty body can still need a full list of pads.
+    with open(os.path.join(DATA, "breadth", "trunc_left.json"), encoding="utf-8") as f:
+        config = json.load(f)
+    for direction in ("Left", "Right"):
+        config["padding"]["direction"] = direction
+        t = toks.Tokenizer.from_str(json.dumps(config))
+        texts = ["", "hello", "the dog fox hello"]
+        batch = t.encode_batch(texts, add_special_tokens=False)
+        assert batch[0] == [295] * 8
+        assert batch[1] == ([295] * 7 + [259] if direction == "Left" else [259] + [295] * 7)
+        assert [e.ids for e in t.encode_batch_ex(texts, add_special_tokens=False)] == batch
+
+
 def test_added_tokens_decoder(gpt2):
     d = gpt2.get_added_tokens_decoder()
     assert list(d) == [50256] and d[50256] == toks.AddedToken(EOT, normalized=True, special=True)
