@@ -38,7 +38,7 @@ tok.encode(text, added_tokens="nonspecial")                # == hf with encode_s
 tok.encode(text, added_tokens="none")                      # no added token recognized
 enc = tok.encode_ex(text)                                  # == hf tok.encode(text): an Encoding
 enc.ids, enc.attention_mask, enc.type_ids, enc.special_tokens_mask, enc.tokens
-tok.encode_batch(texts)                                    # list of lists, without the GIL, padded as hf pads
+tok.encode_batch(texts)                                    # list of lists, on up to 8 threads, padded as hf pads
 tok.encode_batch_ex(texts)                                 # == hf tok.encode_batch(texts): a list of Encoding
 n = tok.encode_into(text, out)                             # ids straight into a uint32 / int32 buffer
 tok.encode_bound(len(text.encode()))                       # the most ids any text of that many bytes gives
@@ -55,6 +55,27 @@ tok.encode(text, allowed_special="all")                    # tiktoken's Encoding
 tok.encode_ordinary(text), tok.decode_bytes(ids)           # tiktoken's
 tok.n_vocab, tok.eot_token, tok.special_tokens_set, tok.token_byte_values()
 ```
+
+## Threads
+
+A batch or a long text runs on several cores by itself. The calling thread works too, and a call takes only as many
+threads as shorten it: small calls stay on the caller, and text the tokenizer has just seen is answered from its
+memo on one core, faster than any number of threads would encode it. The ids are the same at every setting.
+
+```python
+tok.num_threads                                            # 8: the most threads one call uses, the caller included
+tok.num_threads = 32                                       # more, for big batches (never more than there are cpus)
+tok.num_threads = 1                                        # always the calling thread alone
+tok.num_threads = None                                     # the default again
+```
+
+- The threads start on the first call worth them (about 256 KiB of text in calls of 24 KiB or more), sleep between
+  calls, and end with the tokenizer. A pickled tokenizer keeps its `num_threads`.
+- Any number of your own threads can share one tokenizer. One call at a time gets its worker threads; a call that
+  finds them busy encodes on its own thread instead of waiting.
+- After `os.fork()` a child whose parent had started them encodes on its own thread until it sets `num_threads`
+  itself, so forked data-loader workers don't multiply threads. Python 3.12 and later warn about any fork in a process
+  that has threads; `tok.num_threads = 1` before the fork ends them.
 
 ## Images
 
@@ -100,6 +121,7 @@ every tokenizer.json under tests/data and in the tokenizer cache, and on the tik
 | `encode_ex(text, *, add_special_tokens, added_tokens, continuation)` | `Encoding` | hf `Tokenizer.encode(text)`: `ids`, `type_ids`, `tokens`, `attention_mask`, `special_tokens_mask`, `n_sequences`, `len()` |
 | `encode_batch(texts, ...)` | `list[list[int]]` | hf `Tokenizer.encode_batch(texts)`'s ids: the file's padding over the batch (BatchLongest: to its longest member) |
 | `encode_batch_ex(texts, ...)` | `list[Encoding]` | hf `Tokenizer.encode_batch(texts)`, field by field |
+| `num_threads` | `int`, settable | the most threads one call uses ([Threads](#threads)); no result depends on it |
 | `encode_into(text, out, ...)` | the count | `encode`'s ids, written into `out` |
 | `encode_bound(n)` | `int` | toks_encode_bound |
 | `pieces(text, *, added_tokens, continuation)` | `list[int]` | hf's normalizer + pre-tokenizer, as byte offsets |

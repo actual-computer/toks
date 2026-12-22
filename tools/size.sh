@@ -21,7 +21,10 @@ echo "size (SPEC T10; code lines, docs/design.md d18):"
 # c core cap: 14000 -> 14610 on 2026-12-19, for 0.4.1 (the tree is at 14605). The 605 lines bought: compiled
 # NEON + AVX2 paths for 24 families that ran on the generic engine (523), cl / clang-cl and the portable
 # configuration (89), five loader fixes (84). A cap rises only by what a measured change needs.
-row "c core (src/core, src/platform)" "$(lines src/core/* src/platform/*)" 14610 lines
+# 14610 -> 14885 on 2026-12-21 (the tree is at 14881), for the Python package's worker pool: an encode that stops where
+# new text starts and goes on from there, one that logs what it computed, and a memo that takes that log. Batches and
+# long texts from Python run 2-4x faster with it.
+row "c core (src/core, src/platform)" "$(lines src/core/* src/platform/*)" 14885 lines
 row "toks_par (src/par)" "$(lines src/par/*)" 1500 lines
 for isa in arm64 x86_64; do
     row "asm $isa (src/asm/$isa)" "$(lines src/asm/$isa/*)" 5000 lines

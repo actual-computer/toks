@@ -185,7 +185,7 @@ does faster.
 
 ```c
 toks_par *p;
-toks_par_create(&p, ctx, 0, 0);          /* a couple of participants, default scratches */
+toks_par_create(&p, ctx, 0, 0);          /* a few participants, default scratches */
 
 int64_t n = toks_par_encode(p, text, len, 0, out, cap);      /* = toks_encode(ctx, text, len, 0, out, cap, scr) */
 
@@ -196,7 +196,7 @@ toks_par_destroy(p);
 ```
 
 - `toks_par_create(&p, ctx, n_threads, scratch_flags)`: `n_threads` caps the participants, the calling thread
-  included (it works too). 0 is the default: a couple, min(4, the fast cores the process may run on). The pool
+  included (it works too). 0 is the default: a few, min(8, the fast cores the process may run on). The pool
   never has more participants than the cpus the process may get: its affinity mask, on linux capped by a cgroup
   cpu quota (v2's `cpu.max` or v1's cfs quota / period, the tightest over the process's cgroup and its ancestors;
   a fractional quota adds a participant only while each gets at least 75% of a cpu: 2 at 150% or 200%, 1 at
@@ -215,6 +215,12 @@ toks_par_destroy(p);
 - One call at a time per pool: concurrent calls on one pool wait for each other. A server whose own threads each
   tokenize their own requests keeps one scratch per thread and calls `toks_encode` (no pool); a pool is for a
   caller that wants one big input or a batch done sooner.
+
+The Python package keeps such a pool per `Tokenizer` and uses it by itself for batches and long texts
+([python/README.md](../python/README.md#threads)). Its calls (`src/par/par.h`, internal) differ in three ways: the
+pool works on the caller's own scratch, so text that scratch's memo holds is still replayed on one core, and what the
+pool encodes goes into that memo; a participant is taken while the model keeps it half busy (75% above) and the call
+ends in three quarters of its serial time or sooner; and the participants also fill the lists of ids.
 
 ### What a call does
 
@@ -321,7 +327,7 @@ n-wide), a 32 KiB call on 8 cores took 3.4x (gb10b) / 3.3x (tr9970x) as long as 
 
 ### Knobs
 
-- `n_threads`: the most cores a pool may use, the caller included. 0 = min(4, the fast cores). Unpinned on
+- `n_threads`: the most cores a pool may use, the caller included. 0 = min(8, the fast cores). Unpinned on
   gb10b (20 cpus), a pool of 4 reports `fast` = 10 and its workers ran on X925s only (cpus 8, 9, 15; the caller
   on 5).
 - create takes about 4-5 ms (its calibration; gb10b, pools of 2-8); destroy well under a millisecond.

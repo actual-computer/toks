@@ -236,7 +236,7 @@ ids = tok.encode("Hello world")                            # == hf tok.encode("H
 tok.encode("Hello world", add_special_tokens=False)        # no bos / eos / template
 tok.encode(text, added_tokens="nonspecial")                # == hf with encode_special_tokens=True
 tok.encode(text, added_tokens="none")                      # no added token recognized
-tok.encode_batch(texts)                                    # list of lists, without the GIL
+tok.encode_batch(texts)                                    # list of lists, on up to 8 threads (tok.num_threads)
 n = tok.encode_into(text, out)                             # ids straight into a uint32 / int32 buffer
 tok.decode(ids)                                            # == hf tok.decode(ids)
 st = tok.decode_stream(); st.push(ids); st.flush()         # incremental decode, for streaming output
@@ -292,7 +292,8 @@ reuses it across calls, which is where the piece caches and the segment memo pay
   separately and concatenate the ids to get exactly the whole text's ids. Use it for segment caches, chunk stores
   and incremental documents. A piece boundary is not a cut ([`docs/usage.md`](docs/usage.md)).
 - **A few cores.** `toks_par_encode` / `toks_par_encode_batch` give the same output as serial calls, on a small
-  pool that only goes wide where it measurably pays.
+  pool that only goes wide where it measurably pays. In Python it is automatic: a batch or a long text uses up to
+  `tok.num_threads` threads (8 by default, 1 turns it off).
 - **Caches you can size.** The default scratch has a 2 MiB piece cache and a 4 MiB segment memo, which answers
   text it has seen before (a re-sent conversation) without encoding it again. `TOKS_SCRATCH_MEMO_MIB(0)` turns the
   memo off for batch jobs over text that never comes back; `TOKS_SCRATCH_CACHE_MIB(n)` sets a bigger piece cache

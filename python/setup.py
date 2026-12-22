@@ -105,7 +105,7 @@ class BuildExt(build_ext):
         jobs = str(min(8, os.cpu_count() or 1))
         archive = "libtoks_img.a" if ext.name == "toks.image" else "libtoks.a"
         make = ["make", "-C", ROOT, "-j", jobs, f"BUILD_DIR={bdir}"]
-        if ext.name == "toks.image" and sys.platform.startswith("linux"):
+        if sys.platform.startswith("linux"):
             make.append("TFLAGS=-include python/manylinux.h")
         subprocess.run([*make, f"{bdir}/{archive}"], check=True, env=env)
         lib = os.path.join(ROOT, bdir, archive)
@@ -128,11 +128,12 @@ def extension(name):
         ldflags = [f"-Wl,-exported_symbol,_PyInit_{name}", "-Wl,-dead_strip"]
     elif sys.platform.startswith("linux"):
         ldflags = ["-Wl,--exclude-libs,ALL", "-Wl,--gc-sections", "-Wl,-z,noexecstack", "-Wl,-z,relro,-z,now"]
-        if name == "image":
-            # Before glibc 2.34 the loader entry points live in libdl, not libc.
-            dl = "-Wl,--no-as-needed,-l:libdl.so.2,--as-needed" if platform.libc_ver()[0] == "glibc" else "-ldl"
-            ldflags += ["-lm", dl]
-    return Extension(f"toks.{name}", sources=[f"toks/{name}.c"], include_dirs=[os.path.join(ROOT, "include")],
+        # Before glibc 2.34 the loader's entry points (image) live in libdl and the threads' (_toks) in libpthread.
+        lib, so = ("dl", "libdl.so.2") if name == "image" else ("pthread", "libpthread.so.0")
+        glibc = platform.libc_ver()[0] == "glibc"
+        ldflags += ["-lm", f"-Wl,--no-as-needed,-l:{so},--as-needed" if glibc else f"-l{lib}"]
+    return Extension(f"toks.{name}", sources=[f"toks/{name}.c"],
+                     include_dirs=[os.path.join(ROOT, "include"), os.path.join(ROOT, "src", "par")],
                      extra_compile_args=cflags, extra_link_args=ldflags)
 
 
