@@ -670,14 +670,25 @@ static int64_t parse_torch_norm_and_lut(const jdoc *doc, uint32_t cfg, toks_img_
     ctx->rescale_factor = 1.0 / 255.0;
     ctx->mean_d[0] = ctx->mean_d[1] = ctx->mean_d[2] = 0.0;
     ctx->std_d[0]  = ctx->std_d[1]  = ctx->std_d[2]  = 1.0;
-    uint32_t idx;
-    if (((idx = jobj_get(doc, cfg, "rescale_factor")) != JSON_NO_IDX && doc->nodes[idx].type != JT_NULL &&
-         !jnode_f64(doc, idx, &ctx->rescale_factor)) ||
-        ((idx = jobj_get(doc, cfg, "image_mean")) != JSON_NO_IDX && doc->nodes[idx].type != JT_NULL &&
-         !jnode_f64_vec3(doc, idx, 1, ctx->mean_d)) ||
-        ((idx = jobj_get(doc, cfg, "image_std")) != JSON_NO_IDX && doc->nodes[idx].type != JT_NULL &&
-         !jnode_f64_vec3(doc, idx, 1, ctx->std_d))) {
-        return err_why(why, TOKS_IMG_E_FORMAT, "invalid rescale_factor, image_mean, or image_std");
+    uint32_t idx = jobj_get(doc, cfg, "rescale_factor");
+    if (idx != JSON_NO_IDX && doc->nodes[idx].type != JT_NULL && !jnode_f64(doc, idx, &ctx->rescale_factor)) {
+        return err_why(why, TOKS_IMG_E_FORMAT, "invalid rescale_factor");
+    }
+    /* Nemotron-VL reads norm_mean/norm_std as a pair. Never mix naming schemes. */
+    int target = ctx->family == TOKS_IMG_FAMILY_TARGET_PATCHES;
+    int use_norm = target && (jobj_get(doc, cfg, "norm_mean") != JSON_NO_IDX ||
+                              jobj_get(doc, cfg, "norm_std") != JSON_NO_IDX);
+    uint32_t mean = jobj_get(doc, cfg, use_norm ? "norm_mean" : "image_mean");
+    uint32_t std = jobj_get(doc, cfg, use_norm ? "norm_std" : "image_std");
+    int has_mean = mean != JSON_NO_IDX && doc->nodes[mean].type != JT_NULL;
+    int has_std = std != JSON_NO_IDX && doc->nodes[std].type != JT_NULL;
+    if (target && ctx->do_normalize && (!has_mean || !has_std)) {
+        return err_why(why, TOKS_IMG_E_FORMAT, "expected norm_mean/norm_std or image_mean/image_std");
+    }
+    if ((has_mean && !jnode_f64_vec3(doc, mean, 1, ctx->mean_d)) ||
+        (has_std && !jnode_f64_vec3(doc, std, 1, ctx->std_d))) {
+        return err_why(why, TOKS_IMG_E_FORMAT, use_norm ? "invalid norm_mean or norm_std"
+                                                       : "invalid image_mean or image_std");
     }
     if (ctx->do_rescale != 0u &&
         (!(ctx->rescale_factor > 0.0) || !isfinite(ctx->rescale_factor) || !isfinite((float)ctx->rescale_factor))) {
@@ -698,7 +709,8 @@ static int64_t parse_torch_norm_and_lut(const jdoc *doc, uint32_t cfg, toks_img_
         if (ctx->do_normalize != 0u) {
             if (!(ctx->std_d[c] > 0.0) || !isfinite(1.0 / ctx->std_d[c]) ||
                 !isfinite(ctx->mean_f[c]) || !isfinite(ctx->std_f[c]) || !(ctx->std_f[c] > 0.0f)) {
-                return err_why(why, TOKS_IMG_E_FORMAT, "image_std elements must be finite and > 0");
+                return err_why(why, TOKS_IMG_E_FORMAT, use_norm ? "norm_std elements must be finite and > 0"
+                                                               : "image_std elements must be finite and > 0");
             }
             fm = (ctx->do_rescale != 0u) ? (ctx->mean_f[c] * inv_rf) : ctx->mean_f[c];
             fs = (ctx->do_rescale != 0u) ? (ctx->std_f[c] * inv_rf) : ctx->std_f[c];
@@ -707,7 +719,11 @@ static int64_t parse_torch_norm_and_lut(const jdoc *doc, uint32_t cfg, toks_img_
             }
         }
         for (uint32_t v = 0u; v < 256u; v++) {
-            float f = (ctx->do_normalize != 0u) ? (((float)v - fm) / fs)
+            /* Match the float resize path: Nemotron rescales before subtracting the mean. */
+            float f = use_norm ? timg_norm_one_f32((float)v, ctx->do_rescale != 0u,
+                                                   ctx->rescale_factor == 1.0 / 255.0, rf,
+                                                   ctx->do_normalize != 0u, ctx->mean_f[c], ctx->std_f[c])
+                    : (ctx->do_normalize != 0u) ? (((float)v - fm) / fs)
                     : (ctx->do_rescale != 0u)   ? ((float)v * rf) : (float)v;
             ctx->norm_f32[c][v] = f; ctx->norm_bf16[c][v] = timg_f32_to_bf16_rne(f);
         }

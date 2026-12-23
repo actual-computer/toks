@@ -2178,14 +2178,6 @@ static inline uint8_t timg_f32_to_u8_rne(float v)
     return (uint8_t)(int32_t)nearbyintf(v);
 }
 
-static inline float timg_norm_one_f32(float v, int do_rescale, int use_div_255, float rf_f,
-                                      int do_normalize, float mean, float std)
-{
-    if (do_rescale) { v = use_div_255 ? (v / 255.0f) : (v * rf_f); }
-    if (do_normalize) { v = (v - mean) / std; }
-    return v;
-}
-
 typedef struct timg_fco {
     int32_t *bounds;
     float   *kk;

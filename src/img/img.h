@@ -195,6 +195,14 @@ struct toks_img_ctx {
 /* config.c */
 uint64_t timg_cpu_features(void);
 
+static inline float timg_norm_one_f32(float v, int do_rescale, int use_div_255, float rf_f,
+                                      int do_normalize, float mean, float std)
+{
+    if (do_rescale) { v = use_div_255 ? (v / 255.0f) : (v * rf_f); }
+    if (do_normalize) { v = (v - mean) / std; }
+    return v;
+}
+
 static inline uint16_t timg_f32_to_bf16_rne(float f)
 {
     uint32_t bits = 0u;
