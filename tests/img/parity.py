@@ -118,9 +118,16 @@ def build_corpus():
 
 
 def verify_hf(lib, name, cfg_path, cls_name, transformers_mod, corpus, bench_sizes=None):
-    cfg = json.load(open(cfg_path, encoding="utf-8"))
+    import torch
+
+    with open(cfg_path, encoding="utf-8") as f:
+        cfg = json.load(f)
     sub = cfg["image_processor"] if isinstance(cfg.get("image_processor"), dict) else cfg
     kw = {k: v for k, v in sub.items() if k not in ("image_processor_type", "feature_extractor_type", "processor_class")}
+    # ViT and Gemma 3 expect RGB inputs but leave conversion unset. Ask HF
+    # to composite alpha on white, just as in its other RGB processors.
+    if cls_name in ("ViTImageProcessor", "Gemma3ImageProcessor") and kw.get("do_convert_rgb") is None:
+        kw["do_convert_rgb"] = True
     if "min_pixels" in kw or "max_pixels" in kw:
         sz = dict(kw.get("size") or {})
         if "min_pixels" in kw:
@@ -133,6 +140,8 @@ def verify_hf(lib, name, cfg_path, cls_name, transformers_mod, corpus, bench_siz
         proc = getattr(transformers_mod, cls_name).from_dict(kw)
 
     ca, cs, info = load_ctx_pair(lib, cfg_path)
+    if not info.codecs & 8 and any(blob.startswith(b"RIFF") for _, blob in corpus):
+        raise RuntimeError(f"{name}: full parity requires runtime libwebp (codec unavailable)")
     worst = 0.0
     for tag, blob in corpus:
         im = Image.open(io.BytesIO(blob))
@@ -141,20 +150,41 @@ def verify_hf(lib, name, cfg_path, cls_name, transformers_mod, corpus, bench_siz
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             out = proc(images=im, return_tensors="pt")
-        want = out["pixel_values"].numpy().reshape(-1).astype(np.float32)
+        label = f"{name}/{tag}"
+        pixels = out["pixel_values"]
+        assert pixels.dtype == torch.float32, f"{label}: unexpected HF dtype {pixels.dtype}"
+        assert (geo.src_w, geo.src_h) == im.size, label
+        if cls_name in ("Qwen2VLImageProcessor", "Glm4vImageProcessor"):
+            grid = (geo.grid_t, geo.grid_h, geo.grid_w)
+            assert out["image_grid_thw"].tolist() == [list(grid)], f"{label}: grid mismatch"
+            shape = (geo.n_patches, 3 * info.temporal_patch_size * geo.patch_size**2)
+        elif cls_name == "Gemma4ImageProcessor":
+            assert out["num_soft_tokens_per_image"].tolist() == [geo.n_tokens], f"{label}: token count"
+            shape = (1, info.max_patches, 3 * geo.patch_size**2)
+        else:
+            shape = (1, 3, geo.padded_h, geo.padded_w)
+        assert tuple(pixels.shape) == shape, f"{label}: HF {tuple(pixels.shape)} != {shape}"
+        want = pixels.numpy().reshape(-1)
         assert got.size == want.size, f"{name}/{tag}: size {got.size} != {want.size}"
         diff = float(np.abs(got - want).max())
         worst = max(worst, diff)
         assert np.array_equal(got.view(np.uint32), want.view(np.uint32)), (
             f"{name}/{tag}: non-zero diff {diff}"
         )
-        if "image_position_ids" in out:
+        want_bf16 = pixels.bfloat16().view(torch.int16).numpy().reshape(-1).view(np.uint16)
+        got_bf16 = np.empty_like(want_bf16)
+        for tier, ctx in (("auto", ca), ("scalar", cs)):
+            n = lib.toks_img_encode_bf16(ctx, blob, len(blob), got_bf16.ctypes.data, got_bf16.size, None)
+            assert n == want_bf16.size, f"{label}: {tier} bf16 size {n}"
+            assert np.array_equal(got_bf16, want_bf16), f"{label}: {tier} bf16 mismatch"
+        if cls_name == "Gemma4ImageProcessor":
             want_pos = out["image_position_ids"].numpy().reshape(-1, 2).astype(np.int32)
             npairs = lib.toks_img_pos_ids(ca, ctypes.byref(geo), None, 0)
+            assert npairs == len(want_pos), f"{label}: pos_ids size {npairs}"
             got_pos = np.empty((npairs, 2), dtype=np.int32)
             assert lib.toks_img_pos_ids(ca, ctypes.byref(geo), got_pos.ctypes.data_as(ctypes.POINTER(ctypes.c_int32)), npairs) == npairs
             assert np.array_equal(got_pos, want_pos), f"{name}/{tag}: pos_ids mismatch"
-    print(f"  {name:18s}: {len(corpus):2d} images, 0 differing bits (max_diff={worst})")
+    print(f"  {name:18s}: {len(corpus):2d} images, f32/bf16 0 differing bits (max_diff={worst})")
 
     bench_rows = []
     if bench_sizes:
@@ -224,28 +254,38 @@ def main():
     ap.add_argument("--bench", action="store_true")
     args = ap.parse_args()
 
-    import torch
-    import transformers
-    torch.set_num_threads(1)
-
-    lib = bind_lib(args.lib)
-    corpus = build_corpus()
-    print(f"parity ({platform.machine()} {platform.system()}, torch {torch.__version__}, transformers {transformers.__version__}):")
-
+    if not __debug__:
+        ap.error("parity checks require assertions; disable Python optimization")
     hf_models = [
+        ("Qwen2-VL",   "qwen2vl.json",  "Qwen2VLImageProcessor", [(1920, 1080, "JPEG")]),
         ("Qwen2.5-VL", "qwen25vl.json", "Qwen2VLImageProcessor", [(1920, 1080, "JPEG"), (3840, 2160, "JPEG")]),
         ("Qwen3-VL",   "qwen3vl.json",  "Qwen2VLImageProcessor", [(1920, 1080, "JPEG"), (3840, 2160, "JPEG")]),
         ("GLM-4.5V",   "glm45v.json",   "Glm4vImageProcessor",   [(1920, 1080, "JPEG")]),
         ("SigLIP-384", "siglip.json",   "SiglipImageProcessor",  [(1920, 1080, "JPEG"), (512, 512, "PNG")]),
         ("CLIP-336",   "clip.json",     "CLIPImageProcessor",    [(1920, 1080, "JPEG")]),
+        ("Gemma-3",    "gemma3.json",   "Gemma3ImageProcessor",  [(1920, 1080, "JPEG")]),
         ("Gemma-4",    "gemma4.json",   "Gemma4ImageProcessor",  [(1920, 1080, "JPEG"), (3840, 2160, "JPEG")]),
+        ("ViT-224",    "vit.json",      "ViTImageProcessor",     [(1920, 1080, "JPEG")]),
     ]
+    required = [os.path.join(args.configs_dir, fn) for _, fn, _, _ in hf_models]
+    if args.kimi_dir is not None:
+        required.extend(os.path.join(args.kimi_dir, fn) for fn in ("preprocessor_config.json", "media_utils.py"))
+    missing = [p for p in required if not os.path.isfile(p)]
+    if missing:
+        ap.error("missing parity inputs: " + ", ".join(missing))
+
+    import torch
+    import transformers
+    torch.set_num_threads(1)
+    lib = bind_lib(args.lib)
+    corpus = build_corpus()
+    print(f"HF parity ({platform.machine()} {platform.system()}, torch {torch.__version__}, transformers {transformers.__version__}):")
     rows = []
     for name, fn, cls, bs in hf_models:
         p = os.path.join(args.configs_dir, fn)
-        if os.path.isfile(p):
-            rows.extend(verify_hf(lib, name, p, cls, transformers, corpus, bs if args.bench else None))
-    if args.kimi_dir and os.path.isdir(args.kimi_dir):
+        rows.extend(verify_hf(lib, name, p, cls, transformers, corpus, bs if args.bench else None))
+    print(f"  HF total: {len(hf_models)} configs x {len(corpus)} images; Kimi and GLM-5.3: see parity_custom.py")
+    if args.kimi_dir is not None:
         verify_kimi(lib, args.kimi_dir, corpus)
 
     if args.fuzz > 0:

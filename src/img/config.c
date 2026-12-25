@@ -809,13 +809,26 @@ static int64_t parse_fixed_cfg(const jdoc *doc, uint32_t cfg, uint32_t type_idx,
     int64_t rc = parse_resample_and_grid(doc, cfg, 2, 14u, 0u, ctx, why);
     if (rc != 0) { return rc; }
 
+    /* Legacy ViT configs omit the processor name and use a scalar square size.
+     * CLIP instead sizes the short edge before cropping. */
     uint32_t sz_idx = jobj_get(doc, cfg, "size");
+    int vit = type_idx != JSON_NO_IDX
+        ? jstr_starts_with(doc, doc->nodes[type_idx].str_off, doc->nodes[type_idx].str_len, "ViT")
+        : sz_idx != JSON_NO_IDX && doc->nodes[sz_idx].type == JT_INT &&
+          jobj_get(doc, cfg, "crop_size") == JSON_NO_IDX && jobj_get(doc, cfg, "do_center_crop") == JSON_NO_IDX;
+    uint32_t filter = jobj_get(doc, cfg, "resample");
+    if (vit && (filter == JSON_NO_IDX || doc->nodes[filter].type == JT_NULL)) {
+        ctx->resample = TOKS_IMG_RESAMPLE_TORCH_U8_BILINEAR_AA;
+    }
     if (sz_idx != JSON_NO_IDX && doc->nodes[sz_idx].type != JT_NULL) {
         uint8_t st = doc->nodes[sz_idx].type;
         if (st == JT_INT) {
-            if (!jnode_u32_range(doc, sz_idx, 1u, (uint32_t)INT32_MAX, &ctx->shortest_edge)) {
+            uint32_t side;
+            if (!jnode_u32_range(doc, sz_idx, 1u, (uint32_t)INT32_MAX, &side)) {
                 return err_why(why, TOKS_IMG_E_FORMAT, "size must be a positive integer");
             }
+            if (vit) { ctx->fixed_h = ctx->fixed_w = side; }
+            else { ctx->shortest_edge = side; }
         } else if (st == JT_OBJ) {
             uint32_t se_idx = jobj_get(doc, sz_idx, "shortest_edge");
             if (jobj_get(doc, sz_idx, "height") != JSON_NO_IDX || jobj_get(doc, sz_idx, "width") != JSON_NO_IDX) {
