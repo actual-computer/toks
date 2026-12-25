@@ -830,6 +830,53 @@ static void test_large_patch_output(const toks_img_ctx *automatic, const toks_im
     free(rgb);
 }
 
+static void test_nemotron_norm(void)
+{
+    /* Keep the image at 32x32 to isolate normalization from interpolation. */
+    const char cfg[] = "{\"image_processor_type\":\"NemotronH_Omni_Reasoning_V3ImageProcessor\","
+                       "\"min_num_patches\":4,\"max_num_patches\":4,\"rescale_factor\":0.00392156862745098,"
+                       "\"norm_mean\":[0.48145466,0.4578275,0.40821073],"
+                       "\"norm_std\":[0.26862954,0.26130258,0.27577711]}";
+    const float mean[] = {0.48145466f, 0.4578275f, 0.40821073f};
+    const float std[] = {0.26862954f, 0.26130258f, 0.27577711f};
+    const char *bad[] = {
+        "{\"image_processor_type\":\"Nemotron\"}",
+        "{\"image_processor_type\":\"Nemotron\",\"norm_mean\":[0,0,0],\"image_std\":[1,1,1]}",
+        "{\"image_processor_type\":\"Nemotron\",\"norm_mean\":[0,0,0],\"norm_std\":[1,0,1]}"
+    };
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        toks_img_ctx *invalid = NULL;
+        CHECK(toks_img_load_mem(&invalid, bad[i], strlen(bad[i]), NULL) == TOKS_IMG_E_FORMAT,
+              "Nemotron invalid normalization %zu", i);
+        toks_img_unload(invalid);
+    }
+    toks_img_ctx *ctx = NULL;
+    CHECK(toks_img_load_mem(&ctx, cfg, sizeof(cfg) - 1, NULL) == 0, "Nemotron norm config");
+    if (!ctx) return;
+    uint8_t rgb[32 * 32 * 3];
+    float out[32 * 32 * 3];
+    for (size_t i = 0; i < sizeof(rgb); i++) rgb[i] = (uint8_t)i;
+    size_t len = 0;
+    uint8_t *png = make_test_png(32, 32, 2, 0, rgb, &len);
+    int64_t n = png ? toks_img_encode_f32(ctx, png, len, out, 32 * 32 * 3, NULL) : -1;
+    CHECK(n == 32 * 32 * 3, "Nemotron CHW encode");
+    if (n == 32 * 32 * 3) {
+        for (size_t c = 0; c < 3; c++) {
+            for (size_t i = 0; i < 32 * 32; i++) {
+                float want = ((float)rgb[3 * i + c] / 255.0f - mean[c]) / std[c];
+                float lut = 0.0f;
+                if (out[c * 32 * 32 + i] != want ||
+                    toks_img_normalize_u8(ctx, (uint32_t)c, rgb[3 * i + c], &lut) != 0 || lut != want) {
+                    CHECK(0, "Nemotron normalization channel %zu pixel %zu", c, i);
+                    break;
+                }
+            }
+        }
+    }
+    free(png);
+    toks_img_unload(ctx);
+}
+
 static void test_multi_families(void)
 {
     static const struct {
@@ -882,6 +929,16 @@ static void test_multi_families(void)
             TOKS_IMG_FAMILY_SMART_RESIZE_PAD, TOKS_IMG_LAYOUT_PATCH_MERGE2_TCHW,
             TOKS_IMG_RESAMPLE_TORCH_U8_BICUBIC_AA,
             64, 48, 140, 112, 20
+        },
+        {
+            "nemotron-v3",
+            "{\"image_processor_type\":\"NemotronH_Omni_Reasoning_V3ImageProcessor\","
+            "\"patch_size\":16,\"downsample_ratio\":0.5,\"min_num_patches\":1024,\"max_num_patches\":13312,"
+            "\"norm_mean\":[0.48145466,0.4578275,0.40821073],\"norm_std\":[0.26862954,0.26130258,0.27577711],"
+            "\"rescale_factor\":0.00392156862745098}",
+            TOKS_IMG_FAMILY_TARGET_PATCHES, TOKS_IMG_LAYOUT_CHW,
+            TOKS_IMG_RESAMPLE_TORCH_F32_BICUBIC_AA,
+            64, 48, 512, 512, 256
         },
         {
             "nemotron",
@@ -983,6 +1040,15 @@ static void test_multi_families(void)
         CHECK(toks_img_encode_bf16(cs, png, plen, bs, (uint64_t)need, NULL) == need, "fam[%s] enc bf16 scalar", fams[i].name);
         CHECK(memcmp(ba, bs, (size_t)need * sizeof(uint16_t)) == 0, "fam[%s] bf16 SIMD == SCALAR", fams[i].name);
 
+        /* NVIDIA's processor on pix64, not a checksum of our scalar implementation.
+         * See parity_nemotron.py for the pinned source and input. */
+        if (strcmp(fams[i].name, "nemotron-v3") == 0) {
+            CHECK(crc32_ieee((const uint8_t *)fa, (size_t)need * sizeof(*fa)) == 0x265a0450u,
+                  "Nemotron-VL resized FP32 reference");
+            CHECK(crc32_ieee((const uint8_t *)ba, (size_t)need * sizeof(*ba)) == 0xd122eba9u,
+                  "Nemotron-VL resized BF16 reference");
+        }
+
         /* pos_ids check */
         int64_t npairs = toks_img_pos_ids(ca, &g, NULL, 0);
         if (g.layout == TOKS_IMG_LAYOUT_CHW) {
@@ -1029,6 +1095,7 @@ int main(void)
     test_abi_and_lut(ctx_auto);
     test_large_patch_output(ctx_auto, ctx_scalar, 616);
     test_png_gif_and_modes(ctx_auto, ctx_scalar);
+    test_nemotron_norm();
     test_multi_families();
     test_guard_pages(ctx_auto);
     test_threads(ctx_auto);
