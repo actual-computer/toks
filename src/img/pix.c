@@ -25,8 +25,10 @@
 
 #if defined(TIMG_ARCH_X86_64) && (defined(__GNUC__) || defined(__clang__))
 #  define TIMG_TARGET_AVX2 __attribute__((target("avx2")))
+#  define TIMG_TARGET_AVX2_FMA __attribute__((target("avx2,fma")))
 #else
 #  define TIMG_TARGET_AVX2
+#  define TIMG_TARGET_AVX2_FMA
 #endif
 
 /* ---- scalar arithmetic & overflow helpers ------------------------------------------------------------ */
@@ -2243,6 +2245,8 @@ static int64_t timg_torch_co_build(uint32_t insize, uint32_t outsize, timg_fco *
     return 0;
 }
 
+/* Match the fused FP32 reference on both axes. Separate mul/add rounds twice,
+ * even with identical weights. Keep scalar tails and grayscale on the same rule. */
 static void timg_hf32_scalar(const uint8_t *src_rgbx, float *dst, uint32_t nrows, const timg_fco *co)
 {
     const size_t in_pitch = (size_t)co->insize * 4u, out_pitch = (size_t)co->outsize * 4u;
@@ -2257,7 +2261,7 @@ static void timg_hf32_scalar(const uint8_t *src_rgbx, float *dst, uint32_t nrows
             float r = 0.0f, g = 0.0f, b = 0.0f;
             for (int32_t t = 0; t < count; t++, s += 4) {
                 float kv = k[t];
-                r = r + (float)s[0] * kv; g = g + (float)s[1] * kv; b = b + (float)s[2] * kv;
+                r = fmaf((float)s[0], kv, r); g = fmaf((float)s[1], kv, g); b = fmaf((float)s[2], kv, b);
             }
             drow[(size_t)xx * 4u + 0u] = r; drow[(size_t)xx * 4u + 1u] = g;
             drow[(size_t)xx * 4u + 2u] = b; drow[(size_t)xx * 4u + 3u] = 0.0f;
@@ -2286,10 +2290,10 @@ static inline uint16x4_t timg_neon_f32_to_bf16_rne(float32x4_t f)
 #define TIMG_NEON_HF32_4TAPS(ACC, P, KV)                                                           \
     do {                                                                                           \
         uint16x8_t _lo = vmovl_u8(vget_low_u8(P)), _hi = vmovl_high_u8(P);                         \
-        (ACC) = vaddq_f32((ACC), vmulq_laneq_f32(vcvtq_f32_u32(vmovl_u16(vget_low_u16(_lo))), (KV), 0)); \
-        (ACC) = vaddq_f32((ACC), vmulq_laneq_f32(vcvtq_f32_u32(vmovl_high_u16(_lo)), (KV), 1));    \
-        (ACC) = vaddq_f32((ACC), vmulq_laneq_f32(vcvtq_f32_u32(vmovl_u16(vget_low_u16(_hi))), (KV), 2)); \
-        (ACC) = vaddq_f32((ACC), vmulq_laneq_f32(vcvtq_f32_u32(vmovl_high_u16(_hi)), (KV), 3));    \
+        (ACC) = vfmaq_laneq_f32((ACC), vcvtq_f32_u32(vmovl_u16(vget_low_u16(_lo))), (KV), 0); \
+        (ACC) = vfmaq_laneq_f32((ACC), vcvtq_f32_u32(vmovl_high_u16(_lo)), (KV), 1);    \
+        (ACC) = vfmaq_laneq_f32((ACC), vcvtq_f32_u32(vmovl_u16(vget_low_u16(_hi))), (KV), 2); \
+        (ACC) = vfmaq_laneq_f32((ACC), vcvtq_f32_u32(vmovl_high_u16(_hi)), (KV), 3);    \
     } while (0)
 
 static void timg_hf32_neon(const uint8_t *src_rgbx, float *dst, uint32_t nrows, const timg_fco *co)
@@ -2315,8 +2319,8 @@ static void timg_hf32_neon(const uint8_t *src_rgbx, float *dst, uint32_t nrows, 
             for (; t < count; t++) {
                 float32x4_t kv = vdupq_n_f32(k[t]);
                 size_t toff = xoff + (size_t)(uint32_t)t * 4u;
-                a0 = vaddq_f32(a0, vmulq_f32(timg_neon_u8x4_to_f32(sr0 + toff), kv));
-                a1 = vaddq_f32(a1, vmulq_f32(timg_neon_u8x4_to_f32(sr1 + toff), kv));
+                a0 = vfmaq_f32(a0, timg_neon_u8x4_to_f32(sr0 + toff), kv);
+                a1 = vfmaq_f32(a1, timg_neon_u8x4_to_f32(sr1 + toff), kv);
             }
             vst1q_f32(dr0 + (size_t)xx * 4u, vsetq_lane_f32(0.0f, a0, 3));
             vst1q_f32(dr1 + (size_t)xx * 4u, vsetq_lane_f32(0.0f, a1, 3));
@@ -2331,7 +2335,7 @@ static void timg_hf32_neon(const uint8_t *src_rgbx, float *dst, uint32_t nrows, 
             const float *k = co->kk + (size_t)xx * ksize;
             float32x4_t a0 = vzero;
             for (; t + 4 <= count; t += 4) { TIMG_NEON_HF32_4TAPS(a0, vld1q_u8(s + (size_t)(uint32_t)t * 4u), vld1q_f32(k + t)); }
-            for (; t < count; t++) { a0 = vaddq_f32(a0, vmulq_f32(timg_neon_u8x4_to_f32(s + (size_t)(uint32_t)t * 4u), vdupq_n_f32(k[t]))); }
+            for (; t < count; t++) { a0 = vfmaq_f32(a0, timg_neon_u8x4_to_f32(s + (size_t)(uint32_t)t * 4u), vdupq_n_f32(k[t])); }
             vst1q_f32(drow + (size_t)xx * 4u, vsetq_lane_f32(0.0f, a0, 3));
         }
     }
@@ -2349,17 +2353,17 @@ static size_t timg_vf32_row_neon(const float * const *rows, int32_t count, const
         for (int32_t t = 0; t < count; t++) {
             const float *r = rows[t] + x;
             float32x4_t vk = vdupq_n_f32(k[t]);
-            a0 = vaddq_f32(a0, vmulq_f32(vld1q_f32(r + 0),  vk));
-            a1 = vaddq_f32(a1, vmulq_f32(vld1q_f32(r + 4),  vk));
-            a2 = vaddq_f32(a2, vmulq_f32(vld1q_f32(r + 8),  vk));
-            a3 = vaddq_f32(a3, vmulq_f32(vld1q_f32(r + 12), vk));
+            a0 = vfmaq_f32(a0, vld1q_f32(r + 0),  vk);
+            a1 = vfmaq_f32(a1, vld1q_f32(r + 4),  vk);
+            a2 = vfmaq_f32(a2, vld1q_f32(r + 8),  vk);
+            a3 = vfmaq_f32(a3, vld1q_f32(r + 12), vk);
         }
         vst1q_f32(drow + x + 0, a0); vst1q_f32(drow + x + 4, a1);
         vst1q_f32(drow + x + 8, a2); vst1q_f32(drow + x + 12, a3);
     }
     for (; x + 4u <= nfloats; x += 4u) {
         float32x4_t a0 = vzero;
-        for (int32_t t = 0; t < count; t++) { a0 = vaddq_f32(a0, vmulq_f32(vld1q_f32(rows[t] + x), vdupq_n_f32(k[t]))); }
+        for (int32_t t = 0; t < count; t++) { a0 = vfmaq_f32(a0, vld1q_f32(rows[t] + x), vdupq_n_f32(k[t])); }
         vst1q_f32(drow + x, a0);
     }
     return x;
@@ -2413,7 +2417,7 @@ static TIMG_TARGET_AVX2 inline __m128i timg_avx2_f32x8_to_bf16_rne(__m256 f)
     return _mm_packus_epi32(_mm256_castsi256_si128(res32), _mm256_extracti128_si256(res32, 1));
 }
 
-static TIMG_TARGET_AVX2 void timg_hf32_avx2(const uint8_t *src_rgbx, float *dst,
+static TIMG_TARGET_AVX2_FMA void timg_hf32_avx2(const uint8_t *src_rgbx, float *dst,
                                             uint32_t nrows, const timg_fco *co)
 {
     const size_t in_pitch = (size_t)co->insize * 4u, out_pitch = (size_t)co->outsize * 4u;
@@ -2435,17 +2439,17 @@ static TIMG_TARGET_AVX2 void timg_hf32_avx2(const uint8_t *src_rgbx, float *dst,
                 __m128i p0 = _mm_loadu_si128((const __m128i *)(const void *)(sr0 + toff));
                 __m128i p1 = _mm_loadu_si128((const __m128i *)(const void *)(sr1 + toff));
                 __m128i u01 = _mm_unpacklo_epi32(p0, p1), u23 = _mm_unpackhi_epi32(p0, p1);
-                acc = _mm256_add_ps(acc, _mm256_mul_ps(_mm256_cvtepi32_ps(_mm256_cvtepu8_epi32(u01)), _mm256_broadcast_ss(k + t + 0)));
-                acc = _mm256_add_ps(acc, _mm256_mul_ps(_mm256_cvtepi32_ps(_mm256_cvtepu8_epi32(_mm_srli_si128(u01, 8))), _mm256_broadcast_ss(k + t + 1)));
-                acc = _mm256_add_ps(acc, _mm256_mul_ps(_mm256_cvtepi32_ps(_mm256_cvtepu8_epi32(u23)), _mm256_broadcast_ss(k + t + 2)));
-                acc = _mm256_add_ps(acc, _mm256_mul_ps(_mm256_cvtepi32_ps(_mm256_cvtepu8_epi32(_mm_srli_si128(u23, 8))), _mm256_broadcast_ss(k + t + 3)));
+                acc = _mm256_fmadd_ps(_mm256_cvtepi32_ps(_mm256_cvtepu8_epi32(u01)), _mm256_broadcast_ss(k + t + 0), acc);
+                acc = _mm256_fmadd_ps(_mm256_cvtepi32_ps(_mm256_cvtepu8_epi32(_mm_srli_si128(u01, 8))), _mm256_broadcast_ss(k + t + 1), acc);
+                acc = _mm256_fmadd_ps(_mm256_cvtepi32_ps(_mm256_cvtepu8_epi32(u23)), _mm256_broadcast_ss(k + t + 2), acc);
+                acc = _mm256_fmadd_ps(_mm256_cvtepi32_ps(_mm256_cvtepu8_epi32(_mm_srli_si128(u23, 8))), _mm256_broadcast_ss(k + t + 3), acc);
             }
             for (; t < count; t++) {
                 uint32_t px0, px1;
                 size_t toff = xoff + (size_t)(uint32_t)t * 4u;
                 memcpy(&px0, sr0 + toff, 4u); memcpy(&px1, sr1 + toff, 4u);
-                acc = _mm256_add_ps(acc, _mm256_mul_ps(_mm256_cvtepi32_ps(_mm256_cvtepu8_epi32(_mm_set_epi32(0, 0, (int)px1, (int)px0))),
-                                                       _mm256_broadcast_ss(k + t)));
+                acc = _mm256_fmadd_ps(_mm256_cvtepi32_ps(_mm256_cvtepu8_epi32(_mm_set_epi32(0, 0, (int)px1, (int)px0))),
+                                                       _mm256_broadcast_ss(k + t), acc);
             }
             _mm_storeu_ps(dr0 + (size_t)xx * 4u, _mm_and_ps(_mm256_castps256_ps128(acc), mask_rgb));
             _mm_storeu_ps(dr1 + (size_t)xx * 4u, _mm_and_ps(_mm256_extractf128_ps(acc, 1), mask_rgb));
@@ -2461,20 +2465,20 @@ static TIMG_TARGET_AVX2 void timg_hf32_avx2(const uint8_t *src_rgbx, float *dst,
             __m128 acc = _mm_setzero_ps();
             for (; t + 4 <= count; t += 4) {
                 __m128i p0 = _mm_loadu_si128((const __m128i *)(const void *)(s + (size_t)(uint32_t)t * 4u));
-                acc = _mm_add_ps(acc, _mm_mul_ps(_mm_cvtepi32_ps(_mm_cvtepu8_epi32(p0)), _mm_set1_ps(k[t + 0])));
-                acc = _mm_add_ps(acc, _mm_mul_ps(_mm_cvtepi32_ps(_mm_cvtepu8_epi32(_mm_srli_si128(p0, 4))), _mm_set1_ps(k[t + 1])));
-                acc = _mm_add_ps(acc, _mm_mul_ps(_mm_cvtepi32_ps(_mm_cvtepu8_epi32(_mm_srli_si128(p0, 8))), _mm_set1_ps(k[t + 2])));
-                acc = _mm_add_ps(acc, _mm_mul_ps(_mm_cvtepi32_ps(_mm_cvtepu8_epi32(_mm_srli_si128(p0, 12))), _mm_set1_ps(k[t + 3])));
+                acc = _mm_fmadd_ps(_mm_cvtepi32_ps(_mm_cvtepu8_epi32(p0)), _mm_set1_ps(k[t + 0]), acc);
+                acc = _mm_fmadd_ps(_mm_cvtepi32_ps(_mm_cvtepu8_epi32(_mm_srli_si128(p0, 4))), _mm_set1_ps(k[t + 1]), acc);
+                acc = _mm_fmadd_ps(_mm_cvtepi32_ps(_mm_cvtepu8_epi32(_mm_srli_si128(p0, 8))), _mm_set1_ps(k[t + 2]), acc);
+                acc = _mm_fmadd_ps(_mm_cvtepi32_ps(_mm_cvtepu8_epi32(_mm_srli_si128(p0, 12))), _mm_set1_ps(k[t + 3]), acc);
             }
             for (; t < count; t++) {
-                acc = _mm_add_ps(acc, _mm_mul_ps(_mm_cvtepi32_ps(timg_avx2_u8x4_to_epi32(s + (size_t)(uint32_t)t * 4u)), _mm_set1_ps(k[t])));
+                acc = _mm_fmadd_ps(_mm_cvtepi32_ps(timg_avx2_u8x4_to_epi32(s + (size_t)(uint32_t)t * 4u)), _mm_set1_ps(k[t]), acc);
             }
             _mm_storeu_ps(drow + (size_t)xx * 4u, _mm_and_ps(acc, mask_rgb));
         }
     }
 }
 
-static TIMG_TARGET_AVX2 size_t timg_vf32_row_avx2(const float * const *rows, int32_t count,
+static TIMG_TARGET_AVX2_FMA size_t timg_vf32_row_avx2(const float * const *rows, int32_t count,
                                                   const float *k, float *drow, size_t nfloats)
 {
     const __m256 vzero = _mm256_setzero_ps();
@@ -2484,17 +2488,17 @@ static TIMG_TARGET_AVX2 size_t timg_vf32_row_avx2(const float * const *rows, int
         for (int32_t t = 0; t < count; t++) {
             const float *r = rows[t] + x;
             __m256 vk = _mm256_broadcast_ss(k + t);
-            a0 = _mm256_add_ps(a0, _mm256_mul_ps(_mm256_loadu_ps(r + 0),  vk));
-            a1 = _mm256_add_ps(a1, _mm256_mul_ps(_mm256_loadu_ps(r + 8),  vk));
-            a2 = _mm256_add_ps(a2, _mm256_mul_ps(_mm256_loadu_ps(r + 16), vk));
-            a3 = _mm256_add_ps(a3, _mm256_mul_ps(_mm256_loadu_ps(r + 24), vk));
+            a0 = _mm256_fmadd_ps(_mm256_loadu_ps(r + 0),  vk, a0);
+            a1 = _mm256_fmadd_ps(_mm256_loadu_ps(r + 8),  vk, a1);
+            a2 = _mm256_fmadd_ps(_mm256_loadu_ps(r + 16), vk, a2);
+            a3 = _mm256_fmadd_ps(_mm256_loadu_ps(r + 24), vk, a3);
         }
         _mm256_storeu_ps(drow + x + 0, a0); _mm256_storeu_ps(drow + x + 8, a1);
         _mm256_storeu_ps(drow + x + 16, a2); _mm256_storeu_ps(drow + x + 24, a3);
     }
     for (; x + 8u <= nfloats; x += 8u) {
         __m256 a0 = vzero;
-        for (int32_t t = 0; t < count; t++) { a0 = _mm256_add_ps(a0, _mm256_mul_ps(_mm256_loadu_ps(rows[t] + x), _mm256_broadcast_ss(k + t))); }
+        for (int32_t t = 0; t < count; t++) { a0 = _mm256_fmadd_ps(_mm256_loadu_ps(rows[t] + x), _mm256_broadcast_ss(k + t), a0); }
         _mm256_storeu_ps(drow + x, a0);
     }
     return x;
@@ -2557,7 +2561,7 @@ static void timg_hf32(const toks_img_ctx *ctx, const uint8_t *src_rgbx, float *d
 #if defined(TIMG_ARCH_ARM64)
     if (timg_use_neon(ctx)) { timg_hf32_neon(src_rgbx, dst, nrows, co); return; }
 #elif defined(TIMG_ARCH_X86_64)
-    if (timg_use_avx2(ctx)) { timg_hf32_avx2(src_rgbx, dst, nrows, co); return; }
+    if (ctx->use_avx2_fma) { timg_hf32_avx2(src_rgbx, dst, nrows, co); return; }
 #else
     (void)ctx;
 #endif
@@ -2571,13 +2575,13 @@ static void timg_vf32_row(const toks_img_ctx *ctx, const float * const *rows, in
 #if defined(TIMG_ARCH_ARM64)
     if (timg_use_neon(ctx)) { x = timg_vf32_row_neon(rows, count, k, drow, nfloats); }
 #elif defined(TIMG_ARCH_X86_64)
-    if (timg_use_avx2(ctx)) { x = timg_vf32_row_avx2(rows, count, k, drow, nfloats); }
+    if (ctx->use_avx2_fma) { x = timg_vf32_row_avx2(rows, count, k, drow, nfloats); }
 #else
     (void)ctx;
 #endif
     for (; x < nfloats; x++) {
         float acc = 0.0f;
-        for (int32_t t = 0; t < count; t++) { acc = acc + rows[t][x] * k[t]; }
+        for (int32_t t = 0; t < count; t++) { acc = fmaf(rows[t][x], k[t], acc); }
         drow[x] = acc;
     }
 }
@@ -2648,7 +2652,7 @@ static void timg_torch_gray_hrow(const uint8_t *src, float *dst, const timg_fco 
         const float *weights = co->kk + (size_t)x * (size_t)co->ksize;
         float value = 0.0f;
         for (int32_t i = 0; i < count; i++)
-            value += src[begin + i] * weights[i];
+            value = fmaf(src[begin + i], weights[i], value);
         dst[x] = value;
     }
 }

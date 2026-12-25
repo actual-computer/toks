@@ -931,6 +931,16 @@ static void test_multi_families(void)
             64, 48, 140, 112, 20
         },
         {
+            "nemotron-v3",
+            "{\"image_processor_type\":\"NemotronH_Omni_Reasoning_V3ImageProcessor\","
+            "\"patch_size\":16,\"downsample_ratio\":0.5,\"min_num_patches\":1024,\"max_num_patches\":13312,"
+            "\"norm_mean\":[0.48145466,0.4578275,0.40821073],\"norm_std\":[0.26862954,0.26130258,0.27577711],"
+            "\"rescale_factor\":0.00392156862745098}",
+            TOKS_IMG_FAMILY_TARGET_PATCHES, TOKS_IMG_LAYOUT_CHW,
+            TOKS_IMG_RESAMPLE_TORCH_F32_BICUBIC_AA,
+            64, 48, 512, 512, 256
+        },
+        {
             "nemotron",
             "{\"image_processor_type\":\"NemotronHOmniImageProcessor\","
             "\"patch_size\":16,\"merge_size\":2,\"min_num_patches\":1024,\"max_num_patches\":13312,"
@@ -1029,6 +1039,15 @@ static void test_multi_families(void)
         CHECK(toks_img_encode_bf16(ca, png, plen, ba, (uint64_t)need, NULL) == need, "fam[%s] enc bf16 auto", fams[i].name);
         CHECK(toks_img_encode_bf16(cs, png, plen, bs, (uint64_t)need, NULL) == need, "fam[%s] enc bf16 scalar", fams[i].name);
         CHECK(memcmp(ba, bs, (size_t)need * sizeof(uint16_t)) == 0, "fam[%s] bf16 SIMD == SCALAR", fams[i].name);
+
+        /* NVIDIA's processor on pix64, not a checksum of our scalar implementation.
+         * See parity_nemotron.py for the pinned source and input. */
+        if (strcmp(fams[i].name, "nemotron-v3") == 0) {
+            CHECK(crc32_ieee((const uint8_t *)fa, (size_t)need * sizeof(*fa)) == 0x265a0450u,
+                  "Nemotron-VL resized FP32 reference");
+            CHECK(crc32_ieee((const uint8_t *)ba, (size_t)need * sizeof(*ba)) == 0xd122eba9u,
+                  "Nemotron-VL resized BF16 reference");
+        }
 
         /* pos_ids check */
         int64_t npairs = toks_img_pos_ids(ca, &g, NULL, 0);

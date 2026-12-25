@@ -170,6 +170,7 @@ struct toks_img_ctx {
     uint64_t     min_pixels;          /* SMART_RESIZE / SMART_RESIZE_PAD */
     uint64_t     max_pixels;          /* SMART_RESIZE / SMART_RESIZE_PAD */
     uint64_t     cpu_features;
+    uint32_t     use_avx2_fma;       /* float bicubic; AVX2 alone does not imply FMA */
     double       rescale_factor;      /* default 1.0 / 255.0 */
     double       mean_d[3];
     double       std_d[3];

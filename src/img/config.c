@@ -1054,6 +1054,13 @@ TOKS_IMG_API int64_t toks_img_load_mem(toks_img_ctx **out, const void *data, uin
     rc = resolve_tier((opts != NULL) ? opts->tier : TOKS_IMG_TIER_AUTO, ctx->cpu_features, &why);
     if (rc < 0) { free(ctx); return fail_diag(opts, rc, why); }
     ctx->tier = (uint32_t)rc;
+#if defined(TIMG_ARCH_X86_64)
+    if (ctx->tier == TOKS_IMG_TIER_AVX2 && ctx->resample == TOKS_IMG_RESAMPLE_TORCH_F32_BICUBIC_AA) {
+        uint32_t regs[4];
+        cpuid2(1u, 0u, regs);
+        ctx->use_avx2_fma = (regs[2] >> 12) & 1u;
+    }
+#endif
 
     ctx->codecs = TOKS_IMG_CODEC_PNG | TOKS_IMG_CODEC_GIF | TOKS_IMG_CODEC_JPEG;
     timg_webp_bind(&ctx->webp); if (ctx->webp.ready) { ctx->codecs |= TOKS_IMG_CODEC_WEBP; }
