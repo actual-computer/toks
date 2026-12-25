@@ -832,6 +832,21 @@ static void test_large_patch_output(const toks_img_ctx *automatic, const toks_im
 
 static void test_multi_families(void)
 {
+    /* tests/img/reference_crc.py: upstream FP32 tensors and their BF16 casts.
+     * K3 and K3.1 share a processor; Qwen2 and 2.5 share these image settings. */
+    static const struct { const char *name; uint32_t fp32, bf16; } refs[] = {
+        {"kimi",       0x68b3f120u, 0xd2e9ba12u},
+        {"qwen25vl",   0x248314c2u, 0xa6137ab6u},
+        {"qwen3vl",    0xeae069cbu, 0xdf071821u},
+        {"glm45v",     0x7288d048u, 0x462bc305u},
+        {"glm53",      0xa6805d37u, 0x04bb24acu},
+        {"vit-legacy", 0x1b76a203u, 0x012f98a7u},
+        {"siglip",     0x6c766179u, 0x5c481b44u},
+        {"clip_crop",  0x065ba341u, 0x66782118u},
+        {"gemma3",     0x53344fc0u, 0x2ece2d2au},
+        {"gemma4",     0xb3f409bcu, 0x8faecd9au},
+    };
+    size_t checked = 0;
     static const struct {
         const char *name;
         const char *json;
@@ -842,6 +857,20 @@ static void test_multi_families(void)
         uint32_t    want_pw, want_ph;
         uint64_t    want_tokens;
     } fams[] = {
+        {
+            "kimi", KIMI_CFG,
+            TOKS_IMG_FAMILY_NAVIT, TOKS_IMG_LAYOUT_PATCH_CHW,
+            TOKS_IMG_RESAMPLE_PIL_BICUBIC,
+            64, 48, 84, 56, 6
+        },
+        {
+            "gemma3",
+            "{\"image_processor_type\":\"Gemma3ImageProcessor\",\"size\":{\"height\":896,\"width\":896},"
+            "\"resample\":2,\"image_mean\":[0.5,0.5,0.5],\"image_std\":[0.5,0.5,0.5]}",
+            TOKS_IMG_FAMILY_FIXED, TOKS_IMG_LAYOUT_CHW,
+            TOKS_IMG_RESAMPLE_TORCH_U8_BILINEAR_AA,
+            80, 50, 896, 896, 4096
+        },
         {
             "qwen25vl",
             "{\"min_pixels\":3136,\"max_pixels\":12845056,\"patch_size\":14,\"temporal_patch_size\":2,"
@@ -891,6 +920,21 @@ static void test_multi_families(void)
             TOKS_IMG_FAMILY_TARGET_PATCHES, TOKS_IMG_LAYOUT_CHW,
             TOKS_IMG_RESAMPLE_TORCH_F32_BICUBIC_AA,
             64, 48, 512, 512, 256
+        },
+        {
+            "vit-legacy",
+            "{\"size\":224,\"do_normalize\":true,\"do_resize\":true,"
+            "\"image_mean\":[0.5,0.5,0.5],\"image_std\":[0.5,0.5,0.5]}",
+            TOKS_IMG_FAMILY_FIXED, TOKS_IMG_LAYOUT_CHW,
+            TOKS_IMG_RESAMPLE_TORCH_U8_BILINEAR_AA,
+            80, 50, 224, 224, 256
+        },
+        {
+            "vit-explicit",
+            "{\"image_processor_type\":\"ViTImageProcessor\",\"size\":224,\"resample\":3}",
+            TOKS_IMG_FAMILY_FIXED, TOKS_IMG_LAYOUT_CHW,
+            TOKS_IMG_RESAMPLE_TORCH_U8_BICUBIC_AA,
+            80, 50, 224, 224, 256
         },
         {
             "siglip",
@@ -1000,11 +1044,19 @@ static void test_multi_families(void)
             free(xy);
         }
 
+        for (size_t j = 0; j < sizeof(refs) / sizeof(refs[0]); j++) {
+            if (strcmp(fams[i].name, refs[j].name) != 0) continue;
+            CHECK(crc32_ieee((const uint8_t *)fa, (size_t)need * sizeof(*fa)) == refs[j].fp32,
+                  "fam[%s] upstream FP32", fams[i].name);
+            CHECK(crc32_ieee((const uint8_t *)ba, (size_t)need * sizeof(*ba)) == refs[j].bf16,
+                  "fam[%s] upstream BF16", fams[i].name);
+            checked++;
+        }
         free(fa); free(fs); free(ba); free(bs);
         toks_img_unload(ca);
         toks_img_unload(cs);
     }
-
+    CHECK(checked == sizeof(refs) / sizeof(refs[0]), "all upstream references exercised");
     free(png80);
     free(png64);
 }
