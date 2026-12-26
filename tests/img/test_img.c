@@ -1000,6 +1000,21 @@ static void test_multi_families(void)
             80, 50, 48, 48, 9
         },
         {
+            "gemma3",
+            "{\"image_processor_type\":\"Gemma3ImageProcessor\",\"resample\":2,\"do_normalize\":false}",
+            TOKS_IMG_FAMILY_FIXED, TOKS_IMG_LAYOUT_CHW,
+            TOKS_IMG_RESAMPLE_TORCH_U8_BILINEAR_AA,
+            80, 50, 896, 896, 256
+        },
+        {
+            "gemma3_nested",
+            "{\"image_processor\":{\"image_processor_type\":\"Gemma3ImageProcessorFast\",\"resample\":2,\"do_normalize\":false,"
+            "\"size\":{\"height\":56,\"width\":56}},\"image_seq_length\":7}",
+            TOKS_IMG_FAMILY_FIXED, TOKS_IMG_LAYOUT_CHW,
+            TOKS_IMG_RESAMPLE_TORCH_U8_BILINEAR_AA,
+            80, 50, 56, 56, 7
+        },
+        {
             "gemma4",
             "{\"image_processor\":{\"do_convert_rgb\":true,\"do_normalize\":false,\"do_rescale\":true,"
             "\"do_resize\":true,\"image_mean\":[0.0,0.0,0.0],\"image_std\":[1.0,1.0,1.0],"
