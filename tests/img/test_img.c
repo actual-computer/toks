@@ -1018,7 +1018,8 @@ static void test_multi_families(void)
         },
         {
             "vit-explicit",
-            "{\"image_processor_type\":\"ViTImageProcessor\",\"size\":224,\"resample\":3}",
+            "{\"image_processor_type\":\"ViTImageProcessor\",\"size\":224,\"resample\":3,"
+            "\"image_mean\":[0.5,0.5,0.5],\"image_std\":[0.5,0.5,0.5]}",
             TOKS_IMG_FAMILY_FIXED, TOKS_IMG_LAYOUT_CHW,
             TOKS_IMG_RESAMPLE_TORCH_U8_BICUBIC_AA,
             80, 50, 224, 224, 256
