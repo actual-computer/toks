@@ -830,6 +830,36 @@ static void test_large_patch_output(const toks_img_ctx *automatic, const toks_im
     free(rgb);
 }
 
+static void test_norm_requirements(void)
+{
+    static const struct { const char *cfg, *missing; } cases[] = {
+        {"{\"size\":224}", "image_mean"},
+        {"{\"size\":224,\"image_std\":[1,1,1]}", "image_mean"},
+        {"{\"size\":224,\"image_mean\":[0,0,0],\"image_std\":null}", "image_std"},
+        {"{\"image_processor_type\":\"Qwen2VLImageProcessor\",\"image_mean\":[0,0,0]}", "image_std"},
+        {"{\"image_processor_type\":\"Glm5NextImageProcessor\"}", "image_mean"},
+        {"{\"image_processor\":{\"image_processor_type\":\"Gemma4ImageProcessor\",\"do_normalize\":true}}", "image_mean"},
+        {"{\"image_processor_type\":\"Nemotron\",\"norm_std\":[1,1,1]}", "norm_mean"},
+        {"{\"size\":224,\"do_normalize\":false}", NULL},
+        {"{\"image_processor_type\":\"Gemma4ImageProcessor\"}", NULL},
+        {"{\"size\":224,\"image_mean\":[0,0,0],\"image_std\":[1,1,1]}", NULL}
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        toks_img_ctx *ctx = NULL;
+        toks_img_diag diag = {0};
+        toks_img_load_opts opts = {sizeof(opts), TOKS_IMG_TIER_AUTO, 0, 0, &diag};
+        const char *cfg = cases[i].cfg;
+        int64_t rc = toks_img_load_mem(&ctx, cfg, strlen(cfg), &opts);
+        if (cases[i].missing) {
+            CHECK(rc == TOKS_IMG_E_FORMAT && !ctx && strstr(diag.what, cases[i].missing),
+                  "expected missing %s for %s: %s", cases[i].missing, cfg, diag.what);
+        } else {
+            CHECK(rc == 0 && ctx, "valid normalization for %s: %s", cfg, diag.what);
+        }
+        toks_img_unload(ctx);
+    }
+}
+
 static void test_nemotron_norm(void)
 {
     /* Keep the image at 32x32 to isolate normalization from interpolation. */
@@ -1095,6 +1125,7 @@ int main(void)
     test_abi_and_lut(ctx_auto);
     test_large_patch_output(ctx_auto, ctx_scalar, 616);
     test_png_gif_and_modes(ctx_auto, ctx_scalar);
+    test_norm_requirements();
     test_nemotron_norm();
     test_multi_families();
     test_guard_pages(ctx_auto);

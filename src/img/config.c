@@ -682,8 +682,12 @@ static int64_t parse_torch_norm_and_lut(const jdoc *doc, uint32_t cfg, toks_img_
     uint32_t std = jobj_get(doc, cfg, use_norm ? "norm_std" : "image_std");
     int has_mean = mean != JSON_NO_IDX && doc->nodes[mean].type != JT_NULL;
     int has_std = std != JSON_NO_IDX && doc->nodes[std].type != JT_NULL;
-    if (target && ctx->do_normalize && (!has_mean || !has_std)) {
-        return err_why(why, TOKS_IMG_E_FORMAT, "expected norm_mean/norm_std or image_mean/image_std");
+    if (ctx->do_normalize && (!has_mean || !has_std)) {
+        if (target && !use_norm && !has_mean && !has_std) {
+            return err_why(why, TOKS_IMG_E_FORMAT, "expected norm_mean/norm_std or image_mean/image_std");
+        }
+        if (!has_mean) return err_why(why, TOKS_IMG_E_FORMAT, use_norm ? "missing norm_mean" : "missing image_mean");
+        return err_why(why, TOKS_IMG_E_FORMAT, use_norm ? "missing norm_std" : "missing image_std");
     }
     if ((has_mean && !jnode_f64_vec3(doc, mean, 1, ctx->mean_d)) ||
         (has_std && !jnode_f64_vec3(doc, std, 1, ctx->std_d))) {
