@@ -67,6 +67,9 @@ directory containing one.
 
 - **Load / info**: `toks_img_load`, `toks_img_load_mem`, `toks_img_unload`, `toks_img_get_info`,
   `toks_img_version`, `toks_img_strerror`.
+  When normalization is enabled, supply both `image_mean` and `image_std`. For `TARGET_PATCHES`,
+  `norm_mean` and `norm_std` take precedence as a pair. Missing or null parameters return
+  `TOKS_IMG_E_FORMAT` at load time; the loader never infers identity normalization.
 - **Zero-decode inspect & geometry**: `toks_img_sniff` (container magic + header dimensions),
   `toks_img_geometry` (exact dimensions, padding, grid, token count, buffer sizes),
   `toks_img_inspect`, `toks_img_pos_ids` (2D patch coordinates).
