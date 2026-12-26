@@ -200,7 +200,7 @@ $(IMG_LIB): $(IMG_OBJS)
 $(IMG_SHLIB): $(IMG_OBJS)
 	$(CC) $(TFLAGS) $(SHFLAGS) $(HARDEN) -o $@ $(IMG_OBJS) $(IMG_LIBS)
 
-$(IMG_TEST_BIN): tests/img/test_img.c $(IMG_LIB)
+$(IMG_TEST_BIN): tests/img/test_img.c $(IMG_LIB) tests/img/model_crc.inc
 	@mkdir -p $(dir $@)
 	$(CC) $(TFLAGS) $(CTEST) $(HARDEN) $(IMG_CPPFLAGS) -o $@ $< $(IMG_LIB) $(IMG_LIBS) $(PAR_LIBS)
 
@@ -209,11 +209,21 @@ $(IMG_PNGF_BIN): tests/img/test_png_fast.c tests/img/png_exact.c src/img/dec_png
 	@mkdir -p $(dir $@)
 	$(CC) $(TFLAGS) $(CTEST) $(HARDEN) $(IMG_CPPFLAGS) -o $@ tests/img/test_png_fast.c tests/img/png_exact.c $(IMG_LIB) $(IMG_LIBS) $(PAR_LIBS)
 
-.PHONY: test-jpeg-fixtures
+.PHONY: test-jpeg-fixtures test-img-models test-img-parity test-img-exhaustive
+test-img-models:
+	python3 -E tests/img/image_models.py
+
+IMG_PY ?= python3
+test-img-parity test-img-exhaustive: test-img-models $(IMG_SHLIB)
+	@test -n "$(IMG_REFS)" && test -n "$(TOKS_FIXTURES)" || { echo "Set IMG_REFS and TOKS_FIXTURES (docs/image.md)"; exit 2; }
+	$(IMG_PY) tests/img/model_parity.py --lib $(IMG_SHLIB) --refs-dir "$(IMG_REFS)" \
+	    --configs-dir "$(TOKS_FIXTURES)/images/configs" --report $(BUILD_DIR)/$@$(if $(MODEL),-$(MODEL)).jsonl \
+	    $(if $(MODEL),--model "$(MODEL)") $(if $(filter test-img-exhaustive,$@),--corpus "$(TOKS_FIXTURES)/images" --everyday "$(TOKS_FIXTURES)/jpeg-everyday")
+
 test-jpeg-fixtures: $(IMG_SHLIB)
 	python3 -E tests/img/jpeg_fixtures.py --lib $(IMG_SHLIB)
 
-test-img: test-jpeg-fixtures $(IMG_TEST_BIN) $(IMG_PNGF_BIN)
+test-img: test-img-models test-jpeg-fixtures $(IMG_TEST_BIN) $(IMG_PNGF_BIN)
 	@echo "== $(IMG_TEST_BIN)"
 	@$(IMG_TEST_BIN)
 	@echo "== $(IMG_PNGF_BIN)"
@@ -243,7 +253,7 @@ TEST_SAYS  = @f=; for t in $(TEST_BINS); do echo "== $$t"; cat $$t.$(TEST_TIER).
 .PHONY: $(TEST_RUNS)
 # the audits of every test: asmcheck needs clang's cross assembler for arm64 and x86-64, so another isa runs size alone
 TEST_AUDITS := $(if $(filter arm64 x86_64,$(ISA)),asmcheck) size
-test: $(TEST_AUDITS) $(TEST_RUNS) $(if $(IMG_SRC_C),test-jpeg-fixtures)
+test: $(TEST_AUDITS) $(TEST_RUNS) $(if $(IMG_SRC_C),test-img-models test-jpeg-fixtures)
 	$(TEST_SAYS)
 
 $(TEST_RUNS): %.run: %

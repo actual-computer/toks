@@ -22,11 +22,15 @@ directory containing one.
 
 | Family (`TOKS_IMG_FAMILY_*`) | Resizer (`TOKS_IMG_RESAMPLE_*`) | Layout (`TOKS_IMG_LAYOUT_*`) | Example checkpoints |
 |---|---|---|---|
-| `NAVIT` | `PIL_BICUBIC` | `PATCH_CHW`: `[N][3][P][P]` | Kimi K3 / K3.1 |
+| `NAVIT` | `PIL_BICUBIC` | `PATCH_CHW`: `[N][3][P][P]` | Kimi K3, Kimi K3.1 |
 | `SMART_RESIZE` | `TORCH_U8_BICUBIC_AA` / `TORCH_U8_BILINEAR_AA` | `PATCH_MERGE2_TCHW`: `[N][3*T*P*P]` | Qwen2-VL, Qwen2.5-VL, Qwen3-VL, GLM-4.5V |
-| `SMART_RESIZE_PAD` | `TORCH_U8_BICUBIC_AA` | `PATCH_MERGE2_TCHW`: `[N][3*T*P*P]` | GLM-5.3 (`resize_mode: "pad"`) |
+| `SMART_RESIZE_PAD` | `TORCH_U8_BICUBIC_AA` | `PATCH_MERGE2_TCHW`: `[N][3*T*P*P]` | GLM-5.3 |
 | `TARGET_PATCHES` | `TORCH_F32_BICUBIC_AA` | `CHW`: `[3][H][W]` | Nemotron-VL |
 | `FIXED` | `TORCH_U8_*` / `PIL_*` | `CHW` or `PATCH_HWC_PAD` (`[max_patches][P*P*3]`) | Gemma 4, SigLIP, CLIP, ViT, Gemma 3 |
+
+GLM-5.3 uses `resize_mode: "pad"`. The checkpoint table, the two image fixture manifests and
+[the model inventory](../tests/img/image_models.py) must agree. A new checkpoint needs a reference
+processor, an offline FP32/BF16 checksum pair and at least one profiling input.
 
 ## Codecs and exactness
 
@@ -129,19 +133,49 @@ median of three runs, each taking the median of 11 iterations at 2160p or 21 at 
   processors, in addition to comparing native and scalar output. Kimi K3 and K3.1 share
   a reference, as do Qwen2-VL and Qwen2.5-VL. These checks run offline without Python ML packages.
 - For live comparisons use the `images/configs` fixtures, a runtime libwebp, and the pinned
-  snapshot files listed in `tests/img/parity_custom.py`. Reference environment: Python 3.12,
+  snapshot files listed in `tests/img/parity_custom.py` and `tests/img/parity_nemotron.py`.
+  Under `$IMG_REFS`, put the snapshots in `kimik3/`, `kimik31/`, `glm53/` and `nv/`, respectively.
+  No model weights or runtime downloads are needed. Reference environment: Python 3.12,
   torch 2.16.0, torchvision 0.29.2, transformers 5.25.1, Pillow 13.0.0 and NumPy. No model weights needed.
+  ```sh
+  export CONFIGS="$TOKS_FIXTURES/images/configs" REFS="$IMG_REFS"
+  make test-img-parity                       # all models, generated cases and config checks
+  make test-img-parity MODEL=nemotron        # explicitly partial diagnostic
+  make test-img-exhaustive                   # also images + jpeg-everyday (both required)
+  python3 tests/img/reference_crc.py --configs-dir "$CONFIGS" --refs-dir "$REFS" --check
+  ```
+  Set `IMG_PY` to the reference Python if needed. If macOS Make strips the WebP library path, use
+  `make test-img-parity IMG_PY="env DYLD_LIBRARY_PATH=$WEBP_DIR python3"` with `WEBP_DIR` set to
+  the directory containing `libwebp.7.dylib`. The exhaustive run requires `imagecodecs`
+  (tested with 2026.11.11) for arithmetic JPEGs if Pillow cannot decode them. It uses libjpeg's
+  independent decode only for the reference; toks always receives the original file. The pinned
+  12-bit JPEG must return `TOKS_IMG_E_UNSUPPORTED` and is not counted as a tensor match.
+
+  Both targets write JSONL under the build directory. Require a final summary and zero failures.
+  A full run uses 30 generated inputs per model (JPEG, PNG, GIF and WebP, including channel ramps,
+  transparency, interlace, high bit depth, constant colors and patch boundaries). Each model also
+  gets six missing/null/renamed normalization field checks and a non-default per-channel pair.
+  `--images DIR` on `tests/img/model_parity.py` adds user images. FP32 and BF16 comparisons are
+  bitwise on auto and scalar. Check `tier` in the report: auto can select scalar. A local Torch
+  build can disagree with the canonical arm64 Nemotron reference; this is reported as a failure,
+  not converted to a tolerance pass.
+
+  `tools/bench/img_bench.py` uses the same registry and snapshot loader (`--refs-dir`, replacing
+  `--kimi-dir`). Each cell checks fused FP32/BF16 before timing. The separate RGB8 path cannot
+  represent Nemotron's float intermediate. The historical `nemotron.json` uses legacy parameters;
+  both tools use the pinned NVIDIA V3 config instead. GLM-5.3 uses the original nested Flash config.
+  The other processors use the hash-checked config fixtures. The narrower tools are still useful:
   ```sh
   python3 tests/img/parity.py --lib "$LIB" --configs-dir "$CONFIGS" --fuzz 0
   python3 tests/img/parity_custom.py --lib "$LIB" --configs-dir "$CONFIGS" --refs-dir "$REFS"
-  python3 tests/img/reference_crc.py --configs-dir "$CONFIGS" --refs-dir "$REFS"
+  python3 tests/img/parity_nemotron.py --lib "$LIB" --refs-dir "$REFS/nv"
   ```
   The first command requires nine Transformers configs; use `--fuzz 50000` or `--bench` for extra runs.
   ViT and Gemma 3 use explicit RGB conversion for non-RGB inputs. Legacy untyped integer `size`
   without crop fields is interpreted as ViT (square, bilinear by default); use `size.shortest_edge`
   to request an aspect-preserving resize. The second command checks both Moonshot snapshots and
-  GLM-5.3-Flash, including the original nested config. The last prints the expected offline
-  checksums without loading libtoks_img. Never regenerate reference values from the library under test.
+  GLM-5.3-Flash, including the original nested config. The last checks NVIDIA V3. To inspect the offline table, run
+  `reference_crc.py` without `--check`. Never generate expected values from the library under test.
 
 Tiny JPEG regression fixtures live in `tests/img/fixtures/`. Both `make test` and `make test-img`
 check their decoded pixels and RGB8, BF16, and FP32 outputs on native and scalar paths.
