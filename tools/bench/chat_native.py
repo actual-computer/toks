@@ -3,7 +3,8 @@
 # dependencies = ["tokenizers==0.23.2", "transformers==5.18.0", "tiktoken==0.12.0"]
 # ///
 """tools/bench/chat_native.py: libtoks_chat's native formats (toks_chat_native) against the model repos' own
-python encoders, text and ids, over random conversations.
+python encoders, text and ids, over random conversations. --fmt k31=<K3.1 model dir> starts with nine fixed
+image, thinking and segment-boundary cases before random conversations.
 
     uv run tools/bench/chat_native.py --fmt dsv32=<encoding_dsv32.py>,<dir with tokenizer.json> \\
         --fmt dsv4=<encoding_dsv4.py>,<dir> --fmt dsv4_0731=<V4-Pro-0813 encoding_dsv4.py>,<dir> \\
@@ -15,7 +16,7 @@ The references:
                             [reasoning_effort=...]) from the repo's encoding/*.py; a top-level "tools" goes on the
                             leading system message (one inserted when there is none), as the repos' tests do. Ids:
                             tokenizers' Tokenizer.encode(text, add_special_tokens=False) on tokenizer.json.
-  k3                        the repo's TikTokenTokenizer (AutoTokenizer, trust_remote_code) apply_chat_template(
+  k3 / k31                  the repo's TikTokenTokenizer (AutoTokenizer, trust_remote_code) apply_chat_template(
                             messages, tools=..., tokenize=True / False, **the request's other members).
 A case the reference refuses must be refused by toks; a case toks refuses as unsupported counts as unsup.
 --keep writes every non-ok case (request, reference text / error) for replay with chat_run.
@@ -266,6 +267,27 @@ class DeepSeek:
         return text, self.tok.encode(text, add_special_tokens=False).ids
 
 
+def kimi_probes():
+    """Exercise K3.1's shared K3 format before random cases, including per-segment special-token policy."""
+    marker = "<|kimi_image_placeholder|>"
+    media = "<|media_begin|>image<|media_content|><|media_pad|><|media_end|>"
+    user = {"role": "user", "content": [{"type": "text", "text": "<|media_pad|>" + marker},
+                                       {"type": "image"}, {"type": "image_url"}]}
+    history = [{"role": "assistant", "reasoning_content": "why" + marker, "content": "answer"}, user]
+    return [
+        {"messages": [user]},  # omitted prompts leave literal placeholders alone
+        {"messages": [user], "image_prompts": [media, "two", "three"], "thinking_effort": "low"},
+        {"messages": history, "image_prompts": ["one", media, "", "four"], "thinking_effort": "high"},
+        {"messages": history, "image_prompts": [media, "two", "three"], "thinking": False, "thinking_effort": "medium"},
+        {"messages": [user], "image_prompts": None, "thinking_effort": None, "add_generation_prompt": False},
+        {"messages": [user], "image_prompts": [media, "two"]},
+        {"messages": [user], "image_prompts": [media, "two", "three", "four"]},
+        {"messages": [user], "thinking_effort": "medium"},  # advertised in the prompt, rejected by the encoder
+        {"messages": [{"role": "user", "content": [{"type": "text", "text": "hel"}, {"type": "text", "text": "lo"}]}],
+         "thinking_effort": "max"},
+    ]
+
+
 class Kimi:
     def __init__(self, d):
         from transformers import AutoTokenizer
@@ -288,7 +310,7 @@ def run(binp, fmt, path, tok=None):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--fmt", action="append", required=True, help="name=encoder.py,tokenizer_dir (k3=model_dir)")
+    ap.add_argument("--fmt", action="append", required=True, help="name=encoder.py,tokenizer_dir (k3 or k31=model_dir)")
     ap.add_argument("--n", type=int, default=500)
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--bin", default="build/macos-arm64/chat_run")
@@ -302,12 +324,14 @@ def main():
     fx = open(a.fixtures, "ab") if a.fixtures else None
     for spec in a.fmt:
         fmt, rest = spec.split("=", 1)
-        ref = Kimi(rest) if fmt == "k3" else DeepSeek(fmt, *rest.split(","))
+        family = "k3" if fmt == "k31" else fmt
+        ref = Kimi(rest) if family == "k3" else DeepSeek(fmt, *rest.split(","))
         r = random.Random(f"{a.seed}:{fmt}")
         tally = {"ok": 0, "ok_both_refuse": 0, "diff": 0, "ids": 0, "err": 0, "unsup": 0}
         nfx = 0
+        probes = kimi_probes() if fmt == "k31" else []
         for i in range(a.n):
-            req = rconv(r, fmt)
+            req = probes[i] if i < len(probes) else rconv(r, family)
             inp = tmp / "in.json"
             inp.write_text(json.dumps(req, ensure_ascii=False))
             try:

@@ -3,8 +3,8 @@
  *  - tests/data/chat/suite.txt (tools/bench/chat_fixtures.py): the jinja semantics suite, each case's render (or
  *    refusal) against jinja2 3.1.6's, and native-format requests against the model repos' own encoders: text, and
  *    the ids too when the format's tokenizer file is in the cache tools/ci/fetch_tokenizers.py fills
- *    ($TOKS_TOKENIZER_CACHE: dsv32, dsv4, dsv41flash; $TOKS_KIMI_DIR: tiktoken.model). Expected renders and ids are
- *    sha256 there.
+ *    ($TOKS_TOKENIZER_CACHE: dsv32, dsv4, dsv41flash; $TOKS_KIMI_DIR / $TOKS_KIMI31_DIR: tiktoken.model).
+ *    Expected renders and ids are sha256 there.
  *  - regressions: inputs that once read or wrote out of bounds, returned the wrong code, or depended on the host's
  *    locale.
  * Absent tokenizer files print SKIP and fail nothing.
@@ -40,7 +40,7 @@ static void sha_hex(const void *p, uint64_t n, char out[65])
 static char *render(const toks_chat *c, const char *req, size_t rn, int64_t now, int64_t *rc, size_t *n,
                     toks_chat_err *err)
 {
-    toks_chat_opts o = {now, 0};
+    toks_chat_opts o = {now, 0, NULL};
     int64_t k = toks_chat_render(c, req, rn, &o, NULL, 0, err);
     if (k < 0) { *rc = k; return NULL; }
     char *b = malloc((size_t)k + 1);
@@ -86,6 +86,13 @@ static void expect_code(const char *tmpl, const char *req, int64_t want)
 /* ---- regressions ---- */
 static void regressions(void)
 {
+    /* DeepSeek V4.1 builds its tool schema a key at a time. A mapping can override the positional dict,
+     * but not another keyword argument. */
+    expect_text("{{ dict({'x': 1}, **{k: 2}) }}", "{\"k\":\"x\"}", "{'x': 2}");
+    expect_text("{{ dict(a=1, **{'b': 2, 'c': 3}) }}", "{}", "{'a': 1, 'b': 2, 'c': 3}");
+    expect_code("{{ dict(a=1, **{'a': 2}) }}", "{}", TOKS_CHAT_E_TEMPLATE);
+    expect_code("{{ dict(**{1: 2}) }}", "{}", TOKS_CHAT_E_TEMPLATE);
+    expect_code("{{ dict(**[]) }}", "{}", TOKS_CHAT_E_TEMPLATE);
     /* %f past the 1100-byte format buffer: python prints all 1202 characters */
     expect_text("{{ ('%.900f' % x)|length }} {{ ('%.900f' % x)[:5] }}", "{\"x\": 1e300}", "1202 10000");
     /* a slice step near INT64_MAX once stepped the index past int64 and read far out of bounds */
@@ -195,24 +202,26 @@ static uint8_t *slurp(const char *p, size_t *n)
     return b;
 }
 
-typedef struct { const char *name; uint32_t id; const char *file; int kimi; toks_ctx *ctx; void *scr; int tried; } natfmt;
+typedef struct { const char *name; uint32_t id; const char *file; const char *kimi; toks_ctx *ctx; void *scr; int tried; } natfmt;
 static natfmt nats[] = {
-    {"dsv32", TOKS_CHAT_DSV32, "dsv32", 0, NULL, NULL, 0},
-    {"dsv4", TOKS_CHAT_DSV4, "dsv4", 0, NULL, NULL, 0},
-    {"dsv4_0731", TOKS_CHAT_DSV4_0731, "dsv4", 0, NULL, NULL, 0},
-    {"dsv41", TOKS_CHAT_DSV41, "dsv41flash", 0, NULL, NULL, 0},
-    {"k3", TOKS_CHAT_KIMI_K3, "tiktoken.model", 1, NULL, NULL, 0},
+    {"dsv32", TOKS_CHAT_DSV32, "dsv32", NULL, NULL, NULL, 0},
+    {"dsv4", TOKS_CHAT_DSV4, "dsv4", NULL, NULL, NULL, 0},
+    {"dsv4_0731", TOKS_CHAT_DSV4_0731, "dsv4", NULL, NULL, NULL, 0},
+    {"dsv41", TOKS_CHAT_DSV41, "dsv41flash", NULL, NULL, NULL, 0},
+    {"k3", TOKS_CHAT_KIMI_K3, "tiktoken.model", "kimik3", NULL, NULL, 0},
+    {"k31", TOKS_CHAT_KIMI_K3, "tiktoken.model", "kimik31", NULL, NULL, 0},
 };
 
 static toks_ctx *nat_ctx(natfmt *f, void **scr)
 {
     if (!f->tried) {
         f->tried = 1;
-        const char *dir = getenv(f->kimi ? "TOKS_KIMI_DIR" : "TOKS_TOKENIZER_CACHE");
+        const char *dir = getenv(!f->kimi ? "TOKS_TOKENIZER_CACHE" :
+                                 !strcmp(f->name, "k31") ? "TOKS_KIMI31_DIR" : "TOKS_KIMI_DIR");
         const char *home = getenv("HOME") ? getenv("HOME") : getenv("USERPROFILE");
         char path[1024];
         if (dir && *dir) snprintf(path, sizeof path, "%s/%s", dir, f->file);
-        else snprintf(path, sizeof path, "%s/.cache/toks/%s/%s", home ? home : ".", f->kimi ? "kimik3" : "tokenizers", f->file);
+        else snprintf(path, sizeof path, "%s/.cache/toks/%s/%s", home ? home : ".", f->kimi ? f->kimi : "tokenizers", f->file);
         if (toks_load(&f->ctx, path, NULL) != 0) {
             f->ctx = NULL;
             printf("native %s: SKIP the ids (%s not present)\n", f->name, path);

@@ -68,7 +68,13 @@ TOKS_CHAT_API int64_t toks_chat_native(toks_chat **out, uint32_t format, toks_ch
 static int64_t render_any(const toks_chat *c, const void *req, uint64_t len, const toks_chat_opts *opts, outbuf *o,
                           outbuf *segs, toks_chat_err *err)
 {
-    if (c->native) return chat_native_render(c, req, len, o, segs, err);
+    const toks_chat_images *im = opts ? opts->images : NULL;
+    if (im && ((!im->counts && im->n) || !im->token || !*im->token ||
+               (c->native == TOKS_CHAT_KIMI_K3 ? im->marker != NULL : !im->marker || !*im->marker))) {
+        if (err) { err->code = TOKS_E_ARG; snprintf(err->msg, sizeof err->msg, "invalid image expansion"); }
+        return TOKS_E_ARG;
+    }
+    if (c->native) return chat_native_render(c, req, len, o, segs, im, err);
     return chat_render(c, req, len, opts, o, err);
 }
 

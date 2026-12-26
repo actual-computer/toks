@@ -5,7 +5,7 @@
  *   TOKS_CHAT_DSV4        DeepSeek-V4    encoding/encoding_dsv4.py    encode_messages(), as released (Flash, Pro)
  *   TOKS_CHAT_DSV4_0731   DeepSeek-V4    the revision in V4-Flash-0731 / V4-Pro-0813 (reasoning_effort low/high/max)
  *   TOKS_CHAT_DSV41       DeepSeek-V4.1  encoding/encoding.py         encode_messages() (images become its placeholder)
- *   TOKS_CHAT_KIMI_K3     Kimi-K3        tokenization_kimi.py apply_chat_template() over encoding_k3.py's segments
+ *   TOKS_CHAT_KIMI_K3     Kimi-K3 / K3.1 tokenization_kimi.py apply_chat_template() over encoding_k3.py's segments
  *
  * Every error those functions raise (AssertionError, KeyError, TypeError, ...) is TOKS_CHAT_E_TEMPLATE here, named
  * as python names it; an input python accepts that toks does not follow is TOKS_E_UNSUPPORTED. Kimi-K3 renders
@@ -1104,7 +1104,7 @@ static void append_text(nst *s, const val *text)                     /* _append_
     if (!s->img) { seg(s, p, t.n, 0); return; }
     for (;;) {
         const uint8_t *h = NULL;
-        for (const uint8_t *q = p; q + pn <= e; q++) if (!memcmp(q, K_IMAGE, pn)) { h = q; break; }
+        for (const uint8_t *q = p; (size_t)(e - q) >= pn; q++) if (!memcmp(q, K_IMAGE, pn)) { h = q; break; }
         if (!h) { seg(s, p, (size_t)(e - p), 0); return; }
         seg(s, p, (size_t)(h - p), 0);
         val pr = next_prompt(s);
@@ -1374,23 +1374,12 @@ static void content_segs(nst *s, const val *msg)
     if (c.t == VT_STR) { append_text(s, &c); return; }
     if (c.t == VT_NONE) return;
     vlist *parts = iter_list(s, &c);
-    outbuf run = OB_TEMP;
+    /* _render_content_segments: each part is a separate BPE and placeholder-matching boundary. */
     for (uint32_t i = 0; i < parts->n; i++) {
         val ty = item(s, &parts->v[i], "type");
-        if (is_s(&ty, "text")) {
-            val t = item(s, &parts->v[i], "text");
-            py_str(s->r, &run, &t);
-            continue;
-        }
-        val rt = ob_take(s->r, &run);
-        run.n = 0;
-        append_text(s, &rt);
         if (is_s(&ty, "image") || is_s(&ty, "image_url")) { val pr = next_prompt(s); segv(s, &pr, 1); }
         else { val t = item(s, &parts->v[i], "text"); append_text(s, &t); }
     }
-    val rt = ob_take(s->r, &run);
-    ob_free(&run);
-    append_text(s, &rt);
 }
 static void end_msg(nst *s) { close_tag(s, "message"); segz(s, K_EOM, 1); }
 static void internal_msg(nst *s, const char *type, const char *body, const val *tail, const char *tail2)
@@ -1576,7 +1565,7 @@ static void k3_encode(nst *s, const val *req)
 }
 
 int64_t chat_native_render(const struct toks_chat *c, const uint8_t *req, uint64_t len, outbuf *out, outbuf *segs,
-                           toks_chat_err *err)
+                           const toks_chat_images *images, toks_chat_err *err)
 {
     rstate *r = calloc(1, sizeof *r);
     if (!r) return TOKS_E_NOMEM;
@@ -1604,9 +1593,16 @@ int64_t chat_native_render(const struct toks_chat *c, const uint8_t *req, uint64
         rc = jrc;
         goto done;
     }
+    if (images && c->native == TOKS_CHAT_KIMI_K3) {
+        if (has(&reqv, "image_prompts")) r_fail(r, TOKS_E_ARG, 0, "two sources of image prompts");
+        d_set(r, reqv.u.d, v_cstr("image_prompts"), v_list(chat_image_prompts(r, images)));
+    }
     nst s = {r, out, segs, c->native, 0, 0, 0, {0}, NULL, 0};
     if (c->native == TOKS_CHAT_KIMI_K3) k3_encode(&s, &reqv);
-    else ds_encode(&s, &reqv);
+    else {
+        ds_encode(&s, &reqv);
+        if (images) chat_expand_images(r, images);
+    }
 done:
     ar_free(&r->ar);
     free(r);

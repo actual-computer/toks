@@ -3,7 +3,7 @@
  *
  *   chat_run <template.jinja> <in.json> [--bench secs] [--now unix] [--tok tokenizer.json]
  *
- * <template.jinja> may name a native format instead: @dsv32 @dsv4 @dsv4_0731 @k3 @dsv41 (toks_chat_native).
+ * <template.jinja> may name a native format instead: @dsv32 @dsv4 @dsv4_0731 @k3 @k31 @dsv41 (toks_chat_native).
  * --tok: toks_chat_encode instead of toks_chat_render: prints the ids as a json list (and times that call).
  * in.json: {"vars": {...template variables...}, "now": unix} (tools/bench/chat_ref.py's golden input) or a bare
  * object of variables. Prints the render to stdout; with --bench, the median us per render on stderr as
@@ -80,7 +80,7 @@ int main(int argc, char **argv)
     }
     size_t tn = 0, in_n, vn;
     static const char *const natives[] = {"", "@dsv32", "@dsv4", "@dsv4_0731", "@k3", "@dsv41"};
-    uint32_t native = 0;
+    uint32_t native = !strcmp(argv[1], "@k31") ? TOKS_CHAT_KIMI_K3 : 0;
     for (uint32_t i = 1; i < 6; i++) if (!strcmp(argv[1], natives[i])) native = i;
     unsigned char *tmpl = native ? (unsigned char *)"" : slurp(argv[1], &tn), *in = slurp(argv[2], &in_n);
     const unsigned char *vars = vars_of(in, in_n, &vn, &now);
@@ -90,7 +90,7 @@ int main(int argc, char **argv)
     if (cold > 0 && !native) {
         double *cs = malloc(sizeof(double) * (size_t)cold), *rs = malloc(sizeof(double) * (size_t)cold);
         unsigned char *ob = malloc(1u << 20);
-        toks_chat_opts co = {now, 0};
+        toks_chat_opts co = {now, 0, NULL};
         for (int i = 0; i < cold; i++) {
             double a = now_us();
             if (toks_chat_compile(&c, tmpl, tn, &err)) { fprintf(stderr, "ERR %s\n", err.msg); return 2; }
@@ -107,7 +107,7 @@ int main(int argc, char **argv)
     }
     int64_t rc = native ? toks_chat_native(&c, native, &err) : toks_chat_compile(&c, tmpl, tn, &err);
     if (rc) { fprintf(stderr, "ERR %lld %s\n", (long long)rc, err.msg); return 2; }
-    toks_chat_opts o = {now, 0};
+    toks_chat_opts o = {now, 0, NULL};
     if (tok) {
         toks_ctx *ctx;
         if (toks_load(&ctx, tok, NULL) != 0) { fprintf(stderr, "ERR cannot load %s\n", tok); return 2; }

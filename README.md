@@ -383,6 +383,7 @@ takes contributors' changes into it with their authorship kept. How a change lan
 speed claim needs, the sign-off) is in [`CONTRIBUTING.md`](CONTRIBUTING.md). The docs sometimes cite a section of
 the project's internal contract as SPEC §n; the contract itself is not in this tree.
 
+- [`docs/chat.md`](docs/chat.md): experimental chat templates, native formats and image prompts (`make chat`)
 - [`docs/`](docs): kernel semantics, design decisions, the census, the speed tables and release reports
 - [`docs/machines.md`](docs/machines.md): the benchmark machines behind every receipt, by chipset, and the keys
   that name them in tables and logs

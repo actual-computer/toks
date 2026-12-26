@@ -839,11 +839,21 @@ static void eval_args(ex *e, const node *a, args *out, uint32_t line)
     out->np = 0;
     out->nk = 0;
     for (; a; a = a->next) {
-        if (a->flags == 1 || a->flags == 2) UNSUP(line, "*args / **kwargs in a call");
+        if (a->flags == 1) UNSUP(line, "*args in a call");
         val v = eval(e, a->a);
-        if (a->flags == 4) {
-            if (out->nk == 16) UNSUP(line, "more than 16 keyword arguments");
-            out->kn[out->nk] = a->s; out->kl[out->nk] = a->sn; out->kv[out->nk++] = v;
+        if (a->flags == 2 || a->flags == 4) {
+            if (a->flags == 2 && v.t != VT_DICT) FAIL(line, "TypeError: argument after ** must be a mapping");
+            const vdict *d = a->flags == 2 ? v.u.d : NULL;
+            for (uint32_t i = 0; i < (d ? d->n : 1u); i++) {
+                val key = d ? d->k[i] : v_str(a->s, a->sn);
+                if (key.t != VT_STR) FAIL(line, "TypeError: keywords must be strings");
+                for (uint32_t j = 0; j < out->nk; j++)
+                    if (out->kl[j] == key.n && !memcmp(out->kn[j], key.u.s, key.n))
+                        FAIL(line, "TypeError: multiple values for keyword argument");
+                if (out->nk == 16) UNSUP(line, "more than 16 keyword arguments");
+                out->kn[out->nk] = key.u.s; out->kl[out->nk] = key.n;
+                out->kv[out->nk++] = d ? d->v[i] : v;
+            }
         } else {
             if (out->np == 16) UNSUP(line, "more than 16 arguments");
             out->pos[out->np++] = v;
@@ -2453,6 +2463,7 @@ int64_t chat_render(const struct toks_chat *c, const uint8_t *req, uint64_t len,
     r->root = fr_new(r, NULL);
     ex e = {r, r->root};
     exec_body(&e, c->body);
+    if (opts && opts->images) chat_expand_images(r, opts->images);
 done:
     ar_free(&r->ar);
     free(r);

@@ -235,12 +235,16 @@ void chat_mark_folds(struct toks_chat *c);
 int builtin_filter(const uint8_t *s, uint32_t n);
 int builtin_test(const uint8_t *s, uint32_t n);
 
+/* images.c: expansion in the current render arena */
+void chat_expand_images(rstate *r, const toks_chat_images *im);
+vlist *chat_image_prompts(rstate *r, const toks_chat_images *im);
+
 /* render (eval.c) */
 int64_t chat_render(const struct toks_chat *c, const uint8_t *req, uint64_t len, const toks_chat_opts *opts,
                     outbuf *out, toks_chat_err *err);
 
 /* native.c: segs gets (start << 1 | special) per segment, uint64 each (kimi-k3; else nothing) */
 int64_t chat_native_render(const struct toks_chat *c, const uint8_t *req, uint64_t len, outbuf *out, outbuf *segs,
-                           toks_chat_err *err);
+                           const toks_chat_images *images, toks_chat_err *err);
 
 #endif

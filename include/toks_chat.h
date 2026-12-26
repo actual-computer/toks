@@ -25,7 +25,7 @@ extern "C" {
 #endif
 
 #define TOKS_CHAT_ABI_MAJOR 0
-#define TOKS_CHAT_ABI_MINOR 0
+#define TOKS_CHAT_ABI_MINOR 1
 
 #if defined(_WIN32)
 #  define TOKS_CHAT_API
@@ -46,10 +46,22 @@ typedef struct toks_chat_err {
     char     msg[256];    /* NUL-terminated reason: the feature refused, the syntax error, the raised message */
 } toks_chat_err;
 
+/* Optional still-image expansion. Pass one toks_img_geo.n_tokens per image, in prompt order.
+ * The checkpoint's processor, not the resize family, determines the strings. Each non-overlapping
+ * marker in the rendered bytes becomes prefix + token repeated counts[i] times + suffix. No rescanning.
+ * Kimi uses its own placeholder and inserts each expansion as a special-enabled image_prompts segment
+ * instead (marker must be NULL; do not also supply image_prompts). Strings are NUL-terminated UTF-8. */
+typedef struct toks_chat_images {
+    const char *marker, *prefix, *token, *suffix;  /* prefix and suffix may be NULL */
+    const uint64_t *counts;
+    uint32_t n;                                  /* 0 checks that the request contains no markers */
+} toks_chat_images;
+
 typedef struct toks_chat_opts {
     int64_t  now;         /* strftime_now's instant, unix seconds, formatted in UTC; 0: the clock, local time
                              (transformers' datetime.now()) */
     uint32_t flags;       /* 0 */
+    const toks_chat_images *images;   /* NULL: template output unchanged */
 } toks_chat_opts;
 
 /* compile a template (utf-8, len bytes). err may be NULL. */
@@ -67,7 +79,7 @@ TOKS_CHAT_API void    toks_chat_free(toks_chat *chat);     /* NULL-safe */
 #define TOKS_CHAT_DSV32       1u   /* DeepSeek-V3.2: encoding/encoding_dsv32.py */
 #define TOKS_CHAT_DSV4        2u   /* DeepSeek-V4 Flash / Pro: encoding/encoding_dsv4.py as released */
 #define TOKS_CHAT_DSV4_0731   3u   /* DeepSeek-V4-Flash-0731 / V4-Pro-0813: reasoning_effort low | high | max */
-#define TOKS_CHAT_KIMI_K3     4u   /* Kimi-K3: encoding_k3.py + tokenization_kimi.py */
+#define TOKS_CHAT_KIMI_K3     4u   /* Kimi-K3 / K3.1: encoding_k3.py + tokenization_kimi.py */
 #define TOKS_CHAT_DSV41       5u   /* DeepSeek-V4.1: encoding/encoding.py (an image block is its placeholder text) */
 TOKS_CHAT_API int64_t toks_chat_native(toks_chat **out, uint32_t format, toks_chat_err *err);
 

@@ -7902,3 +7902,21 @@ N k3 ok 9aaaed9ed86df3fdc1cc51a779ece36e5c86d778bf96139c93c96c7ea2ddfd90 e76766e
 {"messages": [{"role": "system", "content": ""}, {"role": "user", "content": "<|close|> \"quoted\""}]}
 N k3 ok 10104d5c9e98d05ea28df99a0014aa9dfeb4d9ae4ea71a764de7bfe9f6911a7f 2b8db5e732d385e905a1a37dbd53bf70cb5f54314ec5544b1c7dcec59268122b 338 706
 {"messages": [{"role": "user", "content": "<｜end▁of▁sentence｜>, True, <|open|>, True x ", "name": "None"}, {"role": "assistant", "content": "<｜User｜>\n{brace} <｜User｜> \\u00e9天气\nworld "}, {"role": "user", "content": "</think>, 天气\n\u001f"}, {"role": "assistant", "content": "{dsml_token} <|close|>", "reasoning_content": ""}, {"role": "user", "content": "x\n天气\n\u001f"}, {"role": "assistant", "content": "", "reasoning_content": "｜DSML｜{dsml_token} "}, {"role": "user", "content": ""}, {"role": "assistant", "content": "<|end_of_msg|>True, "}, {"role": "user", "content": "ß  nbsp <|open|> 1e-07, a\nb "}], "thinking_effort": "high", "response_format": {"type": "text"}}
+N k31 ok 6c1f8016096766d1565f4800788e60f8841a0ceb3a4b077b0d90e6fa4d8ea038 9989bf49959123729c92dfe64a22b70ff6418f69e4872b0e64ed9aa3d66ccfb8 117 156
+{"messages": [{"role": "user", "content": [{"type": "text", "text": "<|media_pad|><|kimi_image_placeholder|>"}, {"type": "image"}, {"type": "image_url"}]}]}
+N k31 ok 5e6c1e5ac0e0291ee5723fcc17c5a78ab746ed2efae7b81f26dbfc5aca200b08 63c25c0bc7785ad4e90206a03d6ec96dc4e7dd0461546647cd13d4f8768cd06a 102 284
+{"messages": [{"role": "user", "content": [{"type": "text", "text": "<|media_pad|><|kimi_image_placeholder|>"}, {"type": "image"}, {"type": "image_url"}]}], "image_prompts": ["<|media_begin|>image<|media_content|><|media_pad|><|media_end|>", "two", "three"], "thinking_effort": "low"}
+N k31 ok e9f50da6bc446dedde5c2136188fe0b3ee959444d00f9da2c000919b7e88ad2b e356e2e7625a5b9aa2692224301c6d6239c58b255583cc9d01bff6bff57cac62 127 386
+{"messages": [{"role": "assistant", "reasoning_content": "why<|kimi_image_placeholder|>", "content": "answer"}, {"role": "user", "content": [{"type": "text", "text": "<|media_pad|><|kimi_image_placeholder|>"}, {"type": "image"}, {"type": "image_url"}]}], "image_prompts": ["one", "<|media_begin|>image<|media_content|><|media_pad|><|media_end|>", "", "four"], "thinking_effort": "high"}
+N k31 ok cb76d7e64c652c8c450b5d7bee1073d457d05cde65a24832c657ef2944f3194f 181094f75bf23c8b478cb7abca3ddbc2e7b749f35d09463f364539d9f3c4815d 52 404
+{"messages": [{"role": "assistant", "reasoning_content": "why<|kimi_image_placeholder|>", "content": "answer"}, {"role": "user", "content": [{"type": "text", "text": "<|media_pad|><|kimi_image_placeholder|>"}, {"type": "image"}, {"type": "image_url"}]}], "image_prompts": ["<|media_begin|>image<|media_content|><|media_pad|><|media_end|>", "two", "three"], "thinking": false, "thinking_effort": "medium"}
+N k31 ok 56738597412c1661e425f7774ac2f95c66fc2ac4fd1717ad34873833f59a37ed 48d906382bf0928e9f3aeb92452d747f5c4b41c0fc0eaa5939b31a52908cf7b6 40 236
+{"messages": [{"role": "user", "content": [{"type": "text", "text": "<|media_pad|><|kimi_image_placeholder|>"}, {"type": "image"}, {"type": "image_url"}]}], "image_prompts": null, "thinking_effort": null, "add_generation_prompt": false}
+N k31 refuse - - 0 249
+{"messages": [{"role": "user", "content": [{"type": "text", "text": "<|media_pad|><|kimi_image_placeholder|>"}, {"type": "image"}, {"type": "image_url"}]}], "image_prompts": ["<|media_begin|>image<|media_content|><|media_pad|><|media_end|>", "two"]}
+N k31 refuse - - 0 266
+{"messages": [{"role": "user", "content": [{"type": "text", "text": "<|media_pad|><|kimi_image_placeholder|>"}, {"type": "image"}, {"type": "image_url"}]}], "image_prompts": ["<|media_begin|>image<|media_content|><|media_pad|><|media_end|>", "two", "three", "four"]}
+N k31 refuse - - 0 185
+{"messages": [{"role": "user", "content": [{"type": "text", "text": "<|media_pad|><|kimi_image_placeholder|>"}, {"type": "image"}, {"type": "image_url"}]}], "thinking_effort": "medium"}
+N k31 ok a468e3ae8f318b60756d4c737812f0ceff6a1e00beda4ae6aa9018c2e9fd181a fd46302506c55f4a2c043c67d73303196390bccccbf55858ce18408930571e4b 90 136
+{"messages": [{"role": "user", "content": [{"type": "text", "text": "hel"}, {"type": "text", "text": "lo"}]}], "thinking_effort": "max"}
