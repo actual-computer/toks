@@ -29,10 +29,11 @@ def main():
         "  caller-owned buffer (`toks_img_encode_f32`), plus compact RGB8 (`toks_img_encode_rgb`), bf16",
         "  (`toks_img_encode_bf16`), and the scalar C twin (`TOKS_IMG_TIER_SCALAR`).",
         "- **Comparator**: Hugging Face `transformers` (`torchvision.v2` fast backend, single-threaded",
-        "  `torch.set_num_threads(1)`) from `Image.open(io.BytesIO(bytes))`; Kimi K3.1 against Pillow + its",
-        "  checkpoint processor. Every cell verifies **0 differing IEEE-754 bits** between `libtoks_img`",
-        "  SIMD, `libtoks_img` scalar, separate-stage `decode + resize + patchify`, and the reference",
-        "  outside the timer.",
+        "  `torch.set_num_threads(1)`) from `Image.open(io.BytesIO(bytes))`; Kimi and Nemotron against their",
+        "  checkpoint processors. Every cell verifies **0 differing IEEE-754 bits** between `libtoks_img`",
+        "  SIMD, `libtoks_img` scalar and the reference",
+        "  outside the timer. Separate RGB8 stages are also checked except for float bicubic, where an",
+        "  intermediate byte image would discard precision; those rows are omitted from the stage table.",
         "- **Separate stages vs fused streaming**: `decode` (`toks_img_decode` + free), `resize`",
         "  (`toks_img_resize_rgb`), and `patch` (`toks_img_patchify_f32`) timed individually against",
         "  zero-frame-alloc streaming `toks_img_encode_f32`, alongside `write floor` (raw `memset` of the",
@@ -68,6 +69,8 @@ def main():
         lines.append("| id | model | input | decode ms | resize ms | patch ms | sum stages ms | fused ms | saved ms | write floor ms |")
         lines.append("|---|---|---|---:|---:|---:|---:|---:|---:|---:|")
         for r in doc["rows"]:
+            if r["sum_stages_ms"] is None:
+                continue
             lines.append(
                 f"| {r['model_id']} | {r['model']} | {r['input']} | {r['decode_ms']:.2f} | "
                 f"{r['resize_ms']:.2f} | {r['patch_ms']:.2f} | {r['sum_stages_ms']:.2f} | "

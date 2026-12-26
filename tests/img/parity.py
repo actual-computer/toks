@@ -264,17 +264,9 @@ def main():
 
     if not __debug__:
         ap.error("parity checks require assertions; disable Python optimization")
-    hf_models = [
-        ("Qwen2-VL",   "qwen2vl.json",  "Qwen2VLImageProcessor", [(1920, 1080, "JPEG")]),
-        ("Qwen2.5-VL", "qwen25vl.json", "Qwen2VLImageProcessor", [(1920, 1080, "JPEG"), (3840, 2160, "JPEG")]),
-        ("Qwen3-VL",   "qwen3vl.json",  "Qwen2VLImageProcessor", [(1920, 1080, "JPEG"), (3840, 2160, "JPEG")]),
-        ("GLM-4.5V",   "glm45v.json",   "Glm4vImageProcessor",   [(1920, 1080, "JPEG")]),
-        ("SigLIP-384", "siglip.json",   "SiglipImageProcessor",  [(1920, 1080, "JPEG"), (512, 512, "PNG")]),
-        ("CLIP-336",   "clip.json",     "CLIPImageProcessor",    [(1920, 1080, "JPEG")]),
-        ("Gemma-3",    "gemma3.json",   "Gemma3ImageProcessor",  [(1920, 1080, "JPEG")]),
-        ("Gemma-4",    "gemma4.json",   "Gemma4ImageProcessor",  [(1920, 1080, "JPEG"), (3840, 2160, "JPEG")]),
-        ("ViT-224",    "vit.json",      "ViTImageProcessor",     [(1920, 1080, "JPEG")]),
-    ]
+    from image_models import MODELS, SIZES
+    hf_models = [(m.label, m.key + ".json", m.processor, [SIZES[k] for k in m.profiles])
+                 for m in MODELS if m.processor not in ("kimi", "nvidia", "Glm5NextImageProcessor")]
     required = [os.path.join(args.configs_dir, fn) for _, fn, _, _ in hf_models]
     if args.kimi_dir is not None:
         required.extend(os.path.join(args.kimi_dir, fn) for fn in ("preprocessor_config.json", "media_utils.py"))

@@ -911,19 +911,10 @@ static void test_multi_families(void)
 {
     /* tests/img/reference_crc.py: upstream FP32 tensors and their BF16 casts.
      * K3 and K3.1 share a processor; Qwen2 and 2.5 share these image settings. */
-    static const struct { const char *name; uint32_t fp32, bf16; } refs[] = {
-        {"kimi",       0x68b3f120u, 0xd2e9ba12u},
-        {"qwen25vl",   0x248314c2u, 0xa6137ab6u},
-        {"qwen3vl",    0xeae069cbu, 0xdf071821u},
-        {"glm45v",     0x7288d048u, 0x462bc305u},
-        {"glm53",      0xa6805d37u, 0x04bb24acu},
-        {"vit-legacy", 0x1b76a203u, 0x012f98a7u},
-        {"siglip",     0x6c766179u, 0x5c481b44u},
-        {"clip_crop",  0x065ba341u, 0x66782118u},
-        {"gemma3",     0x53344fc0u, 0x2ece2d2au},
-        {"gemma4",     0xb3f409bcu, 0x8faecd9au},
+    static const struct { const char *model, *name; uint32_t fp32, bf16; } refs[] = {
+#include "model_crc.inc"
     };
-    size_t checked = 0;
+    unsigned checked[sizeof(refs) / sizeof(refs[0])] = {0};
     static const struct {
         const char *name;
         const char *json;
@@ -1115,15 +1106,6 @@ static void test_multi_families(void)
         CHECK(toks_img_encode_bf16(cs, png, plen, bs, (uint64_t)need, NULL) == need, "fam[%s] enc bf16 scalar", fams[i].name);
         CHECK(memcmp(ba, bs, (size_t)need * sizeof(uint16_t)) == 0, "fam[%s] bf16 SIMD == SCALAR", fams[i].name);
 
-        /* NVIDIA's processor on pix64, not a checksum of our scalar implementation.
-         * See parity_nemotron.py for the pinned source and input. */
-        if (strcmp(fams[i].name, "nemotron-v3") == 0) {
-            CHECK(crc32_ieee((const uint8_t *)fa, (size_t)need * sizeof(*fa)) == 0x265a0450u,
-                  "Nemotron-VL resized FP32 reference");
-            CHECK(crc32_ieee((const uint8_t *)ba, (size_t)need * sizeof(*ba)) == 0xd122eba9u,
-                  "Nemotron-VL resized BF16 reference");
-        }
-
         /* pos_ids check */
         int64_t npairs = toks_img_pos_ids(ca, &g, NULL, 0);
         if (g.layout == TOKS_IMG_LAYOUT_CHW) {
@@ -1144,16 +1126,18 @@ static void test_multi_families(void)
         for (size_t j = 0; j < sizeof(refs) / sizeof(refs[0]); j++) {
             if (strcmp(fams[i].name, refs[j].name) != 0) continue;
             CHECK(crc32_ieee((const uint8_t *)fa, (size_t)need * sizeof(*fa)) == refs[j].fp32,
-                  "fam[%s] upstream FP32", fams[i].name);
+                  "fam[%s] upstream FP32", refs[j].model);
             CHECK(crc32_ieee((const uint8_t *)ba, (size_t)need * sizeof(*ba)) == refs[j].bf16,
-                  "fam[%s] upstream BF16", fams[i].name);
-            checked++;
+                  "fam[%s] upstream BF16", refs[j].model);
+            checked[j]++;
         }
         free(fa); free(fs); free(ba); free(bs);
         toks_img_unload(ca);
         toks_img_unload(cs);
     }
-    CHECK(checked == sizeof(refs) / sizeof(refs[0]), "all upstream references exercised");
+    for (size_t j = 0; j < sizeof(refs) / sizeof(refs[0]); j++) {
+        CHECK(checked[j] == 1, "expected one upstream comparison for %s", refs[j].model);
+    }
     free(png80);
     free(png64);
 }
