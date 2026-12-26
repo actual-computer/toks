@@ -824,18 +824,20 @@ static int64_t parse_gemma4_cfg(const jdoc *doc, uint32_t cfg, toks_img_ctx *ctx
 
 enum fixed_kind { FIXED_UNTYPED, FIXED_VIT, FIXED_CLIP, FIXED_SIGLIP, FIXED_GEMMA3, FIXED_UNKNOWN };
 
-static enum fixed_kind fixed_processor(const jdoc *doc, uint32_t idx)
+/* Keep checkpoint names and explicit processor aliases in one mapping. */
+static enum fixed_kind fixed_processor(const jdoc *doc, uint32_t idx, int model_type)
 {
+    static const struct { enum fixed_kind kind; char model[8], name[24], fast[28], legacy[24]; } types[] = {
+        { FIXED_VIT,    "vit",    "ViTImageProcessor",    "ViTImageProcessorFast",    "ViTFeatureExtractor" },
+        { FIXED_CLIP,   "clip",   "CLIPImageProcessor",   "CLIPImageProcessorFast",   "CLIPFeatureExtractor" },
+        { FIXED_SIGLIP, "siglip", "SiglipImageProcessor", "SiglipImageProcessorFast", "" },
+        { FIXED_GEMMA3, "gemma3", "Gemma3ImageProcessor", "Gemma3ImageProcessorFast", "" }
+    };
     if (idx == JSON_NO_IDX) { return FIXED_UNTYPED; }
-    if (jnode_str_eq(doc, idx, "ViTImageProcessor") || jnode_str_eq(doc, idx, "ViTImageProcessorFast") ||
-        jnode_str_eq(doc, idx, "ViTFeatureExtractor")) { return FIXED_VIT; }
-    if (jnode_str_eq(doc, idx, "CLIPImageProcessor") || jnode_str_eq(doc, idx, "CLIPImageProcessorFast") ||
-        jnode_str_eq(doc, idx, "CLIPFeatureExtractor")) { return FIXED_CLIP; }
-    if (jnode_str_eq(doc, idx, "SiglipImageProcessor") || jnode_str_eq(doc, idx, "SiglipImageProcessorFast")) {
-        return FIXED_SIGLIP;
-    }
-    if (jnode_str_eq(doc, idx, "Gemma3ImageProcessor") || jnode_str_eq(doc, idx, "Gemma3ImageProcessorFast")) {
-        return FIXED_GEMMA3;
+    for (size_t i = 0; i < sizeof(types) / sizeof(types[0]); i++) {
+        if (model_type ? jnode_str_eq(doc, idx, types[i].model) :
+            jnode_str_eq(doc, idx, types[i].name) || jnode_str_eq(doc, idx, types[i].fast) ||
+            (types[i].legacy[0] && jnode_str_eq(doc, idx, types[i].legacy))) { return types[i].kind; }
     }
     return FIXED_UNKNOWN;
 }
@@ -934,7 +936,7 @@ static int64_t dispatch_image_cfg(const jdoc *doc, uint32_t cfg, const char *dir
                  (sz_idx != JSON_NO_IDX && doc->nodes[sz_idx].type == JT_OBJ &&
                   (jobj_get(doc, sz_idx, "shortest_edge") != JSON_NO_IDX ||
                    jobj_get(doc, sz_idx, "longest_edge") != JSON_NO_IDX));
-    enum fixed_kind kind = fixed_processor(doc, type_idx);
+    enum fixed_kind kind = fixed_processor(doc, type_idx, 0);
 
     if ((has_ipt && jstr_eq(doc, io, il, "Glm5NextImageProcessor")) || (is_pad && (has_ps || has_ms))) {
         rc = parse_smart_cfg(doc, cfg, 1, 0, ctx, why);
@@ -1119,19 +1121,6 @@ TOKS_IMG_API int64_t toks_img_load_mem(toks_img_ctx **out, const void *data, uin
     return load_config(out, data, len, opts, NULL);
 }
 
-static char *join_path(const char *dir, const char *leaf, char sep)
-{
-    size_t dl = strlen(dir), ll = strlen(leaf);
-    size_t add = (dl > 0u && dir[dl - 1u] != '/' && dir[dl - 1u] != '\\') ? 1u : 0u;
-    if (dl > SIZE_MAX - ll - add - 1u) { return NULL; }
-    char *p = (char *)malloc(dl + add + ll + 1u);
-    if (p == NULL) { return NULL; }
-    memcpy(p, dir, dl);
-    if (add != 0u) { p[dl] = sep; }
-    memcpy(p + dl + add, leaf, ll + 1u);
-    return p;
-}
-
 /* Returns 0 on read, 1 if directory (when allow_dir != 0), or negative TOKS_IMG_E_*. */
 static int64_t read_file_or_dir(const char *path, int allow_dir, uint8_t **out_buf, uint64_t *out_len)
 {
@@ -1180,6 +1169,21 @@ static int64_t read_file_or_dir(const char *path, int allow_dir, uint8_t **out_b
     return 0;
 }
 
+static int64_t read_member(const char *dir, const char *leaf, uint8_t **buf, uint64_t *len)
+{
+    size_t dl = strlen(dir), ll = strlen(leaf);
+    size_t add = (dl > 0u && dir[dl - 1u] != '/' && dir[dl - 1u] != '\\') ? 1u : 0u;
+    if (dl > SIZE_MAX - ll - add - 1u) { return TOKS_IMG_E_NOMEM; }
+    char *p = (char *)malloc(dl + add + ll + 1u);
+    if (p == NULL) { return TOKS_IMG_E_NOMEM; }
+    memcpy(p, dir, dl);
+    if (add != 0u) { p[dl] = TIMG_PATH_SEP; }
+    memcpy(p + dl + add, leaf, ll + 1u);
+    int64_t rc = read_file_or_dir(p, 0, buf, len);
+    free(p);
+    return rc;
+}
+
 /* Only a directory load may consult checkpoint metadata. Do not infer a
  * processor from the file name, crop flags, image size or normalization. */
 static int64_t fixed_model_type(const char *dir, enum fixed_kind *kind, const char **why)
@@ -1188,11 +1192,8 @@ static int64_t fixed_model_type(const char *dir, enum fixed_kind *kind, const ch
         return err_why(why, TOKS_IMG_E_UNSUPPORTED,
                        "ambiguous resize: supply image_processor_type or feature_extractor_type, or load a model directory");
     }
-    char *path = join_path(dir, "config.json", TIMG_PATH_SEP);
-    if (path == NULL) { return err_why(why, TOKS_IMG_E_NOMEM, "cannot allocate config.json path"); }
     uint8_t *buf = NULL; uint64_t len = 0u;
-    int64_t rc = read_file_or_dir(path, 0, &buf, &len);
-    free(path);
+    int64_t rc = read_member(dir, "config.json", &buf, &len);
     if (rc != 0) {
         return err_why(why, rc == TOKS_IMG_E_OPEN ? TOKS_IMG_E_UNSUPPORTED : rc,
                        "ambiguous resize: cannot read model_type from config.json");
@@ -1206,17 +1207,10 @@ static int64_t fixed_model_type(const char *dir, enum fixed_kind *kind, const ch
         return err_why(why, rc != 0 ? rc : TOKS_IMG_E_FORMAT, "invalid config.json");
     }
     uint32_t idx = jobj_get(&model, model.root, "model_type");
+    *kind = fixed_processor(&model, idx, 1);
     if (idx != JSON_NO_IDX && model.nodes[idx].type != JT_STR) {
         rc = err_why(why, TOKS_IMG_E_FORMAT, "invalid config.json model_type");
-    } else if (jnode_str_eq(&model, idx, "vit")) {
-        *kind = FIXED_VIT;
-    } else if (jnode_str_eq(&model, idx, "clip")) {
-        *kind = FIXED_CLIP;
-    } else if (jnode_str_eq(&model, idx, "siglip")) {
-        *kind = FIXED_SIGLIP;
-    } else if (jnode_str_eq(&model, idx, "gemma3")) {
-        *kind = FIXED_GEMMA3;
-    } else {
+    } else if (*kind == FIXED_UNTYPED || *kind == FIXED_UNKNOWN) {
         rc = err_why(why, TOKS_IMG_E_UNSUPPORTED, "ambiguous resize: missing or unsupported config.json model_type");
     }
     jdoc_free(&model);
@@ -1234,15 +1228,8 @@ TOKS_IMG_API int64_t toks_img_load(toks_img_ctx **out, const char *path, const t
     rc = read_file_or_dir(path, 1, &buf, &len);
     const char *dir = rc == 1 ? path : NULL;
     if (dir != NULL) {
-        static const char names[2][32] = { "preprocessor_config.json", "processor_config.json" };
-        rc = TOKS_IMG_E_OPEN;
-        for (size_t i = 0u; i < 2u; i++) {
-            char *p = join_path(path, names[i], TIMG_PATH_SEP);
-            if (p == NULL) { return fail_diag(opts, TOKS_IMG_E_NOMEM, "out of memory joining config path"); }
-            rc = read_file_or_dir(p, 0, &buf, &len);
-            free(p);
-            if (rc != TOKS_IMG_E_OPEN) { break; }
-        }
+        rc = read_member(dir, "preprocessor_config.json", &buf, &len);
+        if (rc == TOKS_IMG_E_OPEN) { rc = read_member(dir, "processor_config.json", &buf, &len); }
         if (rc == TOKS_IMG_E_OPEN) { why = "directory missing preprocessor_config.json or processor_config.json"; }
     }
     if (rc != 0) {
