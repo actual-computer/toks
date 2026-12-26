@@ -833,16 +833,16 @@ static void test_large_patch_output(const toks_img_ctx *automatic, const toks_im
 static void test_norm_requirements(void)
 {
     static const struct { const char *cfg, *missing; } cases[] = {
-        {"{\"size\":224}", "image_mean"},
-        {"{\"size\":224,\"image_std\":[1,1,1]}", "image_mean"},
-        {"{\"size\":224,\"image_mean\":[0,0,0],\"image_std\":null}", "image_std"},
+        {"{\"image_processor_type\":\"ViTImageProcessor\",\"size\":224}", "image_mean"},
+        {"{\"image_processor_type\":\"ViTImageProcessor\",\"size\":224,\"image_std\":[1,1,1]}", "image_mean"},
+        {"{\"image_processor_type\":\"ViTImageProcessor\",\"size\":224,\"image_mean\":[0,0,0],\"image_std\":null}", "image_std"},
         {"{\"image_processor_type\":\"Qwen2VLImageProcessor\",\"image_mean\":[0,0,0]}", "image_std"},
         {"{\"image_processor_type\":\"Glm5NextImageProcessor\"}", "image_mean"},
         {"{\"image_processor\":{\"image_processor_type\":\"Gemma4ImageProcessor\",\"do_normalize\":true}}", "image_mean"},
         {"{\"image_processor_type\":\"Nemotron\",\"norm_std\":[1,1,1]}", "norm_mean"},
-        {"{\"size\":224,\"do_normalize\":false}", NULL},
+        {"{\"image_processor_type\":\"ViTImageProcessor\",\"size\":224,\"do_normalize\":false}", NULL},
         {"{\"image_processor_type\":\"Gemma4ImageProcessor\"}", NULL},
-        {"{\"size\":224,\"image_mean\":[0,0,0],\"image_std\":[1,1,1]}", NULL}
+        {"{\"image_processor_type\":\"ViTImageProcessor\",\"size\":224,\"image_mean\":[0,0,0],\"image_std\":[1,1,1]}", NULL}
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         toks_img_ctx *ctx = NULL;
@@ -1010,7 +1010,7 @@ static void test_multi_families(void)
         },
         {
             "vit-legacy",
-            "{\"size\":224,\"do_normalize\":true,\"do_resize\":true,"
+            "{\"feature_extractor_type\":\"ViTFeatureExtractor\",\"size\":224,\"do_normalize\":true,\"do_resize\":true,"
             "\"image_mean\":[0.5,0.5,0.5],\"image_std\":[0.5,0.5,0.5]}",
             TOKS_IMG_FAMILY_FIXED, TOKS_IMG_LAYOUT_CHW,
             TOKS_IMG_RESAMPLE_TORCH_U8_BILINEAR_AA,

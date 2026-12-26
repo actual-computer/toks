@@ -18,7 +18,16 @@ normalization, and patch packing directly from a checkpoint's `preprocessor_conf
 ## Supported processor families (data-driven)
 
 `toks_img_load(path)` accepts `preprocessor_config.json`, `processor_config.json`, or a model
-directory containing one.
+directory containing one. For fixed-size processors, `image_processor_type` takes precedence over
+legacy `feature_extractor_type`. When neither is present and the size or filter is ambiguous,
+pass a **directory** so the loader can read `model_type` from `config.json` (`vit`, `clip`,
+`siglip` or `gemma3`). Loading a file or bytes never reads neighboring files. An unresolved
+resize returns `TOKS_IMG_E_UNSUPPORTED`; specify the processor or both an explicit size object
+(`height` and `width`, or `shortest_edge`) and `resample` instead.
+
+The `vit.json` fixture matches the parsed [Google ViT preprocessing config](https://huggingface.co/google/vit-base-patch16-224/blob/3f49326eb077187dfe1c2a2bb15fbd74e6ab91e3/preprocessor_config.json).
+It has no type. The [model config](https://huggingface.co/google/vit-base-patch16-224/blob/3f49326eb077187dfe1c2a2bb15fbd74e6ab91e3/config.json)
+identifies `vit`. Tests pair the hash-checked fixture with this metadata field, not a filename guess.
 
 | Family (`TOKS_IMG_FAMILY_*`) | Resizer (`TOKS_IMG_RESAMPLE_*`) | Layout (`TOKS_IMG_LAYOUT_*`) | Example checkpoints |
 |---|---|---|---|
@@ -137,9 +146,7 @@ median of three runs, each taking the median of 11 iterations at 2160p or 21 at 
   python3 tests/img/reference_crc.py --configs-dir "$CONFIGS" --refs-dir "$REFS"
   ```
   The first command requires nine Transformers configs; use `--fuzz 50000` or `--bench` for extra runs.
-  ViT and Gemma 3 use explicit RGB conversion for non-RGB inputs. Legacy untyped integer `size`
-  without crop fields is interpreted as ViT (square, bilinear by default); use `size.shortest_edge`
-  to request an aspect-preserving resize. The second command checks both Moonshot snapshots and
+  ViT and Gemma 3 use explicit RGB conversion for non-RGB inputs. The second command checks both Moonshot snapshots and
   GLM-5.3-Flash, including the original nested config. The last prints the expected offline
   checksums without loading libtoks_img. Never regenerate reference values from the library under test.
 

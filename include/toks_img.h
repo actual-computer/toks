@@ -213,7 +213,8 @@ typedef struct toks_img_raw {
 
 /* ---- loading & metadata ------------------------------------------------------------------------------ */
 
-/* path: a preprocessor_config.json, a processor_config.json, or a model directory holding one of them. */
+/* path: a preprocessor_config.json, a processor_config.json, or a model directory holding one of them.
+ * Only directory loads consult config.json for model_type when fixed resize defaults are ambiguous. */
 TOKS_IMG_API int64_t     toks_img_load(toks_img_ctx **out, const char *path, const toks_img_load_opts *opts);
 TOKS_IMG_API int64_t     toks_img_load_mem(toks_img_ctx **out, const void *data, uint64_t len,
                                            const toks_img_load_opts *opts);

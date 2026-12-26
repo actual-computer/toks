@@ -822,22 +822,47 @@ static int64_t parse_gemma4_cfg(const jdoc *doc, uint32_t cfg, toks_img_ctx *ctx
     return 0;
 }
 
-static int64_t parse_fixed_cfg(const jdoc *doc, uint32_t cfg, uint32_t type_idx,
-                               toks_img_ctx *ctx, const char **why)
+enum fixed_kind { FIXED_UNTYPED, FIXED_VIT, FIXED_CLIP, FIXED_SIGLIP, FIXED_GEMMA3, FIXED_UNKNOWN };
+
+static enum fixed_kind fixed_processor(const jdoc *doc, uint32_t idx)
+{
+    if (idx == JSON_NO_IDX) { return FIXED_UNTYPED; }
+    if (jnode_str_eq(doc, idx, "ViTImageProcessor") || jnode_str_eq(doc, idx, "ViTImageProcessorFast") ||
+        jnode_str_eq(doc, idx, "ViTFeatureExtractor")) { return FIXED_VIT; }
+    if (jnode_str_eq(doc, idx, "CLIPImageProcessor") || jnode_str_eq(doc, idx, "CLIPImageProcessorFast") ||
+        jnode_str_eq(doc, idx, "CLIPFeatureExtractor")) { return FIXED_CLIP; }
+    if (jnode_str_eq(doc, idx, "SiglipImageProcessor") || jnode_str_eq(doc, idx, "SiglipImageProcessorFast")) {
+        return FIXED_SIGLIP;
+    }
+    if (jnode_str_eq(doc, idx, "Gemma3ImageProcessor") || jnode_str_eq(doc, idx, "Gemma3ImageProcessorFast")) {
+        return FIXED_GEMMA3;
+    }
+    return FIXED_UNKNOWN;
+}
+
+static int64_t fixed_model_type(const char *dir, enum fixed_kind *kind, const char **why);
+
+static int64_t parse_fixed_cfg(const jdoc *doc, uint32_t cfg, enum fixed_kind kind,
+                               const char *dir, toks_img_ctx *ctx, const char **why)
 {
     ctx->family = TOKS_IMG_FAMILY_FIXED; ctx->layout = TOKS_IMG_LAYOUT_CHW;
     int64_t rc = parse_resample_and_grid(doc, cfg, 2, 14u, 0u, ctx, why);
     if (rc != 0) { return rc; }
 
-    /* Legacy ViT configs omit the processor name and use a scalar square size.
-     * CLIP instead sizes the short edge before cropping. */
+    /* A scalar size means square for ViT but shortest edge for CLIP.
+     * Even with explicit dimensions their default filters differ. */
     uint32_t sz_idx = jobj_get(doc, cfg, "size");
-    int vit = type_idx != JSON_NO_IDX
-        ? jstr_starts_with(doc, doc->nodes[type_idx].str_off, doc->nodes[type_idx].str_len, "ViT")
-        : sz_idx != JSON_NO_IDX && doc->nodes[sz_idx].type == JT_INT &&
-          jobj_get(doc, cfg, "crop_size") == JSON_NO_IDX && jobj_get(doc, cfg, "do_center_crop") == JSON_NO_IDX;
     uint32_t filter = jobj_get(doc, cfg, "resample");
-    if (vit && (filter == JSON_NO_IDX || doc->nodes[filter].type == JT_NULL)) {
+    int default_filter = filter == JSON_NO_IDX || doc->nodes[filter].type == JT_NULL;
+    if (kind == FIXED_UNKNOWN) {
+        return err_why(why, TOKS_IMG_E_UNSUPPORTED, "unknown fixed image processor type");
+    }
+    if (kind == FIXED_UNTYPED && (default_filter || (sz_idx != JSON_NO_IDX && doc->nodes[sz_idx].type == JT_INT))) {
+        rc = fixed_model_type(dir, &kind, why);
+        if (rc != 0) { return rc; }
+    }
+    int square = kind == FIXED_VIT || kind == FIXED_GEMMA3;
+    if (square && default_filter) {
         ctx->resample = TOKS_IMG_RESAMPLE_TORCH_U8_BILINEAR_AA;
     }
     if (sz_idx != JSON_NO_IDX && doc->nodes[sz_idx].type != JT_NULL) {
@@ -847,7 +872,7 @@ static int64_t parse_fixed_cfg(const jdoc *doc, uint32_t cfg, uint32_t type_idx,
             if (!jnode_u32_range(doc, sz_idx, 1u, (uint32_t)INT32_MAX, &side)) {
                 return err_why(why, TOKS_IMG_E_FORMAT, "size must be a positive integer");
             }
-            if (vit) { ctx->fixed_h = ctx->fixed_w = side; }
+            if (square) { ctx->fixed_h = ctx->fixed_w = side; }
             else { ctx->shortest_edge = side; }
         } else if (st == JT_OBJ) {
             uint32_t se_idx = jobj_get(doc, sz_idx, "shortest_edge");
@@ -861,15 +886,15 @@ static int64_t parse_fixed_cfg(const jdoc *doc, uint32_t cfg, uint32_t type_idx,
                 return err_why(why, TOKS_IMG_E_FORMAT, "size.shortest_edge must be a positive integer");
             }
         } else { return err_why(why, TOKS_IMG_E_FORMAT, "size must be an integer or JSON object"); }
-    } else if (type_idx != JSON_NO_IDX && doc->nodes[type_idx].type == JT_STR) {
-        uint32_t to = doc->nodes[type_idx].str_off, tl = doc->nodes[type_idx].str_len;
-        if (jstr_starts_with(doc, to, tl, "CLIP"))        { ctx->shortest_edge = 224u; }
-        else if (jstr_starts_with(doc, to, tl, "Gemma3")) { ctx->fixed_h = ctx->fixed_w = 896u; }
-        else                                              { ctx->fixed_h = ctx->fixed_w = 224u; }
+    } else if (kind == FIXED_CLIP) {
+        ctx->shortest_edge = 224u;
+    } else if (kind != FIXED_UNTYPED) {
+        ctx->fixed_h = ctx->fixed_w = kind == FIXED_GEMMA3 ? 896u : 224u;
     } else { return err_why(why, TOKS_IMG_E_UNSUPPORTED, "fixed image processor config missing size"); }
 
-    if ((rc = jnode_opt_bool(doc, cfg, "do_center_crop", 0u, &ctx->do_center_crop, why)) != 0) { return rc; }
-
+    uint32_t crop_default = kind == FIXED_CLIP ? 1u : 0u;
+    if ((rc = jnode_opt_bool(doc, cfg, "do_center_crop", crop_default, &ctx->do_center_crop, why)) != 0) { return rc; }
+    if (kind == FIXED_CLIP && ctx->do_center_crop) { ctx->crop_h = ctx->crop_w = 224u; }
     uint32_t crop_idx = jobj_get(doc, cfg, "crop_size");
     if (crop_idx != JSON_NO_IDX && doc->nodes[crop_idx].type != JT_NULL) {
         uint8_t ct = doc->nodes[crop_idx].type;
@@ -882,11 +907,12 @@ static int64_t parse_fixed_cfg(const jdoc *doc, uint32_t cfg, uint32_t type_idx,
     return 0;
 }
 
-static int64_t dispatch_image_cfg(const jdoc *doc, uint32_t cfg, toks_img_ctx *ctx, const char **why)
+static int64_t dispatch_image_cfg(const jdoc *doc, uint32_t cfg, const char *dir, toks_img_ctx *ctx, const char **why)
 {
     uint32_t ipt_idx = JSON_NO_IDX, fet_idx = JSON_NO_IDX;
     int64_t rc;
-    if ((rc = jnode_opt_str(doc, cfg, "image_processor_type", &ipt_idx, why)) != 0 ||
+    if ((rc = jnode_opt_str(doc, cfg, "image_processor_type", &ipt_idx, why)) != 0) { return rc; }
+    if (ipt_idx == JSON_NO_IDX &&
         (rc = jnode_opt_str(doc, cfg, "feature_extractor_type", &fet_idx, why)) != 0) { return rc; }
     int has_ipt = (ipt_idx != JSON_NO_IDX);
     uint32_t io = has_ipt ? doc->nodes[ipt_idx].str_off : 0u, il = has_ipt ? doc->nodes[ipt_idx].str_len : 0u;
@@ -908,12 +934,7 @@ static int64_t dispatch_image_cfg(const jdoc *doc, uint32_t cfg, toks_img_ctx *c
                  (sz_idx != JSON_NO_IDX && doc->nodes[sz_idx].type == JT_OBJ &&
                   (jobj_get(doc, sz_idx, "shortest_edge") != JSON_NO_IDX ||
                    jobj_get(doc, sz_idx, "longest_edge") != JSON_NO_IDX));
-    int is_fixed = 0;
-    if (type_idx != JSON_NO_IDX) {
-        uint32_t to = doc->nodes[type_idx].str_off, tl = doc->nodes[type_idx].str_len;
-        is_fixed = jstr_starts_with(doc, to, tl, "Siglip") || jstr_starts_with(doc, to, tl, "CLIP") ||
-                   jstr_starts_with(doc, to, tl, "ViT")    || jstr_starts_with(doc, to, tl, "Gemma3");
-    }
+    enum fixed_kind kind = fixed_processor(doc, type_idx);
 
     if ((has_ipt && jstr_eq(doc, io, il, "Glm5NextImageProcessor")) || (is_pad && (has_ps || has_ms))) {
         rc = parse_smart_cfg(doc, cfg, 1, 0, ctx, why);
@@ -928,8 +949,8 @@ static int64_t dispatch_image_cfg(const jdoc *doc, uint32_t cfg, toks_img_ctx *c
                (jobj_get(doc, cfg, "max_soft_tokens") != JSON_NO_IDX &&
                 jobj_get(doc, cfg, "pooling_kernel_size") != JSON_NO_IDX)) {
         rc = parse_gemma4_cfg(doc, cfg, ctx, why);
-    } else if (is_fixed || (sz_idx != JSON_NO_IDX && doc->nodes[sz_idx].type != JT_NULL)) {
-        rc = parse_fixed_cfg(doc, cfg, type_idx, ctx, why);
+    } else if (kind != FIXED_UNTYPED || (sz_idx != JSON_NO_IDX && doc->nodes[sz_idx].type != JT_NULL)) {
+        rc = parse_fixed_cfg(doc, cfg, kind, dir, ctx, why);
     } else {
         return err_why(why, TOKS_IMG_E_UNSUPPORTED, "unsupported image processor config");
     }
@@ -1029,8 +1050,8 @@ static void init_simd_norm(toks_img_ctx *ctx)
 #endif
 }
 
-TOKS_IMG_API int64_t toks_img_load_mem(toks_img_ctx **out, const void *data, uint64_t len,
-                                       const toks_img_load_opts *opts)
+static int64_t load_config(toks_img_ctx **out, const void *data, uint64_t len,
+                           const toks_img_load_opts *opts, const char *dir)
 {
     int64_t rc = check_load_opts(out, opts);
     if (rc != 0)                         { return rc; }
@@ -1062,7 +1083,7 @@ TOKS_IMG_API int64_t toks_img_load_mem(toks_img_ctx **out, const void *data, uin
     const char *why = "invalid config";
     uint32_t cfg_obj = (ip != JSON_NO_IDX && doc.nodes[ip].type == JT_OBJ) ? ip : doc.root;
     rc = (mcfg != JSON_NO_IDX) ? parse_navit_cfg(&doc, mcfg, ctx, &why)
-                               : dispatch_image_cfg(&doc, cfg_obj, ctx, &why);
+                               : dispatch_image_cfg(&doc, cfg_obj, dir, ctx, &why);
     jdoc_free(&doc);
     if (rc != 0) { free(ctx); return fail_diag(opts, rc, why); }
 
@@ -1091,6 +1112,12 @@ TOKS_IMG_API int64_t toks_img_load_mem(toks_img_ctx **out, const void *data, uin
 }
 
 /* ---- filesystem loader & public metadata ------------------------------------------------------------- */
+
+TOKS_IMG_API int64_t toks_img_load_mem(toks_img_ctx **out, const void *data, uint64_t len,
+                                       const toks_img_load_opts *opts)
+{
+    return load_config(out, data, len, opts, NULL);
+}
 
 static char *join_path(const char *dir, const char *leaf, char sep)
 {
@@ -1153,6 +1180,49 @@ static int64_t read_file_or_dir(const char *path, int allow_dir, uint8_t **out_b
     return 0;
 }
 
+/* Only a directory load may consult checkpoint metadata. Do not infer a
+ * processor from the file name, crop flags, image size or normalization. */
+static int64_t fixed_model_type(const char *dir, enum fixed_kind *kind, const char **why)
+{
+    if (dir == NULL) {
+        return err_why(why, TOKS_IMG_E_UNSUPPORTED,
+                       "ambiguous resize: supply image_processor_type or feature_extractor_type, or load a model directory");
+    }
+    char *path = join_path(dir, "config.json", TIMG_PATH_SEP);
+    if (path == NULL) { return err_why(why, TOKS_IMG_E_NOMEM, "cannot allocate config.json path"); }
+    uint8_t *buf = NULL; uint64_t len = 0u;
+    int64_t rc = read_file_or_dir(path, 0, &buf, &len);
+    free(path);
+    if (rc != 0) {
+        return err_why(why, rc == TOKS_IMG_E_OPEN ? TOKS_IMG_E_UNSUPPORTED : rc,
+                       "ambiguous resize: cannot read model_type from config.json");
+    }
+    if (len == 0u) { return err_why(why, TOKS_IMG_E_FORMAT, "empty config.json"); }
+    jdoc model;
+    rc = json_parse(buf, len, &model);
+    free(buf);
+    if (rc != 0 || model.root == JSON_NO_IDX || model.nodes[model.root].type != JT_OBJ) {
+        jdoc_free(&model);
+        return err_why(why, rc != 0 ? rc : TOKS_IMG_E_FORMAT, "invalid config.json");
+    }
+    uint32_t idx = jobj_get(&model, model.root, "model_type");
+    if (idx != JSON_NO_IDX && model.nodes[idx].type != JT_STR) {
+        rc = err_why(why, TOKS_IMG_E_FORMAT, "invalid config.json model_type");
+    } else if (jnode_str_eq(&model, idx, "vit")) {
+        *kind = FIXED_VIT;
+    } else if (jnode_str_eq(&model, idx, "clip")) {
+        *kind = FIXED_CLIP;
+    } else if (jnode_str_eq(&model, idx, "siglip")) {
+        *kind = FIXED_SIGLIP;
+    } else if (jnode_str_eq(&model, idx, "gemma3")) {
+        *kind = FIXED_GEMMA3;
+    } else {
+        rc = err_why(why, TOKS_IMG_E_UNSUPPORTED, "ambiguous resize: missing or unsupported config.json model_type");
+    }
+    jdoc_free(&model);
+    return rc;
+}
+
 TOKS_IMG_API int64_t toks_img_load(toks_img_ctx **out, const char *path, const toks_img_load_opts *opts)
 {
     int64_t rc = check_load_opts(out, opts);
@@ -1162,7 +1232,8 @@ TOKS_IMG_API int64_t toks_img_load(toks_img_ctx **out, const char *path, const t
     uint8_t *buf = NULL; uint64_t len = 0u;
     const char *why = "could not open or read config file";
     rc = read_file_or_dir(path, 1, &buf, &len);
-    if (rc == 1) {
+    const char *dir = rc == 1 ? path : NULL;
+    if (dir != NULL) {
         static const char names[2][32] = { "preprocessor_config.json", "processor_config.json" };
         rc = TOKS_IMG_E_OPEN;
         for (size_t i = 0u; i < 2u; i++) {
@@ -1180,7 +1251,7 @@ TOKS_IMG_API int64_t toks_img_load(toks_img_ctx **out, const char *path, const t
         return fail_diag(opts, rc, why);
     }
 
-    rc = (len == 0u) ? toks_img_load_mem(out, "", 0u, opts) : toks_img_load_mem(out, buf, len, opts);
+    rc = len == 0u ? fail_diag(opts, TOKS_IMG_E_FORMAT, "empty config JSON") : load_config(out, buf, len, opts, dir);
     free(buf);
     return rc;
 }

@@ -46,6 +46,7 @@ sys.path.insert(0, str(REPO / "tests/img"))
 sys.path.insert(0, str(REPO / "tools/corpora"))
 from image_corpus import MANIFEST, SETS, manifest_path, verify
 from parity import ToksImgGeo, ToksImgRaw, bind_lib
+from vit_checkpoint import vit_checkpoint
 
 FORMATS = ("png", "jpeg", "gif", "webp")
 STREAMED = ("png", "jpeg")
@@ -190,9 +191,13 @@ def compare(calls, rounds, seed, min_ns=0):
             "base_ns": median(t[0] for t in times), "paired_ns": times, "output": outputs[0]}
 
 
-def load_ctx(lib, path):
+def load_ctx(lib, path, model=None):
     ctx = C.c_void_p()
-    rc = lib.toks_img_load(C.byref(ctx), os.fsencode(path), None)
+    if model == "vit":
+        with vit_checkpoint(path.read_bytes()) as directory:
+            rc = lib.toks_img_load(C.byref(ctx), os.fsencode(directory), None)
+    else:
+        rc = lib.toks_img_load(C.byref(ctx), os.fsencode(path), None)
     if rc:
         raise RuntimeError(f"{path} returned {rc} at load")
     return ctx
@@ -264,8 +269,8 @@ def main():
                   libraries=[{"file": str(p), "sha256": sha(p.read_bytes())} for p in paths])
     results = []
     with ExitStack() as stack:
-        def pair(path):
-            made = {i: load_ctx(libs[i], path) for i in order}   # contexts too: their tables' addresses matter
+        def pair(path, model=None):
+            made = {i: load_ctx(libs[i], path, model) for i in order}   # contexts too: their tables' addresses matter
             ctxs = [made[0], made[1]]
             for lib, ctx in zip(libs, ctxs):
                 stack.callback(lib.toks_img_unload, ctx)
@@ -274,7 +279,9 @@ def main():
         models = {}
         if args.tokenize:
             corpus = json.loads(MANIFEST.read_bytes())
-            models = {Path(m["path"]).stem: pair(args.fixtures / MANIFEST.stem / m["path"]) for m in corpus["models"]}
+            for m in corpus["models"]:
+                path = args.fixtures / MANIFEST.stem / m["path"]
+                models[path.stem] = pair(path, path.stem)
         with args.out.open("x", buffering=1) as output:
             print(json.dumps(header), file=output)
             for name, root, image in cases_in:

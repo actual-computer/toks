@@ -13,7 +13,7 @@ import time
 
 import numpy as np
 
-from img_regression import MANIFEST, bind_lib, prepare, sha
+from img_regression import MANIFEST, bind_lib, load_ctx, prepare, sha
 from image_corpus import verify_stream
 
 
@@ -153,10 +153,7 @@ def main():
             with ExitStack() as stack:
                 contexts = []
                 for lib in libs:
-                    ctx = C.c_void_p()
-                    rc = lib.toks_img_load(C.byref(ctx), os.fsencode(configs[model or "kimik31"]), None)
-                    if rc:
-                        raise RuntimeError(f"cannot load {model} ({rc})")
+                    ctx = load_ctx(lib, configs[model or "kimik31"], model)
                     stack.callback(lib.toks_img_unload, ctx)
                     contexts.append(ctx)
                 comparable, checks = make_cases(libs, contexts, images, kind)

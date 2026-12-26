@@ -27,6 +27,7 @@ import zlib
 import numpy as np
 from PIL import Image
 
+from vit_checkpoint import vit_checkpoint
 from img_abi import (ToksImgDiag, ToksImgGeo, ToksImgHead, ToksImgInfo,
                      ToksImgLoadOpts, ToksImgRaw, bind_lib, load_ctx_pair)
 
@@ -117,11 +118,7 @@ def build_corpus():
     return out
 
 
-def verify_hf(lib, name, cfg_path, cls_name, transformers_mod, corpus, bench_sizes=None):
-    import torch
-
-    with open(cfg_path, encoding="utf-8") as f:
-        cfg = json.load(f)
+def hf_processor(cfg, cls_name, transformers_mod):
     sub = cfg["image_processor"] if isinstance(cfg.get("image_processor"), dict) else cfg
     kw = {k: v for k, v in sub.items() if k not in ("image_processor_type", "feature_extractor_type", "processor_class")}
     # ViT and Gemma 3 expect RGB inputs but leave conversion unset. Ask HF
@@ -137,9 +134,20 @@ def verify_hf(lib, name, cfg_path, cls_name, transformers_mod, corpus, bench_siz
         kw["size"] = sz
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        proc = getattr(transformers_mod, cls_name).from_dict(kw)
+        return getattr(transformers_mod, cls_name).from_dict(kw)
 
-    ca, cs, info = load_ctx_pair(lib, cfg_path)
+
+def verify_hf(lib, name, cfg_path, cls_name, transformers_mod, corpus, bench_sizes=None):
+    import torch
+
+    if cls_name == "ViTImageProcessor":
+        with open(cfg_path, "rb") as f, vit_checkpoint(f.read()) as directory:
+            proc = transformers_mod.AutoImageProcessor.from_pretrained(directory, local_files_only=True, do_convert_rgb=True)
+            ca, cs, info = load_ctx_pair(lib, directory)
+    else:
+        with open(cfg_path, encoding="utf-8") as f:
+            proc = hf_processor(json.load(f), cls_name, transformers_mod)
+        ca, cs, info = load_ctx_pair(lib, cfg_path)
     if not info.codecs & 8 and any(blob.startswith(b"RIFF") for _, blob in corpus):
         raise RuntimeError(f"{name}: full parity requires runtime libwebp (codec unavailable)")
     worst = 0.0
