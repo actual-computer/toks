@@ -222,6 +222,7 @@ test-img-parity test-img-exhaustive: test-img-models $(IMG_SHLIB)
 
 test-jpeg-fixtures: $(IMG_SHLIB)
 	python3 -E tests/img/jpeg_fixtures.py --lib $(IMG_SHLIB)
+	python3 -E tests/img/test_processor_identity.py --lib $(IMG_SHLIB)
 
 test-img: test-img-models test-jpeg-fixtures $(IMG_TEST_BIN) $(IMG_PNGF_BIN)
 	@echo "== $(IMG_TEST_BIN)"

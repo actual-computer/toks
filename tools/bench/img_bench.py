@@ -98,10 +98,11 @@ def bind_extra(lib):
         f.argtypes, f.restype = at, rt
 
 
-def measure_cell(lib, model_id, model_label, config, ref_fn, w, h, fmt, blob):
+def measure_cell(lib, model_id, model, config, ref_fn, w, h, fmt, blob):
     import torch
 
-    ca, cs, info = parity.load_ctx_pair(lib, config, is_mem=True)
+    from image_reference import load_model_pair
+    ca, cs, info = load_model_pair(lib, model, config)
     geo, got_simd = parity.encode_checked(lib, ca, cs, blob)
     pixels = ref_fn(blob)
     want = pixels.numpy().reshape(-1)
@@ -173,7 +174,7 @@ def measure_cell(lib, model_id, model_label, config, ref_fn, w, h, fmt, blob):
     return {
         "model_id": model_id,
         "config_sha256": hashlib.sha256(config).hexdigest(),
-        "model": model_label,
+        "model": model.label,
         "input": f"{w}x{h} {fmt}",
         "w": w, "h": h, "fmt": fmt,
         "blob_bytes": len(blob),
@@ -239,7 +240,7 @@ def main():
         for profile in model.profiles:
             size = SIZES[profile]
             wid = f"{model.key}-{profile}"
-            row = measure_cell(lib, wid, model.label, config, reference, *size, fixtures[size])
+            row = measure_cell(lib, wid, model, config, reference, *size, fixtures[size])
             rows.append(row)
             print(f"  {wid}: {row['simd_f32_ms']:.2f} ms vs reference {row['hf_ms']:.2f} ms", flush=True)
 

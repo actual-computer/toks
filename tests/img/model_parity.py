@@ -14,7 +14,7 @@ import torch
 import transformers
 
 from image_models import MODELS, ROOT
-from image_reference import process, references
+from image_reference import load_model_pair, process, references
 from img_abi import ToksImgDiag, ToksImgLoadOpts, bind_lib, load_ctx_pair
 from parity import build_corpus, encode_checked, make_photo
 
@@ -69,6 +69,10 @@ def check_refusal(lib, ca, cs, blob):
 def check_config(lib, data, model, proc):
     # Remove each half of the actual checkpoint pair independently, including
     # nested processors. Explicitly enable Gemma 4 normalization for this test.
+    # Mutations use the memory API. Keep identity explicit so the loader
+    # reaches normalization validation rather than refusing the bare size.
+    if model.key == "vit":
+        data = json.dumps(dict(json.loads(data), image_processor_type=model.processor)).encode()
     for suffix in ("mean", "std"):
         for mutation in ("remove", "null", "rename"):
             cfg = json.loads(data)
@@ -227,7 +231,7 @@ def main():
                               pillow=PIL.__version__, platform=platform.machine(),
                               library=hashlib.sha256(Path(args.lib).read_bytes()).hexdigest())), file=report)
         for model, data, proc in refs:
-            ca, cs, info = load_ctx_pair(lib, data, is_mem=True)
+            ca, cs, info = load_model_pair(lib, model, data)
             rows = []
             try:
                 if not info.codecs & 8:
