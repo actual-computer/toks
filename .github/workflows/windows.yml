@@ -5,7 +5,9 @@
 # the asm tiers built, a suite that checked nothing, a SKIP that names a critical target. Never a speed number: the
 # runner is shared and unpinned (speed receipts come only from the benchmark machines, SPEC §11). Runs on every master
 # push that is not docs only, on the PRs that touch what is Windows-specific (the platform layer, the x86_64 asm,
-# tools/win, tools/ci, the Makefile, the test harness's asm and guard pages, this file), daily on master, and by hand.
+# libtoks_img and its tests, tools/win, tools/ci, the Makefile, the test harness's asm and guard pages, this file),
+# daily on master, and by hand. libtoks_img (src/img) is built and tested here too: test_img and test_png_fast in
+# test.cmd, then the JPEG fixtures through toks_img.dll and both dlls' imports (Windows' own alone).
 # A PR's paths are read by the changes job (tools/ci/changes.sh, the same script as test.yml's), not by a filter in
 # `on:`, so the job reports on every PR (skipped is success) and can become a required check as it is.
 # Actions are pinned by commit.
@@ -58,7 +60,7 @@ jobs:
     if: ${{ !cancelled() && needs.changes.outputs.windows != 'false' }}
     # build.cmd compiles one file at a time and each tier's test.cmd runs one suite at a time
     runs-on: blacksmith-2vcpu-windows-2025
-    timeout-minutes: 15
+    timeout-minutes: 25
     defaults:
       run:
         shell: pwsh
@@ -133,10 +135,10 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           # the avx2 kernels the Windows build ships, each assembled and wired in (build.cmd's kernels line)
           $k = "$((Select-String -Path build\ci\build.log -Pattern '^kernels:' | Select-Object -First 1).Line) "
-          $miss = 'K1_AVX2', 'K3_CL100K_AVX2', 'K3_DSV3_AVX2', 'K3_O200K_AVX2', 'K5_AVX2', 'K6_AVX2', 'K7_SPM_AVX2' |
+          $miss = 'K1_AVX2', 'K3_CL100K_AVX2', 'K3_DSC_AVX2', 'K3_DSV3_AVX2', 'K3_O200K_AVX2', 'K5_AVX2', 'K6_AVX2', 'K7_SPM_AVX2' |
               Where-Object { $k -notmatch " -DTOKS_HAVE_${_}=1 " }
           if ($miss) { "build.cmd built no $($miss -join ', ')"; exit 1 }
-          'avx2 kernels built: K1, K3 cl100k / dsv3 / o200k, K5, K6, K7 spm'
+          'avx2 kernels built: K1, K3 cl100k / dsc / dsv3 / o200k, K5, K6, K7 spm'
 
       - name: test (tools\win\test.cmd, native and scalar)
         timeout-minutes: 10
@@ -145,6 +147,14 @@ jobs:
       - name: suites
         if: (success() || failure()) && steps.build.outcome == 'success'
         run: python tools/ci/suites.py build\ci\native.log build\ci\scalar.log
+
+      - name: libtoks_img (the JPEG fixtures through toks_img.dll; the dlls' imports)
+        if: (success() || failure()) && steps.build.outcome == 'success'
+        run: |
+          python -E tests/img/jpeg_fixtures.py --lib build\windows-x86_64\toks_img.dll
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tools/win/imports.py build\windows-x86_64\toks.dll build\windows-x86_64\toks_img.dll
+          exit $LASTEXITCODE
 
       - name: logs
         if: ${{ !cancelled() }}

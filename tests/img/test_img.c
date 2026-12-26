@@ -22,6 +22,9 @@
 #  include <pthread.h>
 #  include <sys/mman.h>
 #  include <unistd.h>
+#else                       /* windows: the same guard pages (VirtualProtect) and threads (CreateThread) */
+#  define WIN32_LEAN_AND_MEAN
+#  include <windows.h>
 #endif
 
 #include "toks_img.h"
@@ -89,6 +92,52 @@ static uint32_t crc32_ieee(const uint8_t *p, size_t n)
         }
     }
     return c ^ 0xFFFFFFFFu;
+}
+
+/* An odd-sized baseline luminance ramp (libjpeg-turbo reference), and a
+ * lossless predictor-4 scan with differences of +/-1. Keep the default
+ * test independent of an installed codec and of the working directory. */
+static void test_jpeg_pixels(const toks_img_ctx *ctx)
+{
+    static const uint8_t baseline[] = {
+        0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01,
+        0x00, 0x01, 0x00, 0x00, 0xff, 0xdb, 0x00, 0x43, 0x00, 0x05, 0x03, 0x04, 0x04, 0x04, 0x03, 0x05,
+        0x04, 0x04, 0x04, 0x05, 0x05, 0x05, 0x06, 0x07, 0x0c, 0x08, 0x07, 0x07, 0x07, 0x07, 0x0f, 0x0b,
+        0x0b, 0x09, 0x0c, 0x11, 0x0f, 0x12, 0x12, 0x11, 0x0f, 0x11, 0x11, 0x13, 0x16, 0x1c, 0x17, 0x13,
+        0x14, 0x1a, 0x15, 0x11, 0x11, 0x18, 0x21, 0x18, 0x1a, 0x1d, 0x1d, 0x1f, 0x1f, 0x1f, 0x13, 0x17,
+        0x22, 0x24, 0x22, 0x1e, 0x24, 0x1c, 0x1e, 0x1f, 0x1e, 0xff, 0xc0, 0x00, 0x0b, 0x08, 0x00, 0x09,
+        0x00, 0x11, 0x01, 0x01, 0x11, 0x00, 0xff, 0xc4, 0x00, 0x15, 0x00, 0x01, 0x01, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x06, 0x07, 0xff, 0xc4, 0x00,
+        0x1c, 0x10, 0x00, 0x02, 0x01, 0x05, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x06, 0xa1, 0x07, 0x17, 0x23, 0x32, 0x42, 0x63, 0xff, 0xda, 0x00, 0x08, 0x01,
+        0x01, 0x00, 0x00, 0x3f, 0x00, 0x96, 0xaa, 0x53, 0xbd, 0x30, 0x41, 0x5a, 0x54, 0xa7, 0x7a, 0x60,
+        0x81, 0x95, 0xbb, 0xf0, 0x80, 0xfa, 0xa7, 0x05, 0x69, 0x53, 0x81, 0x91, 0xff, 0xd9,
+    };
+    static const uint8_t lossless[] = {
+        0xff, 0xd8, 0xff, 0xc3, 0x00, 0x0b, 0x08, 0x00, 0x03, 0x00, 0x04, 0x01, 0x01, 0x11, 0x00, 0xff,
+        0xc4, 0x00, 0x14, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x01, 0xff, 0xda, 0x00, 0x08, 0x01, 0x01, 0x00, 0x04, 0x00, 0x00, 0x41,
+        0x14, 0x45, 0xff, 0xd9,
+    };
+    static const struct {
+        const uint8_t *jpeg;
+        size_t len;
+        uint32_t w, h, crc;
+    } cases[] = {
+        {baseline, sizeof baseline, 17, 9, 0xd70feab8u},
+        {lossless, sizeof lossless, 4, 3, 0x77c4449fu}
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        toks_img_raw raw;
+        int64_t rc = toks_img_decode(ctx, cases[i].jpeg, cases[i].len, &raw);
+        CHECK(rc == 0, "JPEG %zu decode returned %lld", i, (long long)rc);
+        if (rc != 0) continue;
+        int shape_ok = raw.w == cases[i].w && raw.h == cases[i].h && raw.mode == TOKS_IMG_MODE_L;
+        CHECK(shape_ok && raw.format == TOKS_IMG_FMT_JPEG && raw.pix != NULL, "JPEG %zu metadata", i);
+        if (shape_ok && raw.pix != NULL)
+            CHECK(crc32_ieee(raw.pix, (size_t)raw.w * raw.h) == cases[i].crc, "JPEG %zu pixels", i);
+        toks_img_raw_free(&raw);
+    }
 }
 
 static uint32_t adler32_calc(const uint8_t *p, size_t n)
@@ -476,6 +525,7 @@ static void test_png_gif_and_modes(const toks_img_ctx *ctx_auto, const toks_img_
         uint32_t shapes[][4] = {
             {31, 23, 19, 17},   /* downscale */
             {15, 13, 41, 37},   /* upscale */
+            {1, 13, 41, 17},    /* repeat a single source column */
             {19, 19, 19, 19},   /* same size */
             {3, 350, 2, 120},   /* very tall: h > 100 * w (vertical-first!) */
         };
@@ -532,7 +582,6 @@ static void test_png_gif_and_modes(const toks_img_ctx *ctx_auto, const toks_img_
 
 /* ---- TI-5: Guard-page & deterministic corrupt-container fuzzing -------------------------------------- */
 
-#if !defined(_WIN32)
 typedef struct guard_buf {
     uint8_t *map;
     size_t   map_len;
@@ -542,15 +591,29 @@ typedef struct guard_buf {
 /* Places [ptr, ptr + n) flush against a PROT_NONE guard page (at_end=1: after; at_end=0: before). */
 static guard_buf guard_alloc(size_t n, int at_end)
 {
+#if defined(_WIN32)
+    SYSTEM_INFO si;
+    GetSystemInfo(&si);
+    size_t pg = (size_t)si.dwPageSize;
+#else
     size_t pg = (size_t)sysconf(_SC_PAGESIZE);
+#endif
     size_t data_pages = (n + pg - 1u) / pg;
     if (data_pages == 0) { data_pages = 1; }
     size_t total = (data_pages + 2u) * pg;
+#if defined(_WIN32)
+    uint8_t *m = (uint8_t *)VirtualAlloc(NULL, total, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+    guard_buf g = {m, total, NULL};
+    DWORD old;
+    if (m == NULL || !VirtualProtect(m, pg, PAGE_NOACCESS, &old) ||
+        !VirtualProtect(m + (data_pages + 1u) * pg, pg, PAGE_NOACCESS, &old)) { g.map = NULL; return g; }
+#else
     uint8_t *m = (uint8_t *)mmap(NULL, total, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
     guard_buf g = {m, total, NULL};
     if (m == MAP_FAILED) { g.map = NULL; return g; }
     mprotect(m, pg, PROT_NONE);
     mprotect(m + (data_pages + 1u) * pg, pg, PROT_NONE);
+#endif
     uint8_t *rw = m + pg;
     g.ptr = at_end ? (rw + data_pages * pg - n) : rw;
     return g;
@@ -558,7 +621,11 @@ static guard_buf guard_alloc(size_t n, int at_end)
 
 static void guard_free(guard_buf g)
 {
+#if defined(_WIN32)
+    if (g.map) { VirtualFree(g.map, 0, MEM_RELEASE); }
+#else
     if (g.map) { munmap(g.map, g.map_len); }
+#endif
 }
 
 static void test_guard_pages(const toks_img_ctx *ctx)
@@ -592,7 +659,6 @@ static void test_guard_pages(const toks_img_ctx *ctx)
     free(png);
     free(pix);
 }
-#endif
 
 static uint64_t xorshift64(uint64_t *s)
 {
@@ -659,7 +725,6 @@ static void test_hostile_fuzz(const toks_img_ctx *ctx)
 
 /* ---- TI-6: Concurrent multi-thread stress on shared immutable toks_img_ctx --------------------------- */
 
-#if !defined(_WIN32)
 typedef struct thr_arg {
     const toks_img_ctx *ctx;
     const uint8_t      *png;
@@ -669,7 +734,11 @@ typedef struct thr_arg {
     int                 ok;
 } thr_arg;
 
+#if defined(_WIN32)
+static DWORD WINAPI worker_fn(LPVOID p)
+#else
 static void *worker_fn(void *p)
+#endif
 {
     thr_arg *a = (thr_arg *)p;
     float *buf = (float *)malloc((size_t)a->want_elems * sizeof(float));
@@ -682,7 +751,7 @@ static void *worker_fn(void *p)
         }
     }
     free(buf);
-    return NULL;
+    return 0;
 }
 
 static void test_threads(const toks_img_ctx *ctx)
@@ -697,22 +766,146 @@ static void test_threads(const toks_img_ctx *ctx)
     float *want = (float *)malloc((size_t)need * sizeof(float));
     CHECK(toks_img_encode_f32(ctx, png, plen, want, (uint64_t)need, NULL) == need, "thr ref");
 
+#if defined(_WIN32)
+    HANDLE th[8];
+#else
     pthread_t th[8];
+#endif
     thr_arg args[8];
     for (int i = 0; i < 8; i++) {
         args[i] = (thr_arg){ctx, png, plen, want, (uint64_t)need, 0};
+#if defined(_WIN32)
+        th[i] = CreateThread(NULL, 0, worker_fn, &args[i], 0, NULL);
+        CHECK(th[i] != NULL, "CreateThread %d", i);
+    }
+    for (int i = 0; i < 8; i++) {
+        if (th[i] != NULL) { WaitForSingleObject(th[i], INFINITE); CloseHandle(th[i]); }
+#else
         CHECK(pthread_create(&th[i], NULL, worker_fn, &args[i]) == 0, "pthread_create %d", i);
     }
     for (int i = 0; i < 8; i++) {
         pthread_join(th[i], NULL);
+#endif
         CHECK(args[i].ok == 1, "thread %d exact", i);
     }
     free(want);
     free(png);
 }
-#endif
 
 /* ---- Multi-family offline tests: Qwen2.5-VL, Qwen3-VL, GLM-4.5V, GLM-5.3, Nemotron, SigLIP, CLIP, Gemma 4 */
+
+/* Exercise both the aligned streaming write and the unaligned output fallback on
+ * a patch tensor large enough to cross the non-temporal store threshold. */
+static void test_large_patch_output(const toks_img_ctx *automatic, const toks_img_ctx *scalar, uint32_t side)
+{
+    toks_img_geo g;
+    int64_t rc = toks_img_geometry(automatic, side, side, &g);
+    CHECK(rc == 0, "large patch geometry");
+    if (rc != 0) return;
+    size_t bytes = (size_t)g.tensor_elems * sizeof(float);
+    CHECK(bytes >= (4u << 20), "exercise large output store path");
+    uint8_t *rgb = malloc((size_t)g.rgb_bytes);
+    float *reference = malloc(bytes);
+    uint8_t *allocation = malloc(bytes + 128u);
+    CHECK(rgb && reference && allocation, "large patch buffers");
+    if (rgb && reference && allocation) {
+        uint64_t seed = 12345;
+        for (size_t i = 0; i < (size_t)g.rgb_bytes; i++)
+            rgb[i] = (uint8_t)xorshift64(&seed);
+        uint64_t stride = 3u * (uint64_t)g.padded_w;
+        rc = toks_img_patchify_f32(scalar, &g, rgb, stride, reference, g.tensor_elems);
+        CHECK(rc == (int64_t)g.tensor_elems, "large patch scalar output");
+        uintptr_t aligned = ((uintptr_t)allocation + 64u) & ~(uintptr_t)63u;
+        for (unsigned offset = 0; offset < 32; offset += sizeof(float)) {
+            uint8_t *dst = (uint8_t *)(aligned + offset);
+            memset(allocation, 0xa5, bytes + 128u);
+            rc = toks_img_patchify_f32(automatic, &g, rgb, stride, (float *)(void *)dst, g.tensor_elems);
+            CHECK(rc == (int64_t)g.tensor_elems && memcmp(dst, reference, bytes) == 0,
+                  "large patch output offset=%u", offset);
+            CHECK(dst[-1] == 0xa5 && dst[bytes] == 0xa5, "large patch bounds offset=%u", offset);
+        }
+    }
+    free(allocation);
+    free(reference);
+    free(rgb);
+}
+
+static void test_norm_requirements(void)
+{
+    static const struct { const char *cfg, *missing; } cases[] = {
+        {"{\"size\":224}", "image_mean"},
+        {"{\"size\":224,\"image_std\":[1,1,1]}", "image_mean"},
+        {"{\"size\":224,\"image_mean\":[0,0,0],\"image_std\":null}", "image_std"},
+        {"{\"image_processor_type\":\"Qwen2VLImageProcessor\",\"image_mean\":[0,0,0]}", "image_std"},
+        {"{\"image_processor_type\":\"Glm5NextImageProcessor\"}", "image_mean"},
+        {"{\"image_processor\":{\"image_processor_type\":\"Gemma4ImageProcessor\",\"do_normalize\":true}}", "image_mean"},
+        {"{\"image_processor_type\":\"Nemotron\",\"norm_std\":[1,1,1]}", "norm_mean"},
+        {"{\"size\":224,\"do_normalize\":false}", NULL},
+        {"{\"image_processor_type\":\"Gemma4ImageProcessor\"}", NULL},
+        {"{\"size\":224,\"image_mean\":[0,0,0],\"image_std\":[1,1,1]}", NULL}
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        toks_img_ctx *ctx = NULL;
+        toks_img_diag diag = {0};
+        toks_img_load_opts opts = {sizeof(opts), TOKS_IMG_TIER_AUTO, 0, 0, &diag};
+        const char *cfg = cases[i].cfg;
+        int64_t rc = toks_img_load_mem(&ctx, cfg, strlen(cfg), &opts);
+        if (cases[i].missing) {
+            CHECK(rc == TOKS_IMG_E_FORMAT && !ctx && strstr(diag.what, cases[i].missing),
+                  "expected missing %s for %s: %s", cases[i].missing, cfg, diag.what);
+        } else {
+            CHECK(rc == 0 && ctx, "valid normalization for %s: %s", cfg, diag.what);
+        }
+        toks_img_unload(ctx);
+    }
+}
+
+static void test_nemotron_norm(void)
+{
+    /* Keep the image at 32x32 to isolate normalization from interpolation. */
+    const char cfg[] = "{\"image_processor_type\":\"NemotronH_Omni_Reasoning_V3ImageProcessor\","
+                       "\"min_num_patches\":4,\"max_num_patches\":4,\"rescale_factor\":0.00392156862745098,"
+                       "\"norm_mean\":[0.48145466,0.4578275,0.40821073],"
+                       "\"norm_std\":[0.26862954,0.26130258,0.27577711]}";
+    const float mean[] = {0.48145466f, 0.4578275f, 0.40821073f};
+    const float std[] = {0.26862954f, 0.26130258f, 0.27577711f};
+    const char *bad[] = {
+        "{\"image_processor_type\":\"Nemotron\"}",
+        "{\"image_processor_type\":\"Nemotron\",\"norm_mean\":[0,0,0],\"image_std\":[1,1,1]}",
+        "{\"image_processor_type\":\"Nemotron\",\"norm_mean\":[0,0,0],\"norm_std\":[1,0,1]}"
+    };
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        toks_img_ctx *invalid = NULL;
+        CHECK(toks_img_load_mem(&invalid, bad[i], strlen(bad[i]), NULL) == TOKS_IMG_E_FORMAT,
+              "Nemotron invalid normalization %zu", i);
+        toks_img_unload(invalid);
+    }
+    toks_img_ctx *ctx = NULL;
+    CHECK(toks_img_load_mem(&ctx, cfg, sizeof(cfg) - 1, NULL) == 0, "Nemotron norm config");
+    if (!ctx) return;
+    uint8_t rgb[32 * 32 * 3];
+    float out[32 * 32 * 3];
+    for (size_t i = 0; i < sizeof(rgb); i++) rgb[i] = (uint8_t)i;
+    size_t len = 0;
+    uint8_t *png = make_test_png(32, 32, 2, 0, rgb, &len);
+    int64_t n = png ? toks_img_encode_f32(ctx, png, len, out, 32 * 32 * 3, NULL) : -1;
+    CHECK(n == 32 * 32 * 3, "Nemotron CHW encode");
+    if (n == 32 * 32 * 3) {
+        for (size_t c = 0; c < 3; c++) {
+            for (size_t i = 0; i < 32 * 32; i++) {
+                float want = ((float)rgb[3 * i + c] / 255.0f - mean[c]) / std[c];
+                float lut = 0.0f;
+                if (out[c * 32 * 32 + i] != want ||
+                    toks_img_normalize_u8(ctx, (uint32_t)c, rgb[3 * i + c], &lut) != 0 || lut != want) {
+                    CHECK(0, "Nemotron normalization channel %zu pixel %zu", c, i);
+                    break;
+                }
+            }
+        }
+    }
+    free(png);
+    toks_img_unload(ctx);
+}
 
 static void test_multi_families(void)
 {
@@ -766,6 +959,16 @@ static void test_multi_families(void)
             TOKS_IMG_FAMILY_SMART_RESIZE_PAD, TOKS_IMG_LAYOUT_PATCH_MERGE2_TCHW,
             TOKS_IMG_RESAMPLE_TORCH_U8_BICUBIC_AA,
             64, 48, 140, 112, 20
+        },
+        {
+            "nemotron-v3",
+            "{\"image_processor_type\":\"NemotronH_Omni_Reasoning_V3ImageProcessor\","
+            "\"patch_size\":16,\"downsample_ratio\":0.5,\"min_num_patches\":1024,\"max_num_patches\":13312,"
+            "\"norm_mean\":[0.48145466,0.4578275,0.40821073],\"norm_std\":[0.26862954,0.26130258,0.27577711],"
+            "\"rescale_factor\":0.00392156862745098}",
+            TOKS_IMG_FAMILY_TARGET_PATCHES, TOKS_IMG_LAYOUT_CHW,
+            TOKS_IMG_RESAMPLE_TORCH_F32_BICUBIC_AA,
+            64, 48, 512, 512, 256
         },
         {
             "nemotron",
@@ -830,6 +1033,9 @@ static void test_multi_families(void)
               "fam[%s] load scalar: %s", fams[i].name, diag.what);
         if (!ca || !cs) { toks_img_unload(ca); toks_img_unload(cs); continue; }
 
+        if (strcmp(fams[i].name, "qwen25vl") == 0)
+            test_large_patch_output(ca, cs, 448);
+
         toks_img_info info;
         info.size = sizeof(info);
         CHECK(toks_img_get_info(ca, &info) == 0, "fam[%s] info", fams[i].name);
@@ -863,6 +1069,15 @@ static void test_multi_families(void)
         CHECK(toks_img_encode_bf16(ca, png, plen, ba, (uint64_t)need, NULL) == need, "fam[%s] enc bf16 auto", fams[i].name);
         CHECK(toks_img_encode_bf16(cs, png, plen, bs, (uint64_t)need, NULL) == need, "fam[%s] enc bf16 scalar", fams[i].name);
         CHECK(memcmp(ba, bs, (size_t)need * sizeof(uint16_t)) == 0, "fam[%s] bf16 SIMD == SCALAR", fams[i].name);
+
+        /* NVIDIA's processor on pix64, not a checksum of our scalar implementation.
+         * See parity_nemotron.py for the pinned source and input. */
+        if (strcmp(fams[i].name, "nemotron-v3") == 0) {
+            CHECK(crc32_ieee((const uint8_t *)fa, (size_t)need * sizeof(*fa)) == 0x265a0450u,
+                  "Nemotron-VL resized FP32 reference");
+            CHECK(crc32_ieee((const uint8_t *)ba, (size_t)need * sizeof(*ba)) == 0xd122eba9u,
+                  "Nemotron-VL resized BF16 reference");
+        }
 
         /* pos_ids check */
         int64_t npairs = toks_img_pos_ids(ca, &g, NULL, 0);
@@ -904,14 +1119,17 @@ int main(void)
           "load scalar: %s", diag.what);
     if (!ctx_auto || !ctx_scalar) { return 1; }
 
+    test_jpeg_pixels(ctx_auto);
+    test_jpeg_pixels(ctx_scalar);
     test_geometry(ctx_auto);
     test_abi_and_lut(ctx_auto);
+    test_large_patch_output(ctx_auto, ctx_scalar, 616);
     test_png_gif_and_modes(ctx_auto, ctx_scalar);
+    test_norm_requirements();
+    test_nemotron_norm();
     test_multi_families();
-#if !defined(_WIN32)
     test_guard_pages(ctx_auto);
     test_threads(ctx_auto);
-#endif
     test_hostile_fuzz(ctx_auto);
 
     toks_img_unload(ctx_auto);

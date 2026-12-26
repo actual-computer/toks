@@ -453,7 +453,7 @@ int main(void)
         memset(&a, 0, sizeof a);
         a.text = (const uint8_t *)soup; a.len = len; a.ends = e0; a.cap = 256;
         uint64_t n0 = k3_scan(&TT, &a);
-        t2.tmpl_params = 0xFFFFFFFFu;
+        t2.tmpl_params = 0xFFFFFFFFu & ~(uint32_t)TOKS_TP_DIGITS_1;
         memset(&a, 0, sizeof a);
         a.text = (const uint8_t *)soup; a.len = len; a.ends = e1; a.cap = 256;
         uint64_t n1 = k3_scan(&t2, &a);
@@ -463,6 +463,46 @@ int main(void)
             failures++;
         }
         run_case("soup", (const uint8_t *)soup, len, NULL, 0, 8);
+    }
+
+    /* spark variant (TOKS_TP_DIGITS_1): tier vs c twin across whitespace/NL/punct/digits/RNUM and guard pages */
+    {
+        static uint8_t sbuf[128 + 2 * 0x1100 + 0x1100 * 256];
+        toks_class_tables sct;
+        toks_tables stt;
+        if (toks_classes_build(TOKS_CLASSES_DSV3 | TOKS_CLASSES_DIGITS, sbuf, sizeof sbuf, &sct) <= 0) {
+            fprintf(stderr, "classes build (spark) failed\n"); return 2;
+        }
+        memset(&stt, 0, sizeof stt);
+        stt.magic = TOKS_TABLES_MAGIC; stt.version = TOKS_TABLES_VERSION;
+        stt.tmpl = TOKS_TMPL_DSV3; stt.tmpl_params = TOKS_TP_DIGITS_1;
+        stt.cls_ascii = sct.ascii; stt.cls_stage1 = sct.stage1;
+        stt.cls_stage2 = sct.stage2; stt.cls_nblocks = sct.n_blocks;
+        stt.flags = (uint32_t)toks_compile_cls_flags(&stt);
+        uint64_t seed = 0x53504B32ull;
+        static const uint8_t spool[] =
+            "aZs!.' \t\r\n123\x00\xC3\xA9\xCC\x81\xE4\xB8\xAD\xE3\x82\xAB\xF0\x91\xB7\xA0\xC2\xA0\x80\xFF";
+        static uint32_t e0[512], e1[512];
+        uint8_t buf[256];
+        for (uint64_t len = 0; len <= 255; len++) {
+            for (uint64_t i = 0; i < len; i++) { buf[i] = spool[guard_rng(&seed) % (sizeof spool - 1u)]; }
+            for (int where = 0; where < 2; where++) {
+                guard_buf g = { 0 };
+                uint8_t *p = guard_alloc(&g, (size_t)len, where, 0);
+                if (!p) { fprintf(stderr, "guard_alloc failed\n"); return 2; }
+                memcpy(p, buf, (size_t)len);
+                toks_k3_args a0 = { 0 }, a1 = { 0 };
+                a0.text = p; a0.len = len; a0.ends = e0; a0.cap = 512;
+                a1.text = p; a1.len = len; a1.ends = e1; a1.cap = 512;
+                uint64_t n0 = toks_k3_scan_dsv3_c(&stt, &a0), n1 = k3_scan(&stt, &a1);
+                checks++;
+                if (n0 != n1 || (n0 != 0u && memcmp(e0, e1, (size_t)n0 * 4u) != 0)) {
+                    fprintf(stderr, "FAIL: spark len %" PRIu64 " n0=%" PRIu64 " n1=%" PRIu64 "\n", len, n0, n1);
+                    failures++;
+                }
+                guard_free(&g);
+            }
+        }
     }
 
     /* guard-page geometry: deterministic text, lengths 0..255, end flush against a no-access page and start right

@@ -9,7 +9,7 @@
  *  - pointers are valid for their stated lengths and lifetimes; NULL is allowed only where documented.
  *  - no alignment is required of caller buffers; output buffers must not overlap inputs or contexts.
  *  - reentrant: a toks_img_ctx is read-only after load and may be shared concurrently by any number of
- *    threads; optional codec libraries (libjpeg, libwebp) are bound at load time and stored in the context;
+ *    threads; the optional WebP codec is bound at load time and stored in the context;
  *    no writable global state exists.
  *  - errors are stable negative codes (TOKS_IMG_E_*); toks_img_strerror() maps any code to a static string.
  *  - assembly includes (toks_img.inc for NASM, toks_img_asm.h for GNU as) are generated from this header.
@@ -42,7 +42,7 @@ extern "C" {
 #define TOKS_IMG_E_OPEN         (-1)   /* config file or directory could not be opened or read */
 #define TOKS_IMG_E_FORMAT       (-2)   /* malformed config JSON or malformed / corrupt / truncated image */
 #define TOKS_IMG_E_UNSUPPORTED  (-3)   /* valid config or image feature not supported (details in diag) */
-#define TOKS_IMG_E_NOCODEC      (-4)   /* required runtime codec library (libjpeg / libwebp) not loadable */
+#define TOKS_IMG_E_NOCODEC      (-4)   /* required runtime codec library (libwebp) not loadable */
 #define TOKS_IMG_E_TIER         (-5)   /* forced SIMD tier not supported by this machine */
 #define TOKS_IMG_E_CAP          (-8)   /* caller output buffer capacity below what the image requires */
 #define TOKS_IMG_E_LIMIT        (-9)   /* image exceeds pixel limit (decompression bomb) or geometry limit */
@@ -111,7 +111,7 @@ extern "C" {
 /* ---- runtime codec availability bitmask (toks_img_info.codecs) --------------------------------------- */
 
 #define TOKS_IMG_CODEC_PNG      1u     /* built-in pure C PNG + deflate */
-#define TOKS_IMG_CODEC_JPEG     2u     /* runtime libjpeg-turbo */
+#define TOKS_IMG_CODEC_JPEG     2u     /* built-in JPEG decoder */
 #define TOKS_IMG_CODEC_GIF      4u     /* built-in pure C GIF + LZW */
 #define TOKS_IMG_CODEC_WEBP     8u     /* runtime libwebp */
 

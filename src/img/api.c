@@ -57,14 +57,11 @@ TOKS_IMG_API int64_t toks_img_decode(const toks_img_ctx *ctx, const void *buf, u
     default:                return TOKS_IMG_E_FORMAT;
     }
 
-    if (rc != 0) {
-        free(out->pix);
-        memset(out, 0, sizeof *out);
-        return rc;
-    }
-
-    out->format = fmt;
-    return 0;
+    if (rc == 0)
+        out->format = fmt;
+    else
+        toks_img_raw_free(out);
+    return rc;
 }
 
 TOKS_IMG_API void toks_img_raw_free(toks_img_raw *raw)
@@ -127,31 +124,52 @@ static int64_t encode_rgb_into(const toks_img_ctx *ctx, const toks_img_raw *raw,
     return 0;
 }
 
-typedef struct timg_raw_stream_ud {
-    const uint8_t *pix;
-    uint64_t       row_bytes;
-    uint32_t       h;
-    uint32_t       cur_y;
-} timg_raw_stream_ud;
-
-static int64_t raw_next_rows(void *ud, uint8_t *dst, uint32_t max_rows, uint32_t *got_rows)
+/* The RGB fallback can release the decoded raster before writing the tensor. */
+static int64_t encode_raw(const toks_img_ctx *ctx, toks_img_raw *raw, int kind,
+                          void *out, uint64_t cap, toks_img_geo *geo)
 {
-    timg_raw_stream_ud *s = (timg_raw_stream_ud *)ud;
-    if (s == NULL || dst == NULL || got_rows == NULL || max_rows == 0u) {
-        return TOKS_IMG_E_ARG;
+    toks_img_geo g;
+    int64_t rc = toks_img_geometry(ctx, raw->w, raw->h, &g);
+    if (rc != 0)
+        return rc;
+    if (geo)
+        *geo = g;
+    uint64_t required = kind == TIMG_OUT_RGB8 ? g.rgb_bytes : g.tensor_elems;
+    if (required > INT64_MAX)
+        return TOKS_IMG_E_LIMIT;
+    if (!out)
+        return (int64_t)required;
+    if (cap < required)
+        return TOKS_IMG_E_CAP;
+    uint64_t stride = (uint64_t)g.padded_w * 3u;
+    if (kind == TIMG_OUT_RGB8) {
+        rc = encode_rgb_into(ctx, raw, &g, out, stride);
+        return rc != 0 ? rc : (int64_t)required;
     }
-    if (s->cur_y >= s->h) {
-        *got_rows = 0u;
-        return TOKS_IMG_E_FORMAT;
+    if (!ctx->do_center_crop) {
+        if (ctx->resample != TOKS_IMG_RESAMPLE_TORCH_F32_BICUBIC_AA) {
+            rc = timg_stream_raw(ctx, raw, &g, kind, out, cap, 0);
+            if (rc != TIMG_STREAM_FALLBACK)
+                return rc;
+        } else if (ctx->layout == TOKS_IMG_LAYOUT_CHW && g.resized_w == g.padded_w && g.resized_h == g.padded_h) {
+            return timg_resize_norm_chw(ctx, raw, g.resized_w, g.resized_h, kind, out, cap);
+        }
     }
-    uint32_t rem = s->h - s->cur_y;
-    uint32_t n = (max_rows < rem) ? max_rows : rem;
-    uint64_t off = (uint64_t)s->cur_y * s->row_bytes;
-    uint64_t bytes = (uint64_t)n * s->row_bytes;
-    memcpy(dst, s->pix + (size_t)off, (size_t)bytes);
-    s->cur_y += n;
-    *got_rows = n;
-    return 0;
+    if (g.rgb_bytes > SIZE_MAX)
+        return TOKS_IMG_E_NOMEM;
+    uint8_t *rgb = malloc((size_t)g.rgb_bytes);
+    if (!rgb)
+        return TOKS_IMG_E_NOMEM;
+    rc = encode_rgb_into(ctx, raw, &g, rgb, stride);
+    toks_img_raw_free(raw);
+    if (!rc) {
+        if (kind == TIMG_OUT_F32)
+            rc = toks_img_patchify_f32(ctx, &g, rgb, stride, out, cap);
+        else
+            rc = toks_img_patchify_bf16(ctx, &g, rgb, stride, out, cap);
+    }
+    free(rgb);
+    return rc;
 }
 
 static int64_t encode_stream_dispatch(const toks_img_ctx *ctx, const void *buf, uint64_t len,
@@ -159,9 +177,6 @@ static int64_t encode_stream_dispatch(const toks_img_ctx *ctx, const void *buf, 
 {
     if (geo != NULL) { memset(geo, 0, sizeof *geo); }
     if (ctx == NULL || buf == NULL || (out == NULL && cap != 0u)) {
-        return TOKS_IMG_E_ARG;
-    }
-    if (out_kind != TIMG_OUT_RGB8 && out_kind != TIMG_OUT_F32 && out_kind != TIMG_OUT_BF16) {
         return TOKS_IMG_E_ARG;
     }
     if (len == 0u) {
@@ -184,115 +199,12 @@ static int64_t encode_stream_dispatch(const toks_img_ctx *ctx, const void *buf, 
         if (geo != NULL) { memset(geo, 0, sizeof *geo); }
     }
 
-    /* Fallback path: decode full raw raster, compute geometry, validate sizing/cap. */
     toks_img_raw raw;
     int64_t rc = toks_img_decode(ctx, buf, len, &raw);
-    if (rc != 0) {
+    if (rc != 0)
         return rc;
-    }
-
-    toks_img_geo g;
-    rc = toks_img_geometry(ctx, raw.w, raw.h, &g);
-    if (rc != 0) {
-        toks_img_raw_free(&raw);
-        return rc;
-    }
-    if (geo != NULL) { *geo = g; }
-
-    uint64_t required = (out_kind == TIMG_OUT_RGB8) ? g.rgb_bytes : g.tensor_elems;
-    if (required > (uint64_t)INT64_MAX) {
-        toks_img_raw_free(&raw);
-        return TOKS_IMG_E_LIMIT;
-    }
-    if (out == NULL && cap == 0u) {
-        toks_img_raw_free(&raw);
-        return (int64_t)required;
-    }
-    if (cap < required) {
-        toks_img_raw_free(&raw);
-        return TOKS_IMG_E_CAP;
-    }
-
-    if (out_kind == TIMG_OUT_RGB8) {
-        uint64_t stride = (uint64_t)g.padded_w * 3ull;
-        rc = encode_rgb_into(ctx, &raw, &g, (uint8_t *)out, stride);
-        toks_img_raw_free(&raw);
-        if (rc != 0) {
-            return rc;
-        }
-        return (int64_t)g.rgb_bytes;
-    }
-
-    /* Direct float32 antialiased bicubic + NCHW normalize (no intermediate uint8 rounding). */
-    if (ctx->resample == TOKS_IMG_RESAMPLE_TORCH_F32_BICUBIC_AA &&
-        ctx->layout == TOKS_IMG_LAYOUT_CHW &&
-        ctx->do_center_crop == 0u &&
-        g.resized_w == g.padded_w && g.resized_h == g.padded_h) {
-        if (out_kind == TIMG_OUT_F32) {
-            rc = timg_resize_norm_chw_f32(ctx, &raw, g.resized_w, g.resized_h, (float *)out, cap);
-        } else {
-            rc = timg_resize_norm_chw_bf16(ctx, &raw, g.resized_w, g.resized_h, (uint16_t *)out, cap);
-        }
-        toks_img_raw_free(&raw);
-        return (rc < 0) ? rc : (int64_t)g.tensor_elems;
-    }
-
-    /* Stream decoded raw rows directly through resize + SIMD normalize + patchify without rgb_buf. */
-    if (ctx->do_center_crop == 0u &&
-        ctx->resample != TOKS_IMG_RESAMPLE_TORCH_F32_BICUBIC_AA) {
-        uint32_t bpp = timg_mode_bpp(raw.mode);
-        if (bpp != 0u && raw.pix != NULL) {
-            timg_raw_stream_ud rud;
-            rud.pix       = raw.pix;
-            rud.row_bytes = (uint64_t)raw.w * (uint64_t)bpp;
-            rud.h         = raw.h;
-            rud.cur_y     = 0u;
-
-            timg_stream_src rsrc;
-            memset(&rsrc, 0, sizeof rsrc);
-            rsrc.w         = raw.w;
-            rsrc.h         = raw.h;
-            rsrc.mode      = raw.mode;
-            rsrc.has_trns  = raw.has_trns;
-            rsrc.trns_v    = raw.trns_v;
-            rsrc.pcore     = raw.pcore;
-            rsrc.is_rgbx   = 0u;
-            rsrc.pal       = (raw.mode == TOKS_IMG_MODE_P) ? raw.pal : NULL;
-            rsrc.next_rows = raw_next_rows;
-            rsrc.ud        = &rud;
-
-            rc = timg_stream_encode(ctx, &rsrc, &g, out_kind, out, cap);
-            if (rc != TIMG_STREAM_FALLBACK) {
-                toks_img_raw_free(&raw);
-                return rc;
-            }
-        }
-    }
-
-    if ((uint64_t)(size_t)g.rgb_bytes != g.rgb_bytes) {
-        toks_img_raw_free(&raw);
-        return TOKS_IMG_E_NOMEM;
-    }
-    uint8_t *tmp = (uint8_t *)malloc((size_t)g.rgb_bytes);
-    if (tmp == NULL) {
-        toks_img_raw_free(&raw);
-        return TOKS_IMG_E_NOMEM;
-    }
-
-    uint64_t stride = (uint64_t)g.padded_w * 3ull;
-    rc = encode_rgb_into(ctx, &raw, &g, tmp, stride);
+    rc = encode_raw(ctx, &raw, out_kind, out, cap, geo);
     toks_img_raw_free(&raw);
-    if (rc != 0) {
-        free(tmp);
-        return rc;
-    }
-
-    if (out_kind == TIMG_OUT_F32) {
-        rc = toks_img_patchify_f32(ctx, &g, tmp, stride, (float *)out, cap);
-    } else {
-        rc = toks_img_patchify_bf16(ctx, &g, tmp, stride, (uint16_t *)out, cap);
-    }
-    free(tmp);
     return rc;
 }
 

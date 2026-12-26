@@ -2,10 +2,12 @@
 
     uv build --wheel python --out-dir build/wheels          # from the repository root
 
-The library is built by the repository's own Makefile (the same objects `make` builds: c core + this ISA's
-asm kernels, its flags, its tier dispatch) into build/python/<platform>/libtoks.a and linked into the
-extension statically, so the wheel is self-contained. Only PyInit__toks is exported: the toks_* symbols
-stay inside the module (Linux --exclude-libs, macOS -exported_symbol), whatever else the process loads.
+The Makefile builds a separate static archive for each extension. Only the PyInit_* symbols are
+exported, and importing toks alone does not load the image code.
+
+Windows (x86-64) has no make: tools\\win\\build.cmd lib builds the two static libraries (libtoks.lib,
+libtoks_img.lib) with the clang it always uses (%TOKS_LLVM_BIN%, docs/portable.md), and the same clang compiles
+and links each module against the static C runtime, so a .pyd imports KERNEL32.dll and python3XX.dll alone.
 """
 import os
 import platform
@@ -45,19 +47,68 @@ def _isa():
     return "arm64" if m in ("arm64", "aarch64") else "x86_64" if m in ("x86_64", "amd64") else m
 
 
+def _win_clang():
+    """the clang tools\\win\\build.cmd runs: %TOKS_LLVM_BIN%, default %USERPROFILE%\\.cache\\toks-llvm\\21.1.8\\bin"""
+    d = os.environ.get("TOKS_LLVM_BIN") or os.path.join(os.path.expanduser("~"), ".cache", "toks-llvm", "21.1.8", "bin")
+    return os.path.join(d, "clang.exe")
+
+
+def _win_libs(bdir):
+    """tools\\win\\build.cmd lib into <root>/<bdir>; nothing to do when both libraries are newer than every input (the
+    wheels of five CPythons share one build)"""
+    libs = [os.path.join(ROOT, bdir, n) for n in ("libtoks.lib", "libtoks_img.lib")]
+    tops = [os.path.join(ROOT, *t) for t in (("src",), ("include",), ("tools", "win"), ("tools", "gen"))]
+    newest = max(os.path.getmtime(os.path.join(d, f)) for top in tops for d, _, fs in os.walk(top) for f in fs)
+    if all(os.path.isfile(lib) and os.path.getmtime(lib) > newest for lib in libs):
+        return
+    r = subprocess.run(["cmd", "/c", "tools\\win\\build.cmd", "lib"], cwd=ROOT,
+                       env=dict(os.environ, TOKS_WIN_BUILD=bdir.replace("/", "\\")))
+    if r.returncode != 0:
+        for lib in libs:
+            if os.path.isfile(lib):
+                os.remove(lib)
+        raise RuntimeError(f"toks: tools\\win\\build.cmd lib failed (exit {r.returncode})")
+
+
 class BuildExt(build_ext):
+    def _build_windows(self, ext, bdir):
+        if _isa() != "x86_64":
+            raise RuntimeError("toks: the Windows wheel is x86-64 only (tools\\win\\build.cmd)")
+        _win_libs(bdir)
+        lib = os.path.join(ROOT, bdir, "libtoks_img.lib" if ext.name == "toks.image" else "libtoks.lib")
+        out = os.path.abspath(self.get_ext_fullpath(ext.name))
+        tmp = os.path.abspath(os.path.join(self.build_temp, ext.name))   # the import library link.exe writes: not shipped
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+        os.makedirs(tmp, exist_ok=True)
+        inc = dict.fromkeys(p for p in (sysconfig.get_path("include"), sysconfig.get_path("platinclude"),
+                                        os.path.join(sys.base_prefix, "include")) if p)
+        # no -g flag at all, not even -g0: any of them makes clang's driver hand link.exe /debug, which writes a .pdb
+        # and an incremental-link .ilk beside the module (they ended up in the wheel) and pads the module itself
+        flags = [a for a in ext.extra_compile_args if not a.startswith("-g")]
+        cmd = [_win_clang(), *flags, "-D_CRT_SECURE_NO_WARNINGS", *(f"-I{d}" for d in ext.include_dirs),
+               *(a for d in inc for a in ("-isystem", d)), "-shared", "-o", out, *ext.sources, lib,
+               f"-L{os.path.join(sys.base_prefix, 'libs')}", f"-Wl,/implib:{os.path.join(tmp, 'module.lib')}"]
+        print(" ".join(cmd), flush=True)
+        subprocess.run(cmd, check=True, cwd=HERE)
+
     def build_extension(self, ext):
         if not os.path.isfile(os.path.join(ROOT, "include", "toks.h")):
             raise RuntimeError(f"toks: build the wheel from the toks repository (no include/toks.h under {ROOT})")
         plat = sysconfig.get_platform().replace("-", "_").replace(".", "_")
         bdir = f"build/python/{plat}"
+        if sys.platform == "win32":
+            return self._build_windows(ext, bdir)
         env = dict(os.environ)
         env.setdefault("CC", "clang")
         if sys.platform == "darwin":
             env.setdefault("MACOSX_DEPLOYMENT_TARGET", sysconfig.get_config_var("MACOSX_DEPLOYMENT_TARGET") or "11.0")
         jobs = str(min(8, os.cpu_count() or 1))
-        subprocess.run(["make", "-C", ROOT, "-j", jobs, f"BUILD_DIR={bdir}", f"{bdir}/libtoks.a"], check=True, env=env)
-        lib = os.path.join(ROOT, bdir, "libtoks.a")
+        archive = "libtoks_img.a" if ext.name == "toks.image" else "libtoks.a"
+        make = ["make", "-C", ROOT, "-j", jobs, f"BUILD_DIR={bdir}"]
+        if ext.name == "toks.image" and sys.platform.startswith("linux"):
+            make.append("TFLAGS=-include python/manylinux.h")
+        subprocess.run([*make, f"{bdir}/{archive}"], check=True, env=env)
+        lib = os.path.join(ROOT, bdir, archive)
         ext.extra_objects = [lib]
         ext.depends = [lib]                 # setuptools relinks only when a source or a dependency is newer
         super().build_extension(ext)
@@ -67,23 +118,26 @@ os.environ.setdefault("CC", "clang")     # the library's compiler (LLVM) for the
 
 cflags = ["-std=c11", "-O3", "-g0", "-fvisibility=hidden", "-Wall", "-Wextra", "-Werror",
           "-Wno-missing-field-initializers"]
-ldflags = []
-if sys.platform == "darwin":
-    ldflags += ["-Wl,-exported_symbol,_PyInit__toks", "-Wl,-dead_strip"]
-elif sys.platform.startswith("linux"):
+if sys.platform.startswith("linux"):
     cflags += ["-fcf-protection=full"] if _isa() == "x86_64" else ["-mbranch-protection=bti"]
-    ldflags += ["-Wl,--exclude-libs,ALL", "-Wl,--gc-sections", "-Wl,-z,noexecstack", "-Wl,-z,relro,-z,now"]
+
+
+def extension(name):
+    ldflags = []
+    if sys.platform == "darwin":
+        ldflags = [f"-Wl,-exported_symbol,_PyInit_{name}", "-Wl,-dead_strip"]
+    elif sys.platform.startswith("linux"):
+        ldflags = ["-Wl,--exclude-libs,ALL", "-Wl,--gc-sections", "-Wl,-z,noexecstack", "-Wl,-z,relro,-z,now"]
+        if name == "image":
+            # Before glibc 2.34 the loader entry points live in libdl, not libc.
+            dl = "-Wl,--no-as-needed,-l:libdl.so.2,--as-needed" if platform.libc_ver()[0] == "glibc" else "-ldl"
+            ldflags += ["-lm", dl]
+    return Extension(f"toks.{name}", sources=[f"toks/{name}.c"], include_dirs=[os.path.join(ROOT, "include")],
+                     extra_compile_args=cflags, extra_link_args=ldflags)
+
 
 setup(
     version=_version(),
-    ext_modules=[
-        Extension(
-            "toks._toks",
-            sources=["toks/_toks.c"],
-            include_dirs=[os.path.join(ROOT, "include")],
-            extra_compile_args=cflags,
-            extra_link_args=ldflags,
-        )
-    ],
+    ext_modules=[extension("_toks"), extension("image")],
     cmdclass={"build_ext": BuildExt},
 )

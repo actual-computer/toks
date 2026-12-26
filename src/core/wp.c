@@ -172,7 +172,7 @@ uint64_t toks_wp_encode_c(const toks_wp_tables *t, toks_wp_encode_args *a)
                 kq[j - i] = wp_key((mj ? a->mat : a->text) + pj->off, pj->len,
                                    lim > pj->off + pj->len ? lim - pj->off : pj->len, fold);
                 hq[j - i] = wp_whash(kq[j - i]);
-                __builtin_prefetch(t->wtab + ((uint64_t)hq[j - i] & t->wtab_mask) * TOKS_BUCKET);
+                toks_prefetch(t->wtab + ((uint64_t)hq[j - i] & t->wtab_mask) * TOKS_BUCKET);
             }
         }
         const toks_wp_piece *pc = &a->pieces[i];

@@ -94,7 +94,9 @@ x? x* x+ are one G_SPLIT (+ a G_JMP for x*) around x's code; {n,m} copies x's co
 copies whose skip jumps past all of them (skipping one skips the rest, the order of nested optionals); {n,} is n
 copies and x*. Lazy swaps the split's targets. A possessive quantifier on one class C is rewritten with a one-class
 negative lookahead: C?+ = (?:C|(?!C)), C*+ = C*(?!C), C++ = C+(?!C) -- exactly onig's (C never gives back a char it
-can take); on anything longer it is a miss.
+can take); on anything longer it is a miss. Inside a lookahead it is a miss too: it is a lookahead itself, and
+the VM has thread lists for one level under the step (a file with one there loaded through 0.4.0 and ran the
+inner search over the outer one's lists: x(?=y++z) cut other pieces than hf).
 
 
 5\. the steps: hf's split behaviors

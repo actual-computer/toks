@@ -10,6 +10,7 @@
  * no avx2 version (the avx2 tier runs the c twin), K3 = {avx2, avx512} has both (each tier its own).
  * Nothing from libtoks is linked: every kernel the three call sites reference is defined here.
  */
+#undef TOKS_PORTABLE            /* a portable build's flag: this file states its own builds, asm tiers among them */
 #undef TOKS_HAVE_K1_NEON
 #undef TOKS_HAVE_K1_AVX2
 #undef TOKS_HAVE_K1_AVX512

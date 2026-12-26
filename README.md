@@ -7,16 +7,15 @@
 **The tokenizer that keeps up with your memory bus.** (ﾉ◕ヮ◕)ﾉ*:・ﾟ✧
 
 toks is Actual Computer's tokenizer. Give it the `tokenizer.json` your model ships with and it returns exactly the
-ids [Hugging Face tokenizers](https://github.com/huggingface/tokenizers) would, 13-151x faster. It's a small C
+ids [Hugging Face tokenizers](https://github.com/huggingface/tokenizers) would. It's a small C
 library with hand-written asm kernels for arm64 (NEON) and x86-64 (AVX2), no runtime and no dependencies, plus a
 Python package with an hf-style `Tokenizer` API.
 
 - **Exact.** Same ids as hf tokenizers 0.23.2, checked over hundreds of thousands of cases per model on every
   CPU tier. A tokenizer toks can't reproduce exactly gets refused at load, with the missing feature named. You
   never get quietly different ids.
-- **Fast.** On one core with fresh text, toks is 13-151x faster than hf tokenizers in every cell of the speed
-  table, 4-23x faster than tiktoken in every cell tiktoken can run, and ahead of gigatoken, the fastest tokenizer
-  we know of, in 252 of 255 cold cells ([receipts below](#how-fast)).
+- **Fast.** [Compare Python encode against HF tokenizers 1.0.0](#how-fast), including the time to build
+  Python lists on both sides. The earlier native benchmarks are archived separately below.
 - **Tiny and embeddable.** A plain C ABI ([`include/toks.h`](include/toks.h)) with caller-owned buffers. Nothing
   is allocated after load, the core has no threads and no callbacks, and the input is read where it sits without
   being copied. It's built to live inside inference engines.
@@ -25,24 +24,49 @@ Python package with an hf-style `Tokenizer` API.
 compiled to WebAssembly, right in the tab: the same ids as the native library, timed on the scalar tier instead of
 the asm kernels ([How fast](#how-fast) has those).
 
-> **toks 0.3.4 is released** (tag `v0.3.4`): Python wheels on PyPI as `libtoks` (import name `toks`; CPython
-> 3.10-3.14 for linux x86-64, linux arm64 and macOS arm64) and C bundles on GitHub Releases, under the
-> [Apache License, Version 2.0](LICENSE). 0.3.4 adds Kimi K3.1 support (certified under SPEC §3.6), fixes
-> `post_processor` serde edge cases in `config.c`, makes `toks_par` respect Linux cgroup CPU quotas and Windows
-> process affinity masks, adds the Frama-C Eva proof package for `json.c` (`tests/proof/`), and fixes MinGW, musl
-> Linux, older glibc and GCC 13 builds. ABI 0.4, as 0.3.2-0.3.3. Its exactness receipts are
-> the release commit's CI (both tiers on linux x86-64 and arm64, macOS, Windows) and the
-> nightly full-parity run on it, named in the release notes. The 0.3.0 release report,
-> [`docs/release/0.3.md`](docs/release/0.3.md), carries every gate of the 0.3 goal with its receipt and an UNMET
-> table for the ones still open, the fuzzing budget and the proof package among them. The speed numbers below were
-> measured at `245cc5c`, the 0.3.0 release candidate, and are re-measured at a later cut. Commit ids and PR numbers
-> quoted in this README and under `docs/` from before the first public commit belong to the private history this
-> tree was cut from; the receipts they name are in the tree.
+> **toks 0.4.2** ships Windows x86-64: a release bundle (`toks-0.4.2-windows-x86_64.zip`, static and shared
+> libraries for clang and cl) and `win_amd64` wheels for CPython 3.10-3.14, both with `libtoks_img`. Their only
+> imports are Windows' own DLLs and, for the wheels, Python's. 0.4.1 moved 24 more tokenizer families onto compiled
+> NEON and AVX2 kernels, loaded five more tokenizers, and added cl, clang-cl and the
+> [portable C-only configuration](docs/portable.md). ABI 0.4 is unchanged. 0.4.0 added
+> [`libtoks_img`](docs/image.md), the optional image library, and [`toks.image.ImageProcessor`](python/README.md#images).
+>
+> The archived native speed table was measured at `245cc5c`, the 0.3.0 release candidate. The
+> [0.3 release report](docs/release/0.3.md) lists the checks and outstanding items for that release. Commit ids
+> and PR numbers quoted in this README and under `docs/` from before the first public commit belong to the
+> private history this tree was cut from; the receipts they name are in the tree.
 
 ## How fast
 
-On one core with fresh text, toks runs 13-151x faster than hf tokenizers in every cell of the speed table on the
-asm tiers: 88 cells per machine on gb10c, tr9970x and m2ultra2 (the chipset keys of
+### Python vs Hugging Face tokenizers 1.0.0
+
+**First pass: 40/40 wins, 1.99× median (1.44–7.87×); replay: 40/40 wins, 5.61× median (1.51–30.01×).**
+
+One Threadripper 9970X core, toks 0.4.2 (`aceb2e496a30`) and HF's compiled tokenizer. Both return Python
+lists of ids: `tok.encode(text)` vs `compiled.encode(text).ids`. Loading and compilation are outside the timer.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/hf-throughput-dark.svg">
+  <img alt="First-pass MB/s for toks and HF 1.0.0 on the same scale. Closest race: GPT-2 on code, 216.5 vs 150.4 MB/s." src="docs/img/hf-throughput-light.svg">
+</picture>
+
+The closest first pass was GPT-2 on code. Here's the throughput ratio for every pair, plus a second pass over the same text:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/hf-python-dark.svg">
+  <img alt="Python encode throughput ratios for English, code, multilingual and CJK text. First pass and replay are separate. Full table follows in the linked results." src="docs/img/hf-python-light.svg">
+</picture>
+
+Each first pass starts with fresh tokenizers and streams the corpus in newline-aligned 4 KiB chunks. Replay
+uses those same tokenizers on the same chunks. We checked every timed list against HF after timing.
+[Throughput, raw timings and reproduction](docs/bench/hf-python.md). This measures single-threaded Python
+`encode`, not native kernels or parallel batches. Kimi K3 uses a different wrapper, so it isn't in this comparison.
+
+<details>
+<summary>Historical native benchmarks · HF 0.23.2, tiktoken, gigatoken and parallel scaling</summary>
+
+These charts predate HF 1.0.0. The HF column uses 0.23.2 except for Kimi K3 (the transformers wrapper).
+The native table covers 88 cells per machine on gb10c, tr9970x and m2ultra2 (the chipset keys of
 [`docs/machines.md`](docs/machines.md)), 4 KiB chunks and whole-corpus calls, all of them exact.
 Every number here comes with its cell: machine, tier, state, chunk size and commit. All of them were measured at
 commit `245cc5c`, the release candidate; the release commit `d56a5c1` differs from it in one id-buffer bound in the
@@ -87,7 +111,7 @@ tiktoken-format file with its own pre-tokenizer cuts; neither is a GPT-2-era for
 toks 280.1 and 474.3 MB/s, gigatoken 113.2 and 157.9, hf 3.69 and 3.84. On tr9970x-avx2 the same cells are toks 295.0
 and 383.2 MB/s (GLM 5.3) and 286.9 and 432.3 MB/s (Kimi K3).*
 
-And the whole table against hf tokenizers, the reference everyone runs, as ratios, cold:
+The historical cold ratios:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/vs-hf-dark.svg">
@@ -95,7 +119,7 @@ And the whole table against hf tokenizers, the reference everyone runs, as ratio
 </picture>
 
 *toks cold ÷ hf tokenizers 0.23.2, 4 KiB chunks, one thread, gb10c-neon and tr9970x-avx2, commit `245cc5c`. Darker
-is further ahead, and every cell prints its ratio. hf has no cache state (it runs as it ships, its own caches warm).
+is further ahead, and every cell prints its ratio. The reference ran with its own caches warm.
 The smallest multiple is Gemma 4 on multilingual text on the GB10 (Cortex-X925): 14x. The largest is Kimi K3 on code
 on the GB10: 124x.*
 
@@ -147,6 +171,8 @@ also measures tiktoken's and hf's own `encode_batch` on the same machines and po
 those rows are a half replay where gigatoken's 512 MiB cache counts. They are not a pass row. Receipts:
 [`docs/bench/par.md`](docs/bench/par.md).*
 
+</details>
+
 ## What it speaks, exactly
 
 toks implements the pieces every hf tokenizer is built from: added tokens, normalizers, pre-tokenizers, the four
@@ -155,7 +181,7 @@ model means loading its file.
 
 | algorithm | families |
 |---|---|
-| byte-level BPE | **GLM 5.3**, **Kimi K3** (tiktoken file), **gpt-oss** (o200k), **Qwen 3.8**, Llama 3.x and 4 (Llama 1 and 2 too), DeepSeek V3, R1, V3.1, V3.2, V4, V4.1, Nemotron 3 and Nano 2, MiniMax Text-01, M1, M2, M3, GPT-2, SmolLM2, StarCoder-style digit splitters, Qwen-1 tiktoken directories, and more on the generic engine (DeepSeek-Coder, bloom, falcon, MiniCPM5, ...) |
+| byte-level BPE | **GLM 5.3**, **Kimi K3** (tiktoken file), **gpt-oss** (o200k), **Qwen 3.8**, Llama 3.x and 4 (Llama 1 and 2 too), DeepSeek V3, R1, V3.1, V3.2, V4, V4.1, DeepSeek-Coder / DeepSeek-LLM / DeepSeek-V2-Lite, Nemotron 3 and Nano 2, MiniMax Text-01, M1, M2, M3, GPT-2, SmolLM2, StarCoder-style digit splitters, bloom / GPT-3-Finnish / Poro / Viking, Falcon / Falcon-3 / Falcon-H1, Cohere 2, Flint, Spark 2.5, MiniCPM5, StableLM-2, Kolibri-1, Ufakzeka, A.X-K2, Qwen-1 tiktoken directories, and rarer chains on the generic engine |
 | SentencePiece-style BPE | **Gemma 4** (and Gemma 1-3, Mistral v0.1-v0.3, CodeLlama, TinyLlama on the same path) |
 | Unigram | T5 / Flan-T5, XLM-R family embedders (BGE-M3, multilingual E5), ALBERT, XLNet, BGE reranker, Arctic Embed 2, ruri, llm-jp |
 | WordPiece | BERT, MiniLM, MPNet, BGE (zh), GTE, LaBSE, Arctic Embed, Jina v2, SPECTER2, PubMedBERT, ... |
@@ -179,24 +205,32 @@ listed there by name, together with what's missing.
 ## Getting it
 
 **Python** (`libtoks` on PyPI, import name `toks`; CPython 3.10-3.14 for linux x86-64 and arm64 as manylinux2014,
-macOS arm64):
+macOS arm64, and Windows x86-64):
 
 ```sh
 pip install libtoks
 # or: uv pip install libtoks
 ```
 
-Wheels and C bundles are also attached to each tagged release of
-[actual-computer/toks](https://github.com/actual-computer/toks/releases).
+See [GitHub Releases](https://github.com/actual-computer/toks/releases) for native bundles and wheels.
 
-**C library** (`include/toks.h`, `lib/libtoks.a`, `lib/libtoks.so` / `.dylib`, plus asm headers and a `MANIFEST`
-with every file's sha-256):
+**C libraries** (static and shared `libtoks` and `libtoks_img`, C and asm headers, and a `MANIFEST` with
+each file's sha-256). To link the text tokenizer on Linux x86-64:
 
 ```sh
-gh release download v0.3.4 --repo actual-computer/toks --pattern 'toks-0.3.4-linux-x86_64.tar.gz'
-#   also: toks-0.3.4-linux-arm64.tar.gz, toks-0.3.4-macos-arm64.tar.gz
-tar xzf toks-0.3.4-linux-x86_64.tar.gz
-cc -O2 app.c -Itoks-0.3.4-linux-x86_64/include toks-0.3.4-linux-x86_64/lib/libtoks.a -pthread
+gh release download v0.4.2 --repo actual-computer/toks --pattern 'toks-0.4.2-linux-x86_64.tar.gz'
+#   also: toks-0.4.2-linux-arm64.tar.gz, toks-0.4.2-macos-arm64.tar.gz
+tar xzf toks-0.4.2-linux-x86_64.tar.gz
+cc -O2 app.c -Itoks-0.4.2-linux-x86_64/include toks-0.4.2-linux-x86_64/lib/libtoks.a -pthread
+```
+
+On Windows x86-64 the bundle is `toks-<version>-windows-x86_64.zip` (from 0.4.2): `lib\libtoks.lib` is the static
+library, `lib\toks.dll` the shared one with its import library `lib\toks.lib`, and `libtoks_img.lib`, `toks_img.dll`
+and `toks_img.lib` are the image library the same way. They link with clang, clang-cl or cl, against either C
+runtime, and the dlls import only what Windows itself has (`KERNEL32.dll`; `toks.dll` also the synch api set):
+
+```bat
+cl /O2 app.c /Itoks-0.4.2-windows-x86_64\include toks-0.4.2-windows-x86_64\lib\libtoks.lib
 ```
 
 **From source** (needs clang 21, LLVM's or Apple's, and make; the Python side uses
@@ -213,8 +247,12 @@ uv pip install build/wheels/libtoks-*.whl         # into the active environment
 The fetch puts the files in `~/.cache/toks` (`TOKS_TOKENIZER_CACHE` moves it). Without them `make test` still
 passes, and the tests that read a real tokenizer file print SKIP.
 
-On Windows x86-64, `tools/win/build.cmd` builds the same library (`libtoks.lib`, `toks.dll`) and
-`tools/win/test.cmd` tests it. There's no prebuilt Windows bundle yet.
+On Windows x86-64 there is no make: `tools/win/build.cmd` builds the same libraries with clang 21 (`libtoks.lib`,
+`toks.dll`, `libtoks_img.lib`, `toks_img.dll`) and `tools/win/test.cmd` tests them; `uv build --wheel python` builds
+the wheel through it. [`docs/portable.md`](docs/portable.md) §7 has the details.
+
+Embedding toks in a CMake project, building it with MSVC or clang-cl, or building it for a CPU with no asm tier:
+`CMakeLists.txt` and [`docs/portable.md`](docs/portable.md). `make PORTABLE=1` builds the library from its C alone.
 
 ## Using it from Python
 
@@ -235,7 +273,8 @@ tok.info()                                                 # algorithm, tier, n_
 ```
 
 The API follows hf's `tokenizers.Tokenizer` and drops in for the calls inference engines and embedding servers
-make. The full surface is in [`python/README.md`](python/README.md).
+make. For image preprocessing, the same wheel provides `from toks.image import ImageProcessor`.
+See the [image example](python/README.md#images) and [full Python API](python/README.md).
 
 ## Using it from C
 
@@ -295,10 +334,12 @@ reuses it across calls, which is where the piece caches and the segment memo pay
 | linux arm64 | NEON | release bundle | cp310-cp314, manylinux2014 | NVIDIA GB10 (Cortex-X925) |
 | linux x86-64 | AVX2 (AVX-512 machines run it) | release bundle | cp310-cp314, manylinux2014 | AMD Threadripper 9970X (Zen 5) |
 | macOS arm64 | NEON | release bundle | cp310-cp314 | Apple M2 Ultra |
-| windows x86-64 | AVX2 | build with `tools/win/build.cmd` | not yet | AMD Ryzen AI MAX+ 395 |
+| windows x86-64 | AVX2 | release bundle (zip), from 0.4.2 | cp310-cp314, win_amd64, from 0.4.2 | AMD Ryzen AI MAX+ 395; Blacksmith windows-2025 (CI) |
 
 Every tier also has a portable C twin (`TOKS_TIER_SCALAR`) that gives identical output. The fastest tier your
-CPU supports is picked at load.
+CPU supports is picked at load. Everywhere else (another CPU, another OS, a compiler that cannot assemble the
+kernels, such as MSVC's) toks builds from that C alone: the portable configuration,
+[`docs/portable.md`](docs/portable.md). It needs a 64-bit little-endian target and a C11 compiler.
 
 ## How it works, briefly
 
@@ -325,7 +366,7 @@ allows. The target isn't another library. It's the **physics floor** of the mach
 to stream the text in and the ids out at that machine's measured memory bandwidth (internal spec §0.1).
 Whatever separates toks from that floor is the backlog.
 
-Exactness comes first, and speed is built on top of it. hf tokenizers is the **oracle**: whatever ids it
+Exactness comes first, and speed is built on top of it. hf tokenizers 0.23.2 is the **oracle**: whatever ids it
 produces are the right answer by definition. tiktoken, [gigatoken](https://github.com/marcelroed/gigatoken) and
 the asm tokenizer toks replaces (tok v1, [credits](#credits)) are **bars on the way to the floor**. We measure
 against them in every cell and clear them in all but the handful listed above; none of them is the goal.

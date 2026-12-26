@@ -63,12 +63,12 @@ static int is_jpeg_sof(uint8_t m)
 static int64_t sniff_jpeg(const uint8_t *p, uint64_t len, uint32_t *w_out, uint32_t *h_out)
 {
     for (uint64_t off = 2u; off < len; ) {
-        if (p[off] != 0xFFu) { return TOKS_IMG_E_FORMAT; }
+        if (p[off] != 0xFFu) { off++; continue; }
         while (off < len && p[off] == 0xFFu) { off++; }
         if (off >= len) { return TOKS_IMG_E_FORMAT; }
         uint8_t marker = p[off++];
-        if (marker == 0x00u || marker == 0xD9u || marker == 0xDAu) { return TOKS_IMG_E_FORMAT; }
-        if (marker == 0x01u || (marker >= 0xD0u && marker <= 0xD8u)) { continue; }
+        if (marker == 0xD9u || marker == 0xDAu) { return TOKS_IMG_E_FORMAT; }
+        if (marker <= 0x01u || (marker >= 0xD0u && marker <= 0xD8u)) { continue; }
         if (len - off < 2u) { return TOKS_IMG_E_FORMAT; }
         uint16_t seglen = timg_be16(p + off);
         if (seglen < 2u || (uint64_t)seglen > len - off) { return TOKS_IMG_E_FORMAT; }

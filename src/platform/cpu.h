@@ -23,13 +23,14 @@
 #define TOKS_ARM64_DOTPROD    (1ull << 18)
 #define TOKS_ARM64_LSE        (1ull << 19)
 #define TOKS_ARM64_SVE        (1ull << 20)
+#define TOKS_ARM64_I8MM       (1ull << 21)
 
 #if defined(__x86_64__) || defined(_M_X64)
 #  define TOKS_ARCH_X86_64 1
 #elif defined(__aarch64__) || defined(_M_ARM64)
 #  define TOKS_ARCH_ARM64 1
 #else
-#  error "toks: unsupported architecture"
+#  define TOKS_ARCH_GENERIC 1   /* any other isa: the portable configuration only (docs/portable.md), no feature bits */
 #endif
 
 #define TOKS_FEAT_AVX2_TIER   (TOKS_X86_AVX2 | TOKS_X86_BMI1 | TOKS_X86_BMI2 | TOKS_X86_LZCNT | \

@@ -38,6 +38,7 @@ uint64_t toks_k3_scan_dsv3_c(const toks_tables *t, toks_k3_args *a)
     uint64_t len = a->len, pos = a->pos, cap = a->cap;
     uint32_t *ends = a->ends;
     uint64_t n = 0;
+    int spark = (t->tmpl_params & TOKS_TP_DIGITS_1) != 0u;
 
     while (pos < len && n < cap) {                      /* bound: min(pieces, cap) */
         uint32_t k1, l1 = 0u;
@@ -49,7 +50,7 @@ uint64_t toks_k3_scan_dsv3_c(const toks_tables *t, toks_k3_args *a)
         uint8_t c1 = 0xFFu, stop;                       /* 0xFF: no c1 (matches no kind) */
 
         if (b == TOKS_C_N) {
-            end = toks_k3_n13(t, text, len, p1, 0u);    /* D0: up to 3 N atoms (N never carries the CJK bit) */
+            end = spark ? p1 : toks_k3_n13(t, text, len, p1, 0u);   /* D0: 1 (spark) or up to 3 N atoms */
             goto piece;
         }
         if (b == TOKS_C_L) {
@@ -66,15 +67,16 @@ uint64_t toks_k3_scan_dsv3_c(const toks_tables *t, toks_k3_args *a)
                 }
                 goto piece;
             }
-            /* D3: the maximal in-region P run from c, then the NL tail */
+            /* D3: the maximal in-region P run from c, then the NL tail (none under spark) */
             end = toks_d3_run(t, text, len, p1, (uint8_t)(TOKS_C_P | r), &last, &stop);
-            end = r != 0u ? end : toks_k3_run(t, text, len, end, TOKS_C_NL, 0u);   /* its NL tail (CR LF: never CJK) */
+            end = (r != 0u || spark) ? end : toks_k3_run(t, text, len, end, TOKS_C_NL, 0u);
             goto piece;
         }
         if (p1 < len) {
             c1 = toks_d3_atom(t, text + p1, len - p1, &l1);
         }
         if (b == TOKS_C_WS || b == TOKS_C_NL) {
+            if (spark && b == TOKS_C_NL) { end = p1; goto piece; }   /* spark: [\r\n] alone at start */
             if (b == TOKS_C_WS && c1 == TOKS_C_L) {
                 /* D2: a WS prefix (WS is never CJK: r = 0) */
                 end = toks_d3_run(t, text, len, p1 + l1, TOKS_C_L, &last, &stop);
@@ -83,14 +85,15 @@ uint64_t toks_k3_scan_dsv3_c(const toks_tables *t, toks_k3_args *a)
             if (text[pos] == 0x20u && c1 == TOKS_C_P) {
                 /* D3 with its optional space */
                 end = toks_d3_run(t, text, len, p1 + l1, TOKS_C_P, &last, &stop);
-                end = toks_k3_run(t, text, len, end, TOKS_C_NL, 0u);
+                end = spark ? end : toks_k3_run(t, text, len, end, TOKS_C_NL, 0u);
                 goto piece;
             }
             /* D4-D6 = A5-A7, and D5's region end: an N or CJK atom after the run (kernels.h toks_k3_ws) */
-            end = toks_k3_ws(t, text, len, pos, 1, 0u, TOKS_TP_DIGIT_CUT | TOKS_C_CJK);
+            end = toks_k3_ws(t, text, len, pos, !spark, 0u, TOKS_TP_DIGIT_CUT | TOKS_C_CJK);
             goto piece;
         }
-        /* X (and any base the tables never hold): D2 with an X prefix, else the D7 gap */
+        /* X (and any base the tables never hold): RNUM splits alone under spark; else D2 with X prefix, or D7 gap */
+        if (spark && (c & TOKS_C_FOLD_S) != 0u) { end = p1; goto piece; }
         if (c1 == (uint8_t)(TOKS_C_L | r)) {
             end = toks_d3_run(t, text, len, p1 + l1, (uint8_t)(TOKS_C_L | r), &last, &stop);
             goto piece;

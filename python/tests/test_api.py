@@ -327,10 +327,11 @@ def test_encode_bound(gpt2):
 
 def _libtoks():
     """the C library of this checkout (make lib), or $TOKS_LIB: the binding is checked against it where present"""
-    suffix = {"Darwin": ".dylib", "Windows": ".dll"}.get(platform.system(), ".so")   # this platform's, never a foreign one
+    # this platform's, never a foreign one (tools\win\build.cmd names the dll toks.dll: libtoks.lib is the static one)
+    name = {"Darwin": "libtoks.dylib", "Windows": "toks.dll"}.get(platform.system(), "libtoks.so")
     paths = [os.environ["TOKS_LIB"]] if os.environ.get("TOKS_LIB") else sorted(
         glob.glob(os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
-                               "build", "*", "libtoks" + suffix)))
+                               "build", "*", name)))
     if not paths:
         pytest.skip("no shared libtoks (make lib, or TOKS_LIB=<path>)")
     lib = ctypes.CDLL(paths[0])
@@ -494,6 +495,20 @@ def test_encode_batch_longest():
     assert t.encode_batch([]) == [] == t.encode_batch_ex([])
 
 
+def test_batch_padding_empty_body():
+    # An empty body can still need a full list of pads.
+    with open(os.path.join(DATA, "breadth", "trunc_left.json"), encoding="utf-8") as f:
+        config = json.load(f)
+    for direction in ("Left", "Right"):
+        config["padding"]["direction"] = direction
+        t = toks.Tokenizer.from_str(json.dumps(config))
+        texts = ["", "hello", "the dog fox hello"]
+        batch = t.encode_batch(texts, add_special_tokens=False)
+        assert batch[0] == [295] * 8
+        assert batch[1] == ([295] * 7 + [259] if direction == "Left" else [259] + [295] * 7)
+        assert [e.ids for e in t.encode_batch_ex(texts, add_special_tokens=False)] == batch
+
+
 def test_added_tokens_decoder(gpt2):
     d = gpt2.get_added_tokens_decoder()
     assert list(d) == [50256] and d[50256] == toks.AddedToken(EOT, normalized=True, special=True)
@@ -599,3 +614,15 @@ def test_no_leak(gpt2):
     tracemalloc.stop()
     grown = sum(s.size_diff for s in b.compare_to(a, "filename"))
     assert grown < 64 << 10, f"{grown} bytes left after 300 rounds"
+
+
+def test_non_ascii_path(tmp_path):
+    """a file and a directory whose names are outside ASCII load (Windows: the C library opens the ANSI code page's
+    bytes, the binding encodes the path to them)"""
+    src = os.path.join(os.path.dirname(__file__), "..", "..", "tests", "data", "spm", "llamalike.json")
+    want = toks.Tokenizer.from_file(src).encode("hello world")
+    d = tmp_path / "tok-\u00e9"
+    d.mkdir()
+    shutil.copy(src, d / "tokenizer.json")
+    assert want and toks.Tokenizer.from_file(d).encode("hello world") == want
+    assert toks.Tokenizer.from_file(str(d / "tokenizer.json")).encode("hello world") == want

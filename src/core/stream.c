@@ -127,7 +127,7 @@ static uint8_t  seq_hi(uint8_t c)   { return (c == 0xEDu) ? 0x9Fu : (c == 0xF4u)
 
 /* the bytes p[0, k) of one token: the general path (toks_lossy_ids takes dec_len's ids first). Inline,
  * so the caller's cursor (a local) stays in registers. */
-static inline __attribute__((always_inline)) void lossy_bytes(toks_lossy *d, const uint8_t *p, uint64_t k)
+static TOKS_INLINE_ALWAYS void lossy_bytes(toks_lossy *d, const uint8_t *p, uint64_t k)
 {
     uint64_t j = 0u;
     while (j < k) {             /* bound: 2k (a pass consumes a byte, or drops the held prefix and the

@@ -29,6 +29,8 @@ minimax-t01    minimaxt01       ece04384257543dd1c1312991b6042efdc5be09103729a62
 minimax-m1     minimaxm1        369f547b736fad84af7c5bd8523ab1414b7116b5d167d84a10cf37c45dc79348 compiles
 minimax-m2     minimaxm2        757622126525aeeb131756849d93298070ff3f0319c455ec8c5bb0f6b1cebbe8 compiles
 minimax-m3     minimaxm3        bb1f1626cf01448f1e3b6036d0a061ffc66c91d9046aada14ea23a5441b5ad6e compiles
+# sarvam-30b (tests/spm/pins.json): gemma's shape, the no-op Split's pattern spelled as a one-char Regex
+pre-sarvam-moe   sarvam                 b0d29b190f420d6b5a66e3307954605e8b8d9e871e842cbb994a8e80bd38ddcd compiles
 # 2026-10-04: deepseek, the dsv3 template (docs/templates/dsv3.md)
 deepseek-v3    dsv3             621ac2e32d0dba658404412318818aaa8ce8cda492e59830109d8da6b517fb41 compiles
 deepseek-r1    dsr1             ecb6f9fc369894346f0511f4074ca75cee5cd5f3b06d02f1ba35fcd39f8e121d compiles
@@ -75,6 +77,8 @@ xlnet          uni_xlnet        53fa8c1e443eda9cfc88c906d9181256e582638dbd5ac3ba
 llmjp3         uni_llmjp3       955dc1fa623fab38cc92a3f4ee172423ae6d73201c4207569bfdf5626bc733f0 compiles
 t5base         uni_t5base       d2acde0d8d71dd30a711834b07781b9c89feaac33fd332f60507699282740066 compiles
 flant5         uni_flant5       fe2ebbbbde2985be723e0ce18217853e4020c5e9d35bd07be2c27ab9d3ead57a compiles
+# Replace normalizer steps over byte-level bpe (nemotron 3.5 embed, the source of llama.cpp's nemotron-3.5-embed)
+nemotron-3.5-embed nemotron35-embed       b78fc125e4896d169ab6683914ba1e9515eed36a65faffa2421d4cdb3061de02 compiles
 # the census's truncation group (maintainer 2026-10-04): byte-level / spm files whose tokenizer.json sets truncation
 # and padding (Fixed, a multiple, BatchLongest), e.g. all-distilroberta-v1, gte-reranker-modernbert, jina v5 omni
 distilroberta  bpe-distilroberta 7a6751507c44ab383cc8ba8ab97cd857d35025ff1b29162b1690cc5e0c6030e9 compiles
@@ -83,6 +87,9 @@ jina5-omni     bpe-jina5-omni   7bbf567d9e053a72f0bd8ea475e672d10d537578f6adb521
 llama32-fp8    bpe-llama32-fp8  4745787bf5429f4558dbadb95086d68ccc290ca1fac62bdb3d05c233fab5bc40 compiles
 giga-emb       bpe-giga-emb     0ec0a1cffcc9192f5ee3d7b273673a062918055238bda3d23cfb6d2512e947ff compiles
 otel-e4b       spm-otel-e4b     c8c1be090333d4535bdcdb49d883b4aed36c290598b56244ad5e357b37e08883 compiles
+# model.vocab ids with holes (docs/breadth.md 1.6): Xenova/gpt-4 (cl100k_base) and Xenova/gpt-4o (o200k_base)
+pre-gpt-4        bpe-xenova-gpt4        239eb2359f79c38497476671aaa835e01fb43d42743c612a8514a0dfa2ac93a2 compiles
+pre-gpt-4o       bpe-xenova-gpt4o       43a3ad4618a6a938f8c2614154ea10c31ad53a62d5683ae0b0e6133575cef07e compiles
 # the census's digits-gpt2 group (kernels.md §3 A8): SmolLM / SmolLM2 / SmolVLM2, PowerMoE + tiny_starcoder, Mellum2,
 # tiny-CohereForCausalLM; EXAONE 3.5 also has an NFKC normalizer
 smollm2        dg-smollm2       9ca9acddb6525a194ec8ac7a87f24fbba7232a9a15ffa1af0c1224fcd888e47c compiles
@@ -92,6 +99,8 @@ mellum2        dg-mellum2       58548a346eb073e5132bf7d8ad17dc6971bca36ade378ca4
 tiny-cohere    dg-tiny-cohere   345ccf04a5257f473e331715ecc69365c5ac8fc2490923fe7155560af809ec1a compiles
 smolvlm2       dg-smolvlm2      5ece781dc8d2b2f3e2f289ca0ae50b17cfc27dd27bfe7971bb8241e0b964331a compiles
 exaone-3.5     dg-exaone35      7c7507fef57dd4daa4c37103fa656a793748e4cbceb03f808ef292d0324aab10 compiles
+# byte chars missing from the vocab under ignore_merges (docs/breadth.md 4): granite-embedding-97m-multilingual-r2
+pre-granite-97m  bpe-granite-emb-97m    4f2842d568e2724370aec203652a42ac783c7937f8347a1a2cc7506d71f1582f compiles
 # the census's chains no template compiles, on the generic engine (docs/algorithms/generic.md): P16 MiniCPM5, P19
 # DeepSeek-Coder-V2 / v1.5 / V2-Lite / natural-sql, P20 Laguna, P21 bloom, P22 LLaDA / Ling, P23 Spark-X2.5, P25 zeta,
 # P26 falcon, P28 A.X-K2, P29 deepseek-coder, P30 tiny-Cohere2
@@ -114,3 +123,9 @@ p29-dscoder-67b  gx-dscoder-67b   ef48ebdc8546c2d8092349d321f1d162de804a1c8900df
 p30-tiny-cohere2 gx-tiny-cohere2  2227ea9c52e8afb3f98bfed2679008b275f2664de69dfde174b374389eb0225d compiles
 # Qwen-1 (Qwen-72B, the census's tiktoken model directory): qwen.tiktoken + tokenization_qwen.py + tokenizer_config.json
 qwen1-72b      qwen1-72b.tiktoken b2b1b8dfb5cc5f024bafc373121c6aba3f66f9a5a0269e243470a1de16a33186 compiles
+# source repos of llama.cpp pre-tokenizer names that toks refuses, by the feature each needs: arcee-ai/Trinity-Tokenizer
+# (atomic groups, \G, 510-fold repeats), jina-reranker-v1-tiny-en (a BPE model over Whitespace words, NFC + Lowercase),
+# Minerva-7B-base-v1.0 (ByteLevel add_prefix_space=true)
+pre-afmoe        rf-trinity             606b0740c5d8940dbee3268e05beaa3e34f4e43bc7df153681122f8fcc78e134 refused a group other than
+pre-jina-v1-en   rf-jina-rerank-v1-tiny 0046da43cc8c424b317f56b092b0512aaaa65c4f925d2f16af9d9eeb4d0ef902 refused normalizer NFC
+pre-minerva-7b   rf-minerva-7b          57d3a8009b39c0e745974f13953af40b6b2852cdb32470130e82d23d10f647db refused ByteLevel add_prefix_space=true

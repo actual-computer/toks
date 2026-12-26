@@ -1,0 +1,303 @@
+HOST tr9970x Linux 6.8.0-117-generic x86_64
+CPU  AMD Ryzen Threadripper 9970X 32-Cores microcode  0xb008121
+OS #117-Ubuntu SMP PREEMPT_DYNAMIC Tue May  5 19:26:24 UTC 2026
+GOVERNOR cpu20 powersave boost
+THP always [madvise] never
+GIT aceb2e496a30 PINCPU 20
+Python 3.12.3
+BIN toks._toks 7121121efe51b1bc7e98259b52a4689cfd410334c5431f39dddaaab49c165185
+BIN tokenizers.tokenizers 4b8a9f37d45362c6e10869040e8a70121b1b294c3a73313507ae0cb896dfc2a6
+CORPUS en 1353eaefbc8d2900cbf7acfb9078d1307b0ebcaaed16247432cc36087661f3a4 2048653 bytes: build/text/gut-en-1342.txt build/text/gut-en-2701.txt
+CORPUS code a7dbee59d29f63a043c32f5564d5f8a4fa4e2b4ec14fe8278f7ad7507b39acf8 614699 bytes: build/text/code-cpython.py build/text/code-toks.c
+CORPUS ml 85d1754c0ab788e2dab51a0a81920a8cfe463a902d305ef8b2a7275f6fb80463 6443660 bytes: build/text/wiki-ar.txt build/text/wiki-de.txt build/text/wiki-el.txt build/text/wiki-fr.txt build/text/wiki-he.txt build/text/wiki-hi.txt build/text/wiki-ka.txt build/text/wiki-ru.txt build/text/wiki-ta.txt build/text/wiki-th.txt build/text/wiki-uk.txt build/text/wiki-vi.txt build/text/gut-de-2229.txt build/text/gut-es-2000.txt build/text/gut-fr-17489.txt
+CORPUS cjk 0a4d7d2bc20799e3314f31ab406421ebcb38f3bd265044f6bfa9a63b71544bf2 3129985 bytes: build/text/wiki-zh.txt build/text/wiki-ja.txt build/text/wiki-ko.txt build/text/gut-zh-24264.txt
+TOKENIZER gpt2 8414cab924d8b9b33013f0d221c5862f365ee9be39c5c2bfae8a5a9e970478a6
+== gpt2 en
+LOAD before 1.29 0.71 0.47
+PINNED cpu 20 siblings 20,52:
+{"hf": "1.0.0", "toks": "0.4.2", "threads": 1, "size": 2048653, "batch": false, "ns": [{"toks": [9652471, 2705104], "hf": [14237376, 9570116]}, {"hf": [13775745, 9206665], "toks": [8666165, 1926492]}, {"toks": [9283452, 2021206], "hf": [13636515, 9071160]}, {"hf": [13229827, 8721348], "toks": [8636199, 1958931]}], "ids": 565852, "sha256": "568009b147dcbd5cfdd4f311e3891dfc9dc1a5d7666bd767c8c021f56e8114fc", "texts": 497}
+PINNED cpu 20 siblings 20,52:
+BUSY cpu20 96% cpu52 0%
+LOAD after 1.29 0.71 0.47
+== gpt2 code
+LOAD before 1.29 0.71 0.47
+PINNED cpu 20 siblings 20,52: 20/ps/0.0
+{"hf": "1.0.0", "toks": "0.4.2", "threads": 1, "size": 614699, "batch": false, "ns": [{"toks": [3259935, 1102432], "hf": [4419704, 3234427]}, {"hf": [4191467, 3001854], "toks": [2651762, 822087]}, {"toks": [2633644, 820134], "hf": [3983132, 3093192]}, {"hf": [3969581, 2979148], "toks": [3027212, 819744]}], "ids": 275533, "sha256": "33c67d02ab3998ee41ecbafdbd51af9662ac9133eae75f896a0e007948070e61", "texts": 149}
+PINNED cpu 20 siblings 20,52:
+BUSY cpu20 96% cpu52 0%
+LOAD after 1.29 0.71 0.47
+== gpt2 ml
+LOAD before 1.29 0.71 0.47
+PINNED cpu 20 siblings 20,52:
+{"hf": "1.0.0", "toks": "0.4.2", "threads": 1, "size": 6443660, "batch": false, "ns": [{"toks": [45467135, 30541086], "hf": [79780463, 70862917]}, {"hf": [77017723, 72103117], "toks": [41769096, 30926490]}, {"toks": [43393541, 30634978], "hf": [77477130, 71259959]}, {"hf": [77099876, 71284175], "toks": [42317739, 31267617]}], "ids": 3073094, "sha256": "b1cba24ad9a63d5397906ce77592427d2ef4e7903bd22ea33d2cadbfa59d98c0", "texts": 1443}
+PINNED cpu 20 siblings 20,52:
+BUSY cpu20 98% cpu52 0%
+LOAD after 1.29 0.71 0.47
+== gpt2 cjk
+LOAD before 1.29 0.71 0.47
+PINNED cpu 20 siblings 20,52: 20/ps/100
+{"hf": "1.0.0", "toks": "0.4.2", "threads": 1, "size": 3129985, "batch": false, "ns": [{"toks": [29628792, 21461213], "hf": [47200945, 49496828]}, {"hf": [46238885, 48914434], "toks": [27432120, 19121234]}, {"toks": [28871783, 19713833], "hf": [45381476, 48489490]}, {"hf": [45345771, 45834663], "toks": [26821483, 18872276]}], "ids": 2306848, "sha256": "b493817c6ec0d5e5619e35d367f2847bbd84ceacdec383cb756711800b3f0b5a", "texts": 744}
+PINNED cpu 20 siblings 20,52:
+BUSY cpu20 98% cpu52 0%
+LOAD after 1.35 0.73 0.48
+TOKENIZER llama3 6b9e4e7fb171f92fd137b777cc2714bf87d11576700a1dcd7a399e7bbe39537b
+== llama3 en
+LOAD before 1.35 0.73 0.48
+PINNED cpu 20 siblings 20,52:
+{"hf": "1.0.0", "toks": "0.4.2", "threads": 1, "size": 2048653, "batch": false, "ns": [{"toks": [10096704, 1934885], "hf": [17963007, 9259215]}, {"hf": [17092166, 9181827], "toks": [8232928, 1327213]}, {"toks": [9751832, 1343278], "hf": [17857617, 9037207]}, {"hf": [16841265, 8647737], "toks": [8602478, 1331410]}], "ids": 490310, "sha256": "8a0cbbfb1954b8bc90694864474e05fa17707cf325ffe4f949408e053b641ab0", "texts": 497}
+PINNED cpu 20 siblings 20,52:
+BUSY cpu20 98% cpu52 0%
+LOAD after 1.35 0.73 0.48
+== llama3 code
+LOAD before 1.35 0.73 0.48
+PINNED cpu 20 siblings 20,52:
+{"hf": "1.0.0", "toks": "0.4.2", "threads": 1, "size": 614699, "batch": false, "ns": [{"toks": [2902011, 548242], "hf": [4921656, 2475175]}, {"hf": [4603502, 2154658], "toks": [2377717, 391935]}, {"toks": [2661356, 394228], "hf": [4390930, 2270735]}, {"hf": [4412803, 2043700], "toks": [2186977, 376631]}], "ids": 148232, "sha256": "0a734bfae003762412e66d389f8b19d9b55a8525ff4f147de4f7af51bac83848", "texts": 149}
+PINNED cpu 20 siblings 20,52:
+BUSY cpu20 99% cpu52 0%
+LOAD after 1.40 0.76 0.49
+== llama3 ml
+LOAD before 1.40 0.76 0.49
+PINNED cpu 20 siblings 20,52:
+{"hf": "1.0.0", "toks": "0.4.2", "threads": 1, "size": 6443660, "batch": false, "ns": [{"toks": [44256669, 25449913], "hf": [83529719, 71263584]}, {"hf": [82489811, 69133483], "toks": [41245211, 27181890]}, {"toks": [43625291, 26957579], "hf": [82424833, 69992235]}, {"hf": [82281446, 68307720], "toks": [42065245, 27700786]}], "ids": 1955953, "sha256": "e0c8fe1d005820025bcdf47346cc8c9dfaaa51c50a3505f52cb8172939234bd2", "texts": 1443}
+PINNED cpu 20 siblings 20,52:
+BUSY cpu20 99% cpu52 0%
+LOAD after 1.40 0.76 0.49
+== llama3 cjk
+LOAD before 1.40 0.76 0.49
+PINNED cpu 20 siblings 20,52: 20/ps/0.0
+{"hf": "1.0.0", "toks": "0.4.2", "threads": 1, "size": 3129985, "batch": false, "ns": [{"toks": [23239771, 10493797], "hf": [64154601, 55367743]}, {"hf": [63781905, 54903188], "toks": [21606262, 9800225]}, {"toks": [21740706, 9485558], "hf": [62902751, 55557790]}, {"hf": [63073751, 54377760], "toks": [21962533, 10465905]}], "ids": 1051005, "sha256": "6815964c542706e004a416475e85f4446f35258850f8217a112cf99d525fe2fa", "texts": 744}
+PINNED cpu 20 siblings 20,52:
+BUSY cpu20 99% cpu52 0%
+LOAD after 1.45 0.78 0.50
+TOKENIZER glm53 19e773648cb4e65de8660ea6365e10acca112d42a854923df93db4a6f333a82d
+== glm53 en
+LOAD before 1.45 0.78 0.50
+PINNED cpu 20 siblings 20,52:
+{"hf": "1.0.0", "toks": "0.4.2", "threads": 1, "size": 2048653, "batch": false, "ns": [{"toks": [10928367, 1991251], "hf": [18730620, 9600803]}, {"hf": [18215690, 9378195], "toks": [8664613, 1287713]}, {"toks": [10207593, 1349136], "hf": [17807791, 9047023]}, {"hf": [18061415, 8893389], "toks": [9477475, 1307965]}], "ids": 489695, "sha256": "2e4a4b239bbd0e76fc0f15947c95b972b48a202367e19668b23fe90712b77a86", "texts": 497}
+PINNED cpu 20 siblings 20,52:
+BUSY cpu20 99% cpu52 0%
+LOAD after 1.45 0.78 0.50
+== glm53 code
+LOAD before 1.45 0.78 0.50
+PINNED cpu 20 siblings 20,52:
+{"hf": "1.0.0", "toks": "0.4.2", "threads": 1, "size": 614699, "batch": false, "ns": [{"toks": [3139031, 684729], "hf": [5153047, 2608356]}, {"hf": [4878310, 2416135], "toks": [2632524, 410262]}, {"toks": [3035575, 432055], "hf": [4570894, 2204824]}, {"hf": [4632166, 2139265], "toks": [2499621, 431224]}], "ids": 148482, "sha256": "f11686ca81bb6167020c6588e772f27026d87b8cdb32f160c5063c0c5b266050", "texts": 149}
+PINNED cpu 20 siblings 20,52: 20/ps/0.0
+BUSY cpu20 99% cpu52 0%
+LOAD after 1.57 0.81 0.51
+== glm53 ml
+LOAD before 1.57 0.81 0.51
+PINNED cpu 20 siblings 20,52:
+{"hf": "1.0.0", "toks": "0.4.2", "threads": 1, "size": 6443660, "batch": false, "ns": [{"toks": [49170612, 26874493], "hf": [85869728, 70581377]}, {"hf": [83975744, 69355599], "toks": [45740920, 27385318]}, {"toks": [45816745, 26084595], "hf": [91284971, 72747313]}, {"hf": [85175434, 71276402], "toks": [45507977, 25878392]}], "ids": 1945324, "sha256": "6f91c21bf190cd34b30978c65642a0e577cc315f597a9bad50d48795324c34ab", "texts": 1443}
+PINNED cpu 20 siblings 20,52:
+BUSY cpu20 99% cpu52 0%
+LOAD after 1.57 0.81 0.51
+== glm53 cjk
+LOAD before 1.57 0.81 0.51
+PINNED cpu 20 siblings 20,52:
+{"hf": "1.0.0", "toks": "0.4.2", "threads": 1, "size": 3129985, "batch": false, "ns": [{"toks": [28513129, 11942634], "hf": [67448015, 56987728]}, {"hf": [66999454, 57733760], "toks": [26317659, 11222913]}, {"toks": [27702369, 11345218], "hf": [66097737, 56617828]}, {"hf": [64667337, 56173153], "toks": [26593427, 11122411]}], "ids": 1002914, "sha256": "1764b73c295a2ed6b7b03c25a60eb4f3ddb1f092aaab02dbca26a465af15ea38", "texts": 744}
+PINNED cpu 20 siblings 20,52: 20/ps/0.0
+BUSY cpu20 100% cpu52 0%
+LOAD after 1.61 0.83 0.52
+TOKENIZER qwen38 0997f410c57a1f4e53b09e4be8f4a172d90edd9564368fb0847030937229b9f3
+== qwen38 en
+LOAD before 1.61 0.83 0.52
+PINNED cpu 20 siblings 20,52:
+{"hf": "1.0.0", "toks": "0.4.2", "threads": 1, "size": 2048653, "batch": false, "ns": [{"toks": [11314772, 1991140], "hf": [50765872, 41132038]}, {"hf": [49643108, 40159102], "toks": [9479278, 1323568]}, {"toks": [9999477, 1323237], "hf": [50622324, 40806675]}, {"hf": [50636555, 40668556], "toks": [9915300, 1393393]}], "ids": 495170, "sha256": "a0c357031c76f61fd91b4bc4ae3d1ef76f0f1ebfa27ac6f995088c1f1cd76e0f", "texts": 497}
+PINNED cpu 20 siblings 20,52: 52/ps/0.0
+BUSY cpu20 99% cpu52 1%
+LOAD after 1.61 0.83 0.52
+== qwen38 code
+LOAD before 1.61 0.83 0.52
+PINNED cpu 20 siblings 20,52:
+{"hf": "1.0.0", "toks": "0.4.2", "threads": 1, "size": 614699, "batch": false, "ns": [{"toks": [3454980, 713662], "hf": [17700428, 15201787]}, {"hf": [17575157, 14663712], "toks": [2303023, 476232]}, {"toks": [2789471, 509082], "hf": [17361103, 14658244]}, {"hf": [17439732, 15017618], "toks": [2401082, 480008]}], "ids": 160675, "sha256": "800c736cab4642928c762f9f21bbd65850bcc567d6d47864099aff51a48b0ce7", "texts": 149}
+PINNED cpu 20 siblings 20,52:
+BUSY cpu20 99% cpu52 0%
+LOAD after 1.64 0.85 0.53
+== qwen38 ml
+LOAD before 1.64 0.85 0.53
+PINNED cpu 20 siblings 20,52:
+{"hf": "1.0.0", "toks": "0.4.2", "threads": 1, "size": 6443660, "batch": false, "ns": [{"toks": [52230863, 26670494], "hf": [188273661, 166582079]}, {"hf": [185825357, 168293135], "toks": [47757538, 31245182]}, {"toks": [49233737, 28569053], "hf": [186196579, 167879606]}, {"hf": [183650918, 165604756], "toks": [49404425, 31344663]}], "ids": 1755501, "sha256": "d1d9f3b62739eb69ff923120830dd56b82556a4e708657edb5ffbbf28664be50", "texts": 1443}
+PINNED cpu 20 siblings 20,52:
+BUSY cpu20 99% cpu52 0%
+LOAD after 1.75 0.89 0.54
+== qwen38 cjk
+LOAD before 1.75 0.89 0.54
+PINNED cpu 20 siblings 20,52: 20/ps/0.0
+{"hf": "1.0.0", "toks": "0.4.2", "threads": 1, "size": 3129985, "batch": false, "ns": [{"toks": [25075474, 9069978], "hf": [71347749, 64710632]}, {"hf": [72110005, 64059564], "toks": [23496469, 8137383]}, {"toks": [24090891, 8560304], "hf": [71681315, 64346479]}, {"hf": [70561095, 64868201], "toks": [23265609, 8639574]}], "ids": 889663, "sha256": "d0df8bcb326d9e5290d85ef88c1140eed737db9661b0af38905ad5ade99f0195", "texts": 744}
+PINNED cpu 20 siblings 20,52: 52/ps/100
+BUSY cpu20 99% cpu52 1%
+LOAD after 1.77 0.91 0.55
+TOKENIZER o200k 0614fe83cadab421296e664e1f48f4261fa8fef6e03e63bb75c20f38e37d07d3
+== o200k en
+LOAD before 1.77 0.91 0.55
+PINNED cpu 20 siblings 20,52: 52/ps/0.0
+{"hf": "1.0.0", "toks": "0.4.2", "threads": 1, "size": 2048653, "batch": false, "ns": [{"toks": [12575133, 1978191], "hf": [20452232, 11027987]}, {"hf": [19919603, 10839901], "toks": [10858059, 1539966]}, {"toks": [11109871, 1478613], "hf": [19755785, 10511243]}, {"hf": [19141353, 10212590], "toks": [10553708, 1331709]}], "ids": 486508, "sha256": "cb2cebfab26f48d3d841c6f82c8b7111b1f6816891d2b48d5b0d919e7b365626", "texts": 497}
+PINNED cpu 20 siblings 20,52:
+BUSY cpu20 99% cpu52 0%
+LOAD after 1.77 0.91 0.55
+== o200k code
+LOAD before 1.77 0.91 0.55
+PINNED cpu 20 siblings 20,52:
+{"hf": "1.0.0", "toks": "0.4.2", "threads": 1, "size": 614699, "batch": false, "ns": [{"toks": [3641073, 664538], "hf": [5592002, 3134454]}, {"hf": [5230764, 2676549], "toks": [2626864, 413307]}, {"toks": [2399450, 405265], "hf": [4861043, 2606273]}, {"hf": [4857838, 2501654], "toks": [2713306, 431515]}], "ids": 148825, "sha256": "c17b00cc7cbbc568d866667699a3d303f062da15aef3b9208dba28a473c5c212", "texts": 149}
+PINNED cpu 20 siblings 20,52:
+BUSY cpu20 99% cpu52 0%
+LOAD after 1.79 0.93 0.56
+== o200k ml
+LOAD before 1.79 0.93 0.56
+PINNED cpu 20 siblings 20,52:
+{"hf": "1.0.0", "toks": "0.4.2", "threads": 1, "size": 6443660, "batch": false, "ns": [{"toks": [57552013, 24927759], "hf": [94793689, 74013591]}, {"hf": [91249785, 73150943], "toks": [51085385, 26216274]}, {"toks": [50377571, 28499046], "hf": [90273233, 73352409]}, {"hf": [91307942, 73739315], "toks": [51669190, 26311988]}], "ids": 1636582, "sha256": "d5f4dcb8a4c0c1ca6540c422b626b8b76c9ac2c627e753b305427e017761dd53", "texts": 1443}
+PINNED cpu 20 siblings 20,52:
+BUSY cpu20 100% cpu52 0%
+LOAD after 1.80 0.94 0.57
+== o200k cjk
+LOAD before 1.80 0.94 0.57
+PINNED cpu 20 siblings 20,52: 20/ps/0.0
+{"hf": "1.0.0", "toks": "0.4.2", "threads": 1, "size": 3129985, "batch": false, "ns": [{"toks": [27926147, 10858680], "hf": [70937925, 60457489]}, {"hf": [67535816, 60695631], "toks": [26386031, 9697038]}, {"toks": [25566739, 9906065], "hf": [67299788, 59060671]}, {"hf": [66549190, 61406008], "toks": [25244139, 9348761]}], "ids": 1060348, "sha256": "28db0aa0f8e1383ae6439ada79085ce1fd825f9bac7ac8ff957608fe94544474", "texts": 744}
+PINNED cpu 20 siblings 20,52:
+BUSY cpu20 99% cpu52 0%
+LOAD after 1.82 0.96 0.57
+TOKENIZER gemma4 cc8d3a0ce36466ccc1278bf987df5f71db1719b9ca6b4118264f45cb627bfe0f
+== gemma4 en
+LOAD before 1.82 0.96 0.57
+PINNED cpu 20 siblings 20,52:
+{"hf": "1.0.0", "toks": "0.4.2", "threads": 1, "size": 2048653, "batch": false, "ns": [{"toks": [15161156, 2147107], "hf": [114757850, 7900003]}, {"hf": [114163598, 7674019], "toks": [13893342, 1494997]}, {"toks": [15241668, 1535399], "hf": [114543224, 7420124]}, {"hf": [114000710, 7205369], "toks": [13772059, 1516430]}], "ids": 527531, "sha256": "09870e3388977edc10c1d0bda68a8d2d12d5fb7d74eb7b690feee254c055240b", "texts": 497}
+PINNED cpu 20 siblings 20,52:
+BUSY cpu20 99% cpu52 0%
+LOAD after 1.82 0.96 0.57
+== gemma4 code
+LOAD before 1.82 0.96 0.57
+PINNED cpu 20 siblings 20,52:
+{"hf": "1.0.0", "toks": "0.4.2", "threads": 1, "size": 614699, "batch": false, "ns": [{"toks": [4656353, 582724], "hf": [30884174, 2647255]}, {"hf": [30499250, 2433070], "toks": [3770670, 379155]}, {"toks": [3892975, 399085], "hf": [29981324, 2263683]}, {"hf": [29920572, 2244684], "toks": [3848758, 396782]}], "ids": 176484, "sha256": "48cda16b7365ed5ad317b86f94c8adfbafd99751b6778c84becad28a4988abea", "texts": 149}
+PINNED cpu 20 siblings 20,52: 20/ps/0.0
+BUSY cpu20 100% cpu52 0%
+LOAD after 1.91 1.00 0.59
+== gemma4 ml
+LOAD before 1.91 1.00 0.59
+PINNED cpu 20 siblings 20,52:
+{"hf": "1.0.0", "toks": "0.4.2", "threads": 1, "size": 6443660, "batch": false, "ns": [{"toks": [61400820, 32298179], "hf": [271189737, 267295529]}, {"hf": [272303385, 271121892], "toks": [55613972, 37549393]}, {"toks": [55048063, 36180827], "hf": [273465788, 271952812]}, {"hf": [274646979, 272955282], "toks": [55871793, 35303136]}], "ids": 1816536, "sha256": "47721f7e6f57bff03a8d304a010aa8b31f14df45e71d47e8ae345d25ce4ec801", "texts": 1443}
+PINNED cpu 20 siblings 20,52:
+BUSY cpu20 100% cpu52 0%
+LOAD after 1.92 1.01 0.60
+== gemma4 cjk
+LOAD before 1.92 1.01 0.60
+PINNED cpu 20 siblings 20,52:
+{"hf": "1.0.0", "toks": "0.4.2", "threads": 1, "size": 3129985, "batch": false, "ns": [{"toks": [22156706, 7639888], "hf": [41446413, 10106158]}, {"hf": [39550698, 9715116], "toks": [18434880, 6241797]}, {"toks": [19498134, 6267437], "hf": [39587353, 9471496]}, {"hf": [38871838, 9115926], "toks": [20047517, 6423683]}], "ids": 982271, "sha256": "06e87199707be2c881df5272d89ab72f8f80f4f026e725501308c2ba36711574", "texts": 744}
+PINNED cpu 20 siblings 20,52:
+BUSY cpu20 99% cpu52 0%
+LOAD after 1.93 1.03 0.60
+TOKENIZER nemotron3-4b 623c34567aebb18582765289fbe23d901c62704d6518d71866e0e58db892b5b7
+== nemotron3-4b en
+LOAD before 1.93 1.03 0.60
+PINNED cpu 20 siblings 20,52:
+{"hf": "1.0.0", "toks": "0.4.2", "threads": 1, "size": 2048653, "batch": false, "ns": [{"toks": [10749224, 1796475], "hf": [22930770, 12297032]}, {"hf": [22654801, 12062806], "toks": [8343435, 1073969]}, {"toks": [8771514, 1093679], "hf": [21545969, 11971717]}, {"hf": [21868478, 11485049], "toks": [8749089, 1090664]}], "ids": 547308, "sha256": "c28522da4e76c6f2403633aba37a14c0fbfb0b1b4aa404e343adad9342ca76ff", "texts": 497}
+PINNED cpu 20 siblings 20,52:
+BUSY cpu20 99% cpu52 0%
+LOAD after 1.93 1.05 0.61
+== nemotron3-4b code
+LOAD before 1.93 1.05 0.61
+PINNED cpu 20 siblings 20,52: 20/ps/0.0
+{"hf": "1.0.0", "toks": "0.4.2", "threads": 1, "size": 614699, "batch": false, "ns": [{"toks": [2838195, 462111], "hf": [6124259, 3133493]}, {"hf": [5608647, 2891285], "toks": [1873882, 241837]}, {"toks": [2471659, 265884], "hf": [5416395, 2565361]}, {"hf": [5212856, 2604179], "toks": [2035067, 249148]}], "ids": 157548, "sha256": "46a55e5c9d1a3cbc3187c0aaaf434386423c0079fa30ff23c43405e0390913d3", "texts": 149}
+PINNED cpu 20 siblings 20,52:
+BUSY cpu20 98% cpu52 1%
+LOAD after 1.93 1.05 0.61
+== nemotron3-4b ml
+LOAD before 1.93 1.05 0.61
+PINNED cpu 20 siblings 20,52:
+{"hf": "1.0.0", "toks": "0.4.2", "threads": 1, "size": 6443660, "batch": false, "ns": [{"toks": [46610586, 24294038], "hf": [99956838, 77386344]}, {"hf": [97121998, 77874955], "toks": [43442250, 26017041]}, {"toks": [44451260, 25785580], "hf": [98267065, 77600008]}, {"hf": [96823916, 76955420], "toks": [45038732, 26827700]}], "ids": 1820735, "sha256": "7f9adf7627eaf2936a66835492f34a231d3dfd16b4db90d24dc23009f2592786", "texts": 1443}
+PINNED cpu 20 siblings 20,52:
+BUSY cpu20 99% cpu52 0%
+LOAD after 1.94 1.06 0.62
+== nemotron3-4b cjk
+LOAD before 1.94 1.06 0.62
+PINNED cpu 20 siblings 20,52:
+{"hf": "1.0.0", "toks": "0.4.2", "threads": 1, "size": 3129985, "batch": false, "ns": [{"toks": [22521800, 10411882], "hf": [65016582, 57269662]}, {"hf": [62738558, 56466404], "toks": [20541406, 9830340]}, {"toks": [22119990, 9491235], "hf": [62831388, 57124442]}, {"hf": [62126238, 56756023], "toks": [21036016, 10308044]}], "ids": 1188192, "sha256": "15c2fc47b4b6ce84706d9da1283e1cea605d259e4ade76c93c6e34b747c7eef1", "texts": 744}
+PINNED cpu 20 siblings 20,52:
+BUSY cpu20 99% cpu52 0%
+LOAD after 1.94 1.06 0.62
+TOKENIZER llama4 172c9eb4beafc72601690da3ccfcede5c2e6806a8d5ec1fca33e22acea8023a4
+== llama4 en
+LOAD before 1.94 1.06 0.62
+PINNED cpu 20 siblings 20,52:
+{"hf": "1.0.0", "toks": "0.4.2", "threads": 1, "size": 2048653, "batch": false, "ns": [{"toks": [12520761, 1974244], "hf": [20820318, 11324246]}, {"hf": [19655362, 10831498], "toks": [10927714, 1467796]}, {"toks": [11788890, 1411571], "hf": [20438489, 11007475]}, {"hf": [19412684, 10485994], "toks": [10836406, 1384080]}], "ids": 498380, "sha256": "9079d009bb8bbd41933605b78a24b3b43625fda4eb92cf5699e48ca1457b77e6", "texts": 497}
+PINNED cpu 20 siblings 20,52:
+BUSY cpu20 99% cpu52 0%
+LOAD after 1.94 1.08 0.63
+== llama4 code
+LOAD before 1.94 1.08 0.63
+PINNED cpu 20 siblings 20,52:
+{"hf": "1.0.0", "toks": "0.4.2", "threads": 1, "size": 614699, "batch": false, "ns": [{"toks": [3480369, 593781], "hf": [5400952, 2822911]}, {"hf": [5180527, 2755940], "toks": [2311295, 387027]}, {"toks": [2690581, 399686], "hf": [4839610, 2573953]}, {"hf": [4864879, 2505290], "toks": [2593223, 392665]}], "ids": 149048, "sha256": "eb4162072f25835bacca83543fdfe744c6daaa506fbf031565735a6cd94e6f70", "texts": 149}
+PINNED cpu 20 siblings 20,52:
+BUSY cpu20 99% cpu52 0%
+LOAD after 1.94 1.08 0.63
+== llama4 ml
+LOAD before 1.94 1.08 0.63
+PINNED cpu 20 siblings 20,52: 52/ps/0.0
+{"hf": "1.0.0", "toks": "0.4.2", "threads": 1, "size": 6443660, "batch": false, "ns": [{"toks": [57785094, 26824936], "hf": [93519823, 73214806]}, {"hf": [92020208, 73563375], "toks": [53917918, 29957677]}, {"toks": [53620978, 26956155], "hf": [95013188, 77748322]}, {"hf": [94486890, 76960067], "toks": [57216000, 28932462]}], "ids": 1666485, "sha256": "32f1f5d2d19c9c4aa162189364b2abb47f3a60b122c896accb83a93ba588af17", "texts": 1443}
+PINNED cpu 20 siblings 20,52: 52/ps/0.0
+BUSY cpu20 99% cpu52 2%
+LOAD after 1.95 1.09 0.63
+== llama4 cjk
+LOAD before 1.95 1.09 0.63
+PINNED cpu 20 siblings 20,52:
+{"hf": "1.0.0", "toks": "0.4.2", "threads": 1, "size": 3129985, "batch": false, "ns": [{"toks": [27113303, 8736932], "hf": [61037917, 54206505]}, {"hf": [58750988, 52158800], "toks": [24413628, 8944336]}, {"toks": [26598132, 8275722], "hf": [58715424, 50786669]}, {"hf": [58484584, 51553652], "toks": [25240452, 8346830]}], "ids": 952606, "sha256": "9fa6ecbb427bdb77beef790709ebe8fc337b9d3df19079a4d1971873bf1ac8bc", "texts": 744}
+PINNED cpu 20 siblings 20,52:
+BUSY cpu20 99% cpu52 1%
+LOAD after 1.95 1.11 0.64
+TOKENIZER minimaxm2 757622126525aeeb131756849d93298070ff3f0319c455ec8c5bb0f6b1cebbe8
+== minimaxm2 en
+LOAD before 1.95 1.11 0.64
+PINNED cpu 20 siblings 20,52:
+{"hf": "1.0.0", "toks": "0.4.2", "threads": 1, "size": 2048653, "batch": false, "ns": [{"toks": [10975327, 1968235], "hf": [19065116, 11639413]}, {"hf": [19142584, 11565041], "toks": [9618308, 1287072]}, {"toks": [9405325, 1323217], "hf": [19216936, 11427442]}, {"hf": [18502623, 11115800], "toks": [9564106, 1345180]}], "ids": 478214, "sha256": "dfdb245e73204235372bb8ea33682a8e72d5e46815afa76187bf72ef1182b9b1", "texts": 497}
+PINNED cpu 20 siblings 20,52:
+BUSY cpu20 99% cpu52 2%
+LOAD after 1.96 1.12 0.65
+== minimaxm2 code
+LOAD before 1.96 1.12 0.65
+PINNED cpu 20 siblings 20,52:
+{"hf": "1.0.0", "toks": "0.4.2", "threads": 1, "size": 614699, "batch": false, "ns": [{"toks": [3032850, 615413], "hf": [5271866, 3247356]}, {"hf": [5243783, 3053781], "toks": [2074497, 396641]}, {"toks": [2597530, 411814], "hf": [4923457, 2805726]}, {"hf": [4891168, 2753266], "toks": [2208970, 411344]}], "ids": 150613, "sha256": "0bbe1b26586d97692f6a78071cdaed140659e6d5a8f7c4a74776ae56bf7bb6a7", "texts": 149}
+PINNED cpu 20 siblings 20,52:
+BUSY cpu20 99% cpu52 1%
+LOAD after 1.96 1.12 0.65
+== minimaxm2 ml
+LOAD before 1.96 1.12 0.65
+PINNED cpu 20 siblings 20,52:
+{"hf": "1.0.0", "toks": "0.4.2", "threads": 1, "size": 6443660, "batch": false, "ns": [{"toks": [50352801, 27791962], "hf": [94636596, 79266774]}, {"hf": [95933443, 80151476], "toks": [46573377, 32261101]}, {"toks": [47848532, 30616406], "hf": [96219046, 81108768]}, {"hf": [93098353, 77659517], "toks": [48007113, 30169127]}], "ids": 1838026, "sha256": "8dca2283ee36dc9254788e7e278d6edca727f74b778dfd51acfa89ecc3fe8ee2", "texts": 1443}
+PINNED cpu 20 siblings 20,52:
+BUSY cpu20 99% cpu52 0%
+LOAD after 1.96 1.14 0.66
+== minimaxm2 cjk
+LOAD before 1.96 1.14 0.66
+PINNED cpu 20 siblings 20,52:
+{"hf": "1.0.0", "toks": "0.4.2", "threads": 1, "size": 3129985, "batch": false, "ns": [{"toks": [24779513, 8994522], "hf": [50616631, 45392568]}, {"hf": [52414648, 45530216], "toks": [27573781, 8435183]}, {"toks": [24533620, 8673044], "hf": [50919660, 44918417]}, {"hf": [47202763, 40640079], "toks": [23441854, 8388542]}], "ids": 874060, "sha256": "16e7a9ccfcf7ed664f12fcc7f28de79cab5769344c112563d9345991d1997fc2", "texts": 744}
+PINNED cpu 20 siblings 20,52:
+BUSY cpu20 99% cpu52 0%
+LOAD after 1.96 1.14 0.66
+TOKENIZER dsv4 8f9f37ca37fdc4f5fd36d5cf4d3b0e8392edb4e894fd10cc0d70b4957c8633cf
+== dsv4 en
+LOAD before 1.96 1.14 0.66
+PINNED cpu 20 siblings 20,52:
+{"hf": "1.0.0", "toks": "0.4.2", "threads": 1, "size": 2048653, "batch": false, "ns": [{"toks": [11323774, 2514784], "hf": [16675812, 10499875]}, {"hf": [16808954, 10106338], "toks": [9220235, 1859550]}, {"toks": [9466247, 1867152], "hf": [16840311, 9688865]}, {"hf": [16256606, 9567240], "toks": [9461410, 1867001]}], "ids": 540943, "sha256": "c8d43dc136f81ba5a066faf265015649f08f717dd12b06eaef449c8e55188e6d", "texts": 497}
+PINNED cpu 20 siblings 20,52:
+BUSY cpu20 99% cpu52 0%
+LOAD after 1.96 1.15 0.66
+== dsv4 code
+LOAD before 1.96 1.15 0.66
+PINNED cpu 20 siblings 20,52:
+{"hf": "1.0.0", "toks": "0.4.2", "threads": 1, "size": 614699, "batch": false, "ns": [{"toks": [3214485, 584386], "hf": [4823806, 2732184]}, {"hf": [4581088, 2510657], "toks": [2294510, 402180]}, {"toks": [2784714, 409070], "hf": [4513365, 2492951]}, {"hf": [4281173, 2310404], "toks": [2392518, 406487]}], "ids": 157370, "sha256": "e9e961123b7f58a27cbed3a4c550ad2651330f96de19712d06e04bbd2fe99083", "texts": 149}
+PINNED cpu 20 siblings 20,52:
+BUSY cpu20 98% cpu52 1%
+LOAD after 1.96 1.15 0.66
+== dsv4 ml
+LOAD before 1.96 1.15 0.66
+PINNED cpu 20 siblings 20,52:
+{"hf": "1.0.0", "toks": "0.4.2", "threads": 1, "size": 6443660, "batch": false, "ns": [{"toks": [47353851, 26358618], "hf": [87653293, 71708079]}, {"hf": [85928187, 71434744], "toks": [43712158, 28530922]}, {"toks": [45471897, 26041087], "hf": [85433896, 73030755]}, {"hf": [85228566, 72902109], "toks": [45448361, 29788089]}], "ids": 1932262, "sha256": "bbdd4bb359dc97982f9cd50c409248d9a5ca21d8b16d23e0a4d4d7b39d15296d", "texts": 1443}
+PINNED cpu 20 siblings 20,52:
+BUSY cpu20 99% cpu52 1%
+LOAD after 1.96 1.15 0.66
+== dsv4 cjk
+LOAD before 1.96 1.15 0.66
+PINNED cpu 20 siblings 20,52: 20/ps/0.0
+{"hf": "1.0.0", "toks": "0.4.2", "threads": 1, "size": 3129985, "batch": false, "ns": [{"toks": [21463804, 8362614], "hf": [44669380, 38502677]}, {"hf": [42322130, 37492986], "toks": [19328485, 7230537]}, {"toks": [19939301, 7321565], "hf": [42542994, 37967085]}, {"hf": [42145642, 34283137], "toks": [19741252, 7418582]}], "ids": 905061, "sha256": "c3fa620ad88e6857cd60233ce73255de795f84fc504148771df3e9045f82bbea", "texts": 744}
+PINNED cpu 20 siblings 20,52:
+BUSY cpu20 99% cpu52 1%
+LOAD after 1.97 1.17 0.67

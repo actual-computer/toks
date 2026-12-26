@@ -123,9 +123,9 @@ static int scan_dsv3(const toks_tables *t, const uint8_t *x, uint64_t len, uint6
     *hi = c + kb;
     if (A == TOKS_C_X || B == TOKS_C_X) { return 0; }
     if (A == TOKS_C_L) { return B != TOKS_C_L; }                                         /* D1 */
-    if (A == TOKS_C_N) { return B != TOKS_C_N; }                                         /* D2 */
+    if (A == TOKS_C_N) { return B != TOKS_C_N || (t->tmpl_params & TOKS_TP_DIGITS_1) != 0u; }   /* D2 */
     if (A == TOKS_C_P) { return B == TOKS_C_N || B == TOKS_C_WS; }                       /* D3 */
-    if (A == TOKS_C_NL) { return B != TOKS_C_WS && B != TOKS_C_NL; }                     /* D4 */
+    if (A == TOKS_C_NL && (t->tmpl_params & TOKS_TP_DIGITS_1) == 0u) { return B != TOKS_C_WS && B != TOKS_C_NL; } /* D4 */
     if (B == TOKS_C_WS || B == TOKS_C_NL || B == TOKS_C_L || (cpa == 0x20u && B == TOKS_C_P)) { return 0; }   /* D5 */
     return lone_ws(t, x, len, sa, lo, 1);
 }
@@ -223,14 +223,15 @@ int toks_cuts_of(const toks_ctx *ctx, uint32_t flags, toks_cuts *k)
         fam = phase1 || !uni_rules(ctx->uni) ? TOKS_CUT_NONE : TOKS_CUT_UNI;
     } else if (sp != NULL) {
         fam = sp->pfx_mode == TOKS_SPM_PFX_GAP || (sp->pairs == NULL && !sp->ms_split) ? TOKS_CUT_NONE : TOKS_CUT_SPM;
-    } else if (t->tmpl == TOKS_TMPL_CL100K) {             /* no rules yet for the cut-first parameters (P20 / P21 / P25) */
-        fam = (t->tmpl_params & (TOKS_TP_DIGIT_CUT | TOKS_TP_NL_CUT | TOKS_TP_GB_SP)) != 0u ? TOKS_CUT_NONE : TOKS_CUT_CL100K;
+    } else if (t->tmpl == TOKS_TMPL_CL100K) {             /* no rules yet for the cut-first parameters */
+        fam = (ctx->bdig != 0u || (t->tmpl_params & (TOKS_TP_DIGIT_CUT | TOKS_TP_NL_CUT | TOKS_TP_GB_SP | TOKS_TP_PUNC_CUT | TOKS_TP_CJK_CUT)) != 0u)
+                  ? TOKS_CUT_NONE : TOKS_CUT_CL100K;
     } else if (t->tmpl == TOKS_TMPL_O200K) {
-        fam = (t->tmpl_params & TOKS_TP_HAN) != 0u ? TOKS_CUT_NONE : TOKS_CUT_O200K;
+        fam = (t->tmpl_params & (TOKS_TP_HAN | TOKS_TP_PUNC_CUT | TOKS_TP_R2L_DIGITS)) != 0u ? TOKS_CUT_NONE : TOKS_CUT_O200K;
     } else if (t->tmpl == TOKS_TMPL_DSV3) {
         fam = TOKS_CUT_DSV3;
     }
-    if (fam == TOKS_CUT_NONE || (phase1 && ctx->nfc != 0u)) { return 0; }   /* phase 1 matches NFC'd text */
+    if (fam == TOKS_CUT_NONE || (phase1 && ctx->nfc != 0u) || ctx->n_rep != 0u) { return 0; }   /* phase 1 matches NFC'd text; a Replace pattern may span a cut */
     if (tokens) {
         for (uint64_t i = 0u; i < t->add_n; i++) {        /* bound: add_n */
             if (t->add_entries[i].len > k->maxlen) { k->maxlen = t->add_entries[i].len; }

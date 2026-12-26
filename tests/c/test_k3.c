@@ -44,20 +44,33 @@ static const variant VARIANTS[] = {
                 | TOKS_TP_WS_NL, 0u },
     { "qwen35", TOKS_TP_CONTR_CI | TOKS_TP_LPREFIX_ANY | TOKS_TP_DIGITS_1 | TOKS_TP_PUNCT_NL
                 | TOKS_TP_WS_NL, TOKS_CLASSES_MARKS_ARE_LETTERS },
+    { "bloom",  TOKS_TP_GB_SP, TOKS_CLASSES_BLOOM },
+    { "viking", TOKS_TP_GB_SP | TOKS_TP_DIGITS_1, TOKS_CLASSES_BLOOM | TOKS_CLASSES_DIGITS },
+    { "axk2",   TOKS_TP_CONTR_CI | TOKS_TP_LPREFIX_ANY | TOKS_TP_DIGITS_1 | TOKS_TP_PUNCT_NL
+                | TOKS_TP_WS_NL | TOKS_TP_CJK_CUT, TOKS_CLASSES_CJK },
+    { "falcon", TOKS_TP_CONTR_NONE | TOKS_TP_DIGITS_SP_RUN | TOKS_TP_PUNC_CUT, TOKS_CLASSES_PUNC },
 };
 #define NVARIANTS (sizeof VARIANTS / sizeof VARIANTS[0])
 
-/* class tables: one build per distinct cls_flags (plain, marks-folded) */
-static uint8_t cls_buf[2][128 + 2 * 0x1100 + 0x1100 * 256];
-static toks_class_tables CTAB[2];
+/* class tables: one build per distinct cls_flags (plain, marks-folded, bloom, bloom+digits, cjk, punc) */
+static uint8_t cls_buf[6][128 + 2 * 0x1100 + 0x1100 * 256];
+static toks_class_tables CTAB[6];
 static toks_tables TT[NVARIANTS];
 static int ready;
+
+static int ctab_idx(uint32_t cf)
+{
+    if ((cf & TOKS_CLASSES_BLOOM) != 0u) { return (cf & TOKS_CLASSES_DIGITS) != 0u ? 3 : 2; }
+    if ((cf & TOKS_CLASSES_CJK) != 0u) { return 4; }
+    if ((cf & TOKS_CLASSES_PUNC) != 0u) { return 5; }
+    return (cf & TOKS_CLASSES_MARKS_ARE_LETTERS) != 0u ? 1 : 0;
+}
 
 static void build_tables(void)
 {
     if (ready) { return; }
     for (size_t v = 0; v < NVARIANTS; v++) {
-        int idx = (VARIANTS[v].cls_flags & TOKS_CLASSES_MARKS_ARE_LETTERS) != 0;
+        int idx = ctab_idx(VARIANTS[v].cls_flags);
         if (CTAB[idx].stage1 == NULL) {
             int used = toks_classes_build(VARIANTS[v].cls_flags, cls_buf[idx], sizeof cls_buf[idx],
                                           &CTAB[idx]);
@@ -98,6 +111,10 @@ static atom ref_atom(const toks_class_tables *ct, const uint8_t *p, uint64_t ava
 }
 
 #define BASE(c) ((uint8_t)((c) & 0x07u))
+static int ref_punc(atom a)
+{
+    return (a.cls & TOKS_C_HAN) != 0u || (a.cp >= 0x21u && a.cp <= 0x7Eu && BASE(a.cls) == TOKS_CLS_P);
+}
 
 /* A1-A7 as written (§3); returns pieces, fills ends. Absent atoms have cls 0xFF. */
 static uint64_t ref_scan(const variant *v, const toks_class_tables *ct,
@@ -110,13 +127,28 @@ static uint64_t ref_scan(const variant *v, const toks_class_tables *ct,
     uint32_t digits = p & TOKS_TP_DIGITS_MASK;
     int punct_nl = (p & TOKS_TP_PUNCT_NL) != 0;
     int ws_nl = (p & TOKS_TP_WS_NL) != 0;
+    int punc_cut = (p & TOKS_TP_PUNC_CUT) != 0;
+    uint8_t cjk_bit = (p & TOKS_TP_CJK_CUT) != 0u ? (uint8_t)TOKS_C_CJK : 0u;
     uint64_t n = 0;
-    while (pos < len && n < cap) {                       /* bound: min(pieces, cap) */
+
+    while (pos < len && n < cap) {                        /* bound: min(pieces, cap) */
         atom c = ref_atom(ct, text + pos, len - pos);
+        uint8_t h0 = (uint8_t)(c.cls & cjk_bit);
         uint64_t p1 = pos + c.k;
-        atom c1 = { 0xFFu, 0, 0 };
-        if (p1 < len) { c1 = ref_atom(ct, text + p1, len - p1); }
         uint64_t end = pos;
+        if (punc_cut && ref_punc(c)) {
+            end = p1;
+            while (end < len) {
+                atom x = ref_atom(ct, text + end, len - end);
+                if (!ref_punc(x)) { break; }
+                end += x.k;
+            }
+            ends[n++] = (uint32_t)end;
+            pos = end;
+            continue;
+        }
+        atom c1 = (p1 < len) ? ref_atom(ct, text + p1, len - p1) : (atom){ 0x07u, 0, 0 };
+        if (p1 < len && ((uint8_t)(c1.cls & cjk_bit) != h0 || (punc_cut && ref_punc(c1)))) { c1.cls = 0x07u; }
 
         /* A1 contractions */
         if (contr != TOKS_TP_CONTR_NONE && c.cp == 0x27u && p1 < len) {
@@ -152,7 +184,7 @@ static uint64_t ref_scan(const variant *v, const toks_class_tables *ct,
                 end = p1;
                 while (end < len) {                       /* bound: len - end (maximal L run) */
                     atom x = ref_atom(ct, text + end, len - end);
-                    if (BASE(x.cls) != TOKS_CLS_L) { break; }
+                    if (BASE(x.cls) != TOKS_CLS_L || (uint8_t)(x.cls & cjk_bit) != h0 || (punc_cut && ref_punc(x))) { break; }
                     end += x.k;
                 }
             } else if (BASE(c1.cls) == TOKS_CLS_L &&
@@ -161,7 +193,7 @@ static uint64_t ref_scan(const variant *v, const toks_class_tables *ct,
                 end = p1 + c1.k;
                 while (end < len) {                       /* bound: len - end (maximal L run) */
                     atom x = ref_atom(ct, text + end, len - end);
-                    if (BASE(x.cls) != TOKS_CLS_L) { break; }
+                    if (BASE(x.cls) != TOKS_CLS_L || (uint8_t)(x.cls & cjk_bit) != h0 || (punc_cut && ref_punc(x))) { break; }
                     end += x.k;
                 }
             }
@@ -205,18 +237,18 @@ static uint64_t ref_scan(const variant *v, const toks_class_tables *ct,
                 end = p1;
                 while (end < len) {                       /* bound: len - end (maximal P run) */
                     atom x = ref_atom(ct, text + end, len - end);
-                    if (BASE(x.cls) != TOKS_CLS_P) { break; }
+                    if (BASE(x.cls) != TOKS_CLS_P || (uint8_t)(x.cls & cjk_bit) != h0 || (punc_cut && ref_punc(x))) { break; }
                     end += x.k;
                 }
             } else if (c.cp == 0x20u && BASE(c1.cls) == TOKS_CLS_P) {
                 end = p1 + c1.k;
                 while (end < len) {                       /* bound: len - end (maximal P run) */
                     atom x = ref_atom(ct, text + end, len - end);
-                    if (BASE(x.cls) != TOKS_CLS_P) { break; }
+                    if (BASE(x.cls) != TOKS_CLS_P || (uint8_t)(x.cls & cjk_bit) != h0 || (punc_cut && ref_punc(x))) { break; }
                     end += x.k;
                 }
             }
-            if (end != pos && punct_nl) {
+            if (end != pos && punct_nl && h0 == 0u) {
                 while (end < len) {                       /* bound: len - end (maximal NL run) */
                     atom x = ref_atom(ct, text + end, len - end);
                     if (BASE(x.cls) != TOKS_CLS_NL) { break; }
@@ -228,17 +260,19 @@ static uint64_t ref_scan(const variant *v, const toks_class_tables *ct,
         /* A5/A6/A7 whitespace */
         if (end == pos) {
             uint64_t e = pos, last_nl = 0, last_start = pos;
+            atom stop_a = { 0, 0, 0 };
             while (e < len) {                             /* bound: len - e (maximal WS|NL run) */
                 atom x = ref_atom(ct, text + e, len - e);
+                stop_a = x;
                 if (BASE(x.cls) != TOKS_CLS_WS && BASE(x.cls) != TOKS_CLS_NL) { break; }
                 if (BASE(x.cls) == TOKS_CLS_NL) { last_nl = e + x.k; }
                 last_start = e;
                 e += x.k;
             }
             if (ws_nl && last_nl != 0u) { end = last_nl; }        /* A5 */
-            else if (e == len) { end = e; }                        /* A6, run ends segment */
-            else if (last_start > pos) { end = last_start; }       /* A6, give back one atom */
-            else { end = e; }                                     /* A7, one atom */
+            else if (e == len || (stop_a.cls & cjk_bit) != 0u || (punc_cut && ref_punc(stop_a))) { end = e; }
+            else if (last_start > pos && ((p & TOKS_TP_GB_SP) == 0u || text[last_start] == 0x20u)) { end = last_start; }
+            else { end = e; }                                     /* A7, one atom (or A10 non-space) */
         }
 
         ends[n] = (uint32_t)end;
@@ -322,7 +356,7 @@ static void run_case(const variant *v, const toks_tables *t, const toks_class_ta
 static void case_all(const char *label, const uint8_t *text, uint64_t len)
 {
     for (size_t v = 0; v < NVARIANTS; v++) {
-        int idx = (VARIANTS[v].cls_flags & TOKS_CLASSES_MARKS_ARE_LETTERS) != 0;
+        int idx = ctab_idx(VARIANTS[v].cls_flags);
         run_case(&VARIANTS[v], &TT[v], &CTAB[idx], label, text, len);
     }
 }
@@ -560,7 +594,7 @@ int main(void)
     {
         uint64_t seed = 0x544F4B53ull;
         static const uint8_t pool[] =
-            "ab'5 !\t\r\n\xC3\xA9\xE4\xB8\xAD\xCC\x81\xC2\xA0\xF0\x9F\x98\x80\x80\xFF";
+            "ab'5 !(),.?|$+\t\r\n\xC2\xA1\xC2\xB2\xC3\xA9\xE4\xB8\xAD\xE3\x81\x82\xE3\x82\xAB\xE3\x83\xBB\xE2\x80\xA6\xE3\x80\x82\xCC\x81\xC2\xA0\xF0\x91\x87\x89\xF0\x9F\x98\x80\x80\xFF";
         uint8_t buf[256];
         for (uint64_t len = 0; len <= 255; len++) {            /* bound: 256 lengths */
             for (uint64_t i = 0; i < len; i++) {               /* bound: len */

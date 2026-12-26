@@ -699,7 +699,7 @@ static void cls_flags(void)
         toks_tables t;
         memset(&t, 0, sizeof t);
         t.cls_ascii = ct.ascii; t.cls_stage1 = ct.stage1; t.cls_stage2 = ct.stage2; t.cls_nblocks = ct.n_blocks;
-        const int64_t LB = TOKS_TF_CJK_L | TOKS_TF_CJK_B;
+        enum { LB = TOKS_TF_CJK_L | TOKS_TF_CJK_B };            /* a constant: it initializes C[] below */
         CHECK(toks_compile_cls_flags(&t) == LB, "cls_flags: built tables (marks %u)", k);
         /* one change per case on copies: {ascii byte or code point, new class, expected} */
         static const struct { uint32_t at; uint8_t cls; int64_t want; } C[] = {

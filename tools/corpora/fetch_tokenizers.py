@@ -263,6 +263,16 @@ TRUNC = {
 for _k, (_u, _s) in TRUNC.items():
     TOKENIZERS[_k] = {"url": _u, "sha256": _s}
 
+# model.vocab ids with holes (docs/breadth.md §1.6): the hub's conversions of tiktoken's cl100k_base and o200k_base
+HOLES = {
+    "bpe-xenova-gpt4": ("https://huggingface.co/Xenova/gpt-4/resolve/1d9f1f1b1fae88c0e4df1dab0a397f8de6229075/tokenizer.json",
+        "239eb2359f79c38497476671aaa835e01fb43d42743c612a8514a0dfa2ac93a2"),
+    "bpe-xenova-gpt4o": ("https://huggingface.co/Xenova/gpt-4o/resolve/7956d98f2a83b2751a98ea7136fdf7fe6cf54e69/tokenizer.json",
+        "43a3ad4618a6a938f8c2614154ea10c31ad53a62d5683ae0b0e6133575cef07e"),
+}
+for _k, (_u, _s) in HOLES.items():
+    TOKENIZERS[_k] = {"url": _u, "sha256": _s}
+
 # the census's digits-gpt2 group (pre_tokenizer [Digits(individual_digits), ByteLevel(use_regex)]: kernels.md §3 A8),
 # one file per distinct tokenizer (docs/coverage.md section 8; EXAONE also needs NFKC)
 DIGITS = {
@@ -282,6 +292,14 @@ DIGITS = {
         "7c7507fef57dd4daa4c37103fa656a793748e4cbceb03f808ef292d0324aab10"),
 }
 for _k, (_u, _s) in DIGITS.items():
+    TOKENIZERS[_k] = {"url": _u, "sha256": _s}
+
+# byte chars missing from the vocab under ignore_merges (docs/breadth.md §4)
+DROP_IM = {
+    "bpe-granite-emb-97m": ("https://huggingface.co/ibm-granite/granite-embedding-97m-multilingual-r2/resolve/d0638e6c9b1f30388df3fd3187951b547c422883/tokenizer.json",
+        "4f2842d568e2724370aec203652a42ac783c7937f8347a1a2cc7506d71f1582f"),
+}
+for _k, (_u, _s) in DROP_IM.items():
     TOKENIZERS[_k] = {"url": _u, "sha256": _s}
 
 # the census's chains no template compiles (the generic engine, docs/algorithms/generic.md §1): one file per distinct
@@ -323,6 +341,27 @@ GENERIC = {
         "2227ea9c52e8afb3f98bfed2679008b275f2664de69dfde174b374389eb0225d"),
 }
 for _k, (_u, _s) in GENERIC.items():
+    TOKENIZERS[_k] = {"url": _u, "sha256": _s}
+
+# files toks refuses, each by the feature tests/data/targets/ledger.txt names: source repos of llama.cpp pre-tokenizer
+# names (afmoe, jina-v1-en, minerva-7b)
+REFUSED = {
+    "rf-trinity": ("https://huggingface.co/arcee-ai/Trinity-Tokenizer/resolve/60d72a84739975393ceced7ea08e95e1dacaedf4/tokenizer.json",
+        "606b0740c5d8940dbee3268e05beaa3e34f4e43bc7df153681122f8fcc78e134"),
+    "rf-jina-rerank-v1-tiny": ("https://huggingface.co/jinaai/jina-reranker-v1-tiny-en/resolve/aca45de6945b5dc6399abcd2a9c55ded5dc9111f/tokenizer.json",
+        "0046da43cc8c424b317f56b092b0512aaaa65c4f925d2f16af9d9eeb4d0ef902"),
+    "rf-minerva-7b": ("https://huggingface.co/sapienzanlp/Minerva-7B-base-v1.0/resolve/ff16836b81e75ae299c01fd6c797115c9935907d/tokenizer.json",
+        "57d3a8009b39c0e745974f13953af40b6b2852cdb32470130e82d23d10f647db"),
+}
+for _k, (_u, _s) in REFUSED.items():
+    TOKENIZERS[_k] = {"url": _u, "sha256": _s}
+
+# Replace normalizer steps over byte-level bpe (api.c run_gap): "[" + U+200C -> "[" and "<" + U+200C -> "<"
+REPLACE = {
+    "nemotron35-embed": ("https://huggingface.co/nvidia/Nemotron-3.5-Embed-1B-BF16/resolve/ab4d88adee8bd90a9435da5cc3c44088d9e9faa1/tokenizer.json",
+        "b78fc125e4896d169ab6683914ba1e9515eed36a65faffa2421d4cdb3061de02"),
+}
+for _k, (_u, _s) in REPLACE.items():
     TOKENIZERS[_k] = {"url": _u, "sha256": _s}
 
 M1A = ("gpt2", "llama3")

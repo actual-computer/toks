@@ -138,6 +138,12 @@ def par_after(text):
 
 
 def main():
+    from bench.hf_python_table import headline as python_headline
+    from bench.hf_python_table import comparison
+    print("Python vs tokenizers 1.0.0:", python_headline())
+    closest = min(comparison().items(), key=lambda row: row[1][0][0] / row[1][0][1])
+    (model, corpus), ((a, b), _) = closest
+    print(f"Closest first pass: {model} on {corpus}, {a:.1f} vs {b:.1f} MB/s")
     text = E2E.read_text()
     sec = sections(text)
     tab = {}

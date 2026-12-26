@@ -1,7 +1,8 @@
 #!/bin/sh
 # python/build.sh [3.10 3.11 ...]: build the toks wheel for each CPython (uv-managed, default 3.10 .. 3.14) on
-# this host into build/wheels/ (linux: retagged manylinux_2_X by auditwheel repair, X = the glibc the module needs),
-# then test every wheel (python/tests: api, threads; everything on PARITY_PY: parity, the drop-in surface against hf
+# this host into build/wheels/ (linux: retagged manylinux_2_X by auditwheel repair, X = the glibc the module needs;
+# Windows, under Git Bash: win_amd64, each .pyd's imports checked by tools/win/imports.py),
+# then test every wheel (python/tests: api, threads, image; everything on PARITY_PY: parity, the drop-in surface against hf
 # and tiktoken, Kimi K3's oracle).
 # Run from the repository root, e.g. tools/remote.sh <host> 'sh python/build.sh'.
 #
@@ -29,8 +30,7 @@ for v in $vers; do
     $run uv build -q --wheel python --python "$v" --out-dir "$out"
     if [ "$(uname -s)" = Linux ]; then
         # pip installs only manylinux / musllinux tags: auditwheel reads the module's symbol versions and libraries
-        # and retags it with the lowest manylinux policy they allow (nothing is grafted: the module links libc only;
-        # the glibc floor is the build host's pthread_* / stat symbols, docs/release.md)
+        # and retags it with the lowest manylinux policy both extensions allow.
         raw=$(ls "$out"/libtoks-*-"$tag"-"$tag"-linux_*.whl)
         aw="uvx -q --from auditwheel==6.1.0 --with patchelf==0.17.2.1 auditwheel"
         plat=$($run $aw show "$raw" | tr -d '\n' | sed -n 's/.*platform tag: *"\([a-z0-9_]*\)".*/\1/p')
@@ -38,11 +38,17 @@ for v in $vers; do
         $run $aw repair --plat "$plat" -w "$out" "$raw"
         rm -f "$raw"
     fi
+    case "$(uname -s)" in MINGW*|MSYS*)
+        # a stock Windows and a stock CPython are all the wheel may need: each .pyd imports KERNEL32.dll and its own
+        # python3XX.dll (the static C runtime: no vcruntime140.dll, no clang runtime dll), or the build stops here
+        uv run -q --no-project --python "$v" python tools/win/imports.py --allow 'python3*.dll' \
+            "$out"/libtoks-*-"$tag"-"$tag"-win_amd64.whl ;;
+    esac
 done
 for v in $vers; do
     tag=cp$(echo "$v" | tr -d .)
     whl=$(ls "$out"/libtoks-*-"$tag"-"$tag"-*.whl)
-    tests="python/tests/test_api.py python/tests/test_threads.py"
+    tests="python/tests/test_api.py python/tests/test_threads.py python/tests/test_image.py"
     with=""
     [ "$v" != "$parity" ] || { tests="python/tests"; with="--with tiktoken==0.14.0 --with transformers==5.18.0"; }
     echo "== $whl ($(du -k "$whl" | cut -f1) KiB)"

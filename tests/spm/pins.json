@@ -142,5 +142,11 @@
     "revision": "c4291af6285b4f90d88bdf6f9a634a8d2f262cc8",
     "sha256": "b6c35ee648c07754b44cd9e371c75d4caa05c4504910b7ad29b1847ee9d8ba5d",
     "why": "gemma 3 merges, a 262400 vocab, 6670 added tokens (264 special)"
+  },
+  "sarvam": {
+    "repo": "sarvamai/sarvam-30b",
+    "revision": "c4565384b0c451d85d6edc1ec799d960210f97b7",
+    "sha256": "b0d29b190f420d6b5a66e3307954605e8b8d9e871e842cbb994a8e80bd38ddcd",
+    "why": "sarvam 30b: gemma's shape (Replace(' ' -> U+2581), the no-op Split, decoder Replace + ByteFallback + Fuse) with the Split's pattern spelled as a Regex of one char, \" \"; 262144 ids, 6414 added tokens"
   }
 }

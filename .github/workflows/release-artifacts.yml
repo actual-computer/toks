@@ -2,16 +2,26 @@
 # bundle and the CPython 3.10-3.14 wheels) with the pinned toolchain test.yml uses, uploaded as run artifacts. The
 # release machines (docs/machines.md) remain the first source; this is the reproduction from a clean install, and the
 # fallback when a release machine is out. Dispatched by hand at a release commit.
+# Windows x86-64 is the same script under Git Bash (tools\win\build.cmd + test.cmd in place of make test, the pinned
+# clang by tools/ci/win_llvm.ps1): toks-<v>-windows-x86_64.zip, tools\win\consumer.cmd on the packed bundle (a program
+# built against it with clang and with cl, static and dll), then the win_amd64 wheels. Input `only` runs one family.
 name: release-artifacts
 
 on:
   workflow_dispatch:
+    inputs:
+      only:
+        description: the platforms to build
+        type: choice
+        options: [all, linux, windows]
+        default: all
 
 permissions:
   contents: read
 
 jobs:
   artifacts:
+    if: inputs.only != 'windows'
     strategy:
       fail-fast: false
       matrix:
@@ -61,6 +71,71 @@ jobs:
           name: release-${{ matrix.name }}
           path: |
             build/release/toks-*.tar.gz
+            build/release/toks-*/MANIFEST
+            build/wheels/libtoks-*.whl
+            build/ci/release.log
+          if-no-files-found: error
+
+  windows-x86_64:
+    if: inputs.only != 'linux'
+    runs-on: blacksmith-4vcpu-windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - name: start
+        run: |
+          # the bytes as committed, and HOME for the tests' default paths (windows.yml has both stories)
+          git config --global core.autocrlf false
+          echo "HOME=$USERPROFILE" >> "$GITHUB_ENV"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: llvm 21.1.8 (cache)
+        id: llvm
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25  # v5.1.0
+        with:
+          path: ~/.cache/toks-llvm/21.1.8
+          key: llvm-21.1.8-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/ci/win_llvm.ps1') }}
+      - name: llvm 21.1.8
+        shell: pwsh
+        run: ./tools/ci/win_llvm.ps1
+      - name: llvm 21.1.8 (save)
+        if: steps.llvm.outputs.cache-hit != 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25  # v5.1.0
+        with:
+          path: ~/.cache/toks-llvm/21.1.8
+          key: ${{ steps.llvm.outputs.cache-primary-key }}
+      - name: tokenizers (key)
+        id: tokkey
+        run: echo "key=tokenizers-v1-${{ runner.os }}-$(python tools/ci/fetch_tokenizers.py --key)" >> "$GITHUB_OUTPUT"
+      - name: tokenizers (cache)
+        id: tok
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25  # v5.1.0
+        with:
+          path: |
+            ~/.cache/toks/tokenizers
+            ~/.cache/toks/kimik3
+            ~/.cache/toks/kimik31
+          key: ${{ steps.tokkey.outputs.key }}
+      - name: tokenizers
+        run: mkdir -p build/ci && python tools/ci/fetch_tokenizers.py | tee build/ci/fetch.log
+      - name: uv
+        uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7  # v10.2.0
+      - name: release.sh (build.cmd, test.cmd, bundle, consumer.cmd, wheels)
+        env:
+          PYTEST_ADDOPTS: -rs                          # every skip with its reason, in the log
+        run: TOKS_COMMIT=${{ github.sha }} sh tools/release.sh 2>&1 | tee build/ci/release.log
+      - name: artifacts
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+        with:
+          name: release-windows-x86_64
+          path: |
+            build/release/toks-*.zip
             build/release/toks-*/MANIFEST
             build/wheels/libtoks-*.whl
             build/ci/release.log

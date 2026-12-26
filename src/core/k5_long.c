@@ -24,7 +24,7 @@ static inline uint64_t lc_bytes(uint64_t len, uint64_t n) { return (lc_ids_at(le
 
 /* a hit (generation, hash, length, every byte; inside the filled arena, n <= len): its ids at out, 16 bytes at a
  * time (K5's room is len + 4), their count; else 0 */
-static inline __attribute__((always_inline)) uint64_t lc_get(toks_lcache *lc, toks_k6_args *a, const uint32_t *s,
+static TOKS_INLINE_ALWAYS uint64_t lc_get(toks_lcache *lc, toks_k6_args *a, const uint32_t *s,
                                                              uint32_t h)
 {
     uint64_t len = a->len, hl = (uint64_t)h | (len << 32), g;

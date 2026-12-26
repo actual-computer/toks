@@ -562,8 +562,9 @@ file's own id field is ignored exactly as hf ignores it. Contents are distinct.
 Before `const uint8_t *const *vocab;    /* [n_vocab] pointers into parse memory */`:
 
 ```text
-model vocab: token strings by id, dense 0 .. n_vocab-1, distinct, except that an id without a token
-(a tiktoken rank gap) is an empty string. A string of byte-level alphabet chars stands for the bytes
+model vocab: token strings by id, 0 .. n_vocab-1, distinct, except that an id without a token (a
+tiktoken rank gap, an id hole of a byte-level or sentencepiece-style model.vocab: docs/breadth.md §1.6)
+has no string (length 0). A string of byte-level alphabet chars stands for the bytes
 they map to; any other string (n_vocab_raw of them) is decode-only: hf's BPE never forms it, its
 bytes are its own utf-8 (docs/breadth.md §1.4).
 ```

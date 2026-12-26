@@ -131,12 +131,8 @@ def main():
             for r in ranked:
                 f.write(f"{r.hex()}\t{score[r]:.3e}\n")
     blob = b"".join(bytes([len(r)]) + r for r in ranked)
-    def lit(r):                                            # one piece as a c string literal: length, then its bytes
-        out = []
-        for b in bytes([len(r)]) + r:
-            c = chr(b)
-            out.append(c if 0x20 <= b < 0x7F and c not in '"\\?' else f"\\{b:03o}")
-        return '"' + "".join(out) + '"'
+    def nums(r):                                           # one piece as initializers: its length, then its bytes
+        return ",".join(str(b) for b in bytes([len(r)]) + r) + ","
     lines = [
         "/* toks: the piece dictionary of the words table (kernels.md §6).  GENERATED FILE -- DO NOT EDIT.",
         " * Regenerate with tools/gen/dict.py (its docstring has the command); provenance and licenses:",
@@ -153,16 +149,18 @@ def main():
         '#include "dict.h"',
         "",
         f"const uint32_t toks_dict_n = {len(ranked)}u;",
-        f"const uint8_t toks_dict[{len(blob) + 1}] =",     # + the literal's 0: the walk ends on it, unread
+        "/* numbers, a piece after a space: one string literal of this size is past what cl accepts (65,535 bytes, C1091) */",
+        f"const uint8_t toks_dict[{len(blob) + 1}] = {{",  # + a final 0: the walk ends on it, unread
     ]
     cur = "   "
     for r in ranked:
-        s = lit(r)
+        s = nums(r)
         if len(cur) + 1 + len(s) > 118:
             lines.append(cur)
             cur = "   "
         cur += " " + s
-    lines.append(cur + ";")
+    lines.append(cur + " 0")
+    lines.append("};")
     with open(a.out, "w") as f:
         f.write("\n".join(lines) + "\n")
     print(f"{a.out}: {len(ranked)} pieces, {len(blob)} bytes", file=sys.stderr)

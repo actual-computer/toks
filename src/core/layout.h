@@ -41,6 +41,14 @@
                                         DIGITS_1), 0x182 kimi (CONTR_CI | DIGITS_1_3 | HAN | NO_SLASH) */
 #define TOKS_TMPL_DSV3         3u    /* the deepseek v3 / r1 / v3.1 / v3.2 / v4 / v4.1 three-split Sequence
                                         (docs/templates/dsv3.md); tmpl_params 0 */
+#define TOKS_TMPL_DSC          4u    /* deepseek-coder / deepseek-llm (P19 and P29): tmpl_params 0 = P29, 1 = P19 */
+#define TOKS_TP_DSC_P19        0x01u /* P19 variant (fixed 19L/19P sets + \s+$ step) */
+#define TOKS_DC_NL             0x01u /* dsc class byte flags (bits 0..5) */
+#define TOKS_DC_WS             0x02u
+#define TOKS_DC_L              0x04u
+#define TOKS_DC_P              0x08u
+#define TOKS_DC_J              0x10u
+#define TOKS_DC_D              0x20u
 
 /* TOKS_TMPL_CL100K parameters. TOKS_TMPL_O200K reads CONTR_MASK (NONE, or any other value: the (?i) suffix) and
  * DIGITS_MASK (DIGITS_1, or any other value: up to 3) with these values, plus TOKS_TP_HAN and TOKS_TP_NO_SLASH. */
@@ -60,10 +68,14 @@
                                          regex's input (kernels.md §3 A8) */
 #define TOKS_TP_NL_CUT         0x400u /* a newline run's start ends the regex's input (kernels.md §3 A9: Laguna) */
 #define TOKS_TP_GB_SP          0x800u /* A6 gives back only a U+0020 (kernels.md §3 A10: bloom) */
+#define TOKS_TP_PUNC_CUT       0x1000u /* hf Punctuation(Contiguous) runs first: PUNC runs are their own regions (cl100k, o200k) */
+#define TOKS_TP_CJK_CUT        0x8000u /* CJK ranges (U+3040..U+30FF, U+4E00..U+9FA5, bit 7) isolated before cl100k */
 
-/* TOKS_TMPL_O200K only (the kimi variant, docs/templates/o200k.md §6) */
+/* TOKS_TMPL_O200K only (docs/templates/o200k.md §6, §7) */
 #define TOKS_TP_HAN            0x80u /* rule O0 ([\p{Han}]+ first); TOKS_C_HAN atoms leave both case groups */
 #define TOKS_TP_NO_SLASH       0x100u /* the punctuation tail is [\r\n]*, not [\r\n/]* */
+#define TOKS_TP_FLINT          0x2000u /* [Split \p{N}{1,3}, Split dsv3-CJK+, o200k with [\p{P}\p{S}] punct] (flint) */
+#define TOKS_TP_R2L_DIGITS     0x4000u /* leading Split("\d{1,3}(?=(?:\d{3})*\b)", Isolated) before o200k (cohere2) */
 
 /* ---- toks_tables.flags ---------------------------------------------------------------------------------- */
 #define TOKS_TF_IGNORE_MERGES  0x01u /* bpe: a whole piece found in vhash encodes as that token (K6's probe is on) */
@@ -84,6 +96,8 @@
                                      * words hold every shorter token the probe would be needed for (kernels.md §5) */
 #define TOKS_TF_PROBE_ASCII    0x100u /* with TOKS_TF_PROBE_LONG: only for one that ends in an ascii byte (every vhash
                                      * token that ends in another byte bpes back to itself) */
+#define TOKS_TF_BLOOM          0x200u /* cl100k: bloom ascii table (\s + 7 punct -> WS/NL, all else P; 0-9 N with BLOOM_N) */
+#define TOKS_TF_BLOOM_N        0x400u /* with TOKS_TF_BLOOM: 0-9 are N (bloom + Digits) */
 
 /* rationale: docs/notes/c-core.md §layout.h.2 */
 #define TOKS_KEY_MAXLEN        15

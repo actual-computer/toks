@@ -110,6 +110,8 @@ ignore_merges null or false, continuing_subword_prefix / end_of_word_suffix null
   T2  Replace " " -> "▁" (yi: inside a Sequence); no pre-tokenizer                   gemma1 yi
   T3  Replace " " -> "▁"; Split(String " ", MergedWithPrevious, invert false)       gemma2 gemma3 gemma3n gemma4
       (never cuts, §1.1: no U+0020 survives the normalizer, and the pre-tokenizer only sees normalized text)
+      sarvam spells the Split's pattern as a Regex of that one char, " ": the same split (a Regex of one char
+      that is no ascii punctuation, where oniguruma's metacharacters live, matches that char and nothing else)
   T4  no normalizer; Metaspace(replacement "▁", prepend_scheme first, split false)   mistral-v0.1 mistral-v0.3
 
   decoder
@@ -762,7 +764,8 @@ ids on every input, including inputs that hold U+2581 themselves.
                  bpe: Prepend, Replace, Sequence)]
     pre-token.   null; one Metaspace (one-char replacement; prepend_scheme first only without a normalizer
                  [Metaspace prepend_scheme first after a normalizer]); Split only where it can never cut
-                 (gemma 2 / 3 / 3n / 4, §1.1) [pre_tokenizer Split (one that can cut)]; Sequence of those
+                 (gemma 2 / 3 / 3n / 4, sarvam's one-char Regex, §1.1) [pre_tokenizer Split (one that can cut)];
+                 Sequence of those
     decoder      null; at most one Replace (String, no byte-token char) or Metaspace, then ByteFallback, Fuse,
                  Strip (one char, stop 0, after Fuse) in this order [decoder order (...)] [decoder Strip
                  stop > 0]

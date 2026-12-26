@@ -22,7 +22,7 @@ OUT=build/o200k
 mkdir -p "$OUT"
 rm -f "$OUT"/check.*.log "$OUT"/gen.*.log
 clang -std=c17 -O2 -fno-strict-aliasing -fwrapv -Wall -Wextra -Werror -Iinclude -Isrc/core -Isrc/platform \
-  -o "$OUT/check" tests/k3/o200k_check.c src/core/classes.c src/core/k3_o200k_c.c src/gen/ucd_flags.c
+  -o "$OUT/check" tests/k3/o200k_check.c src/core/classes.c src/core/k3_o200k_c.c src/gen/ucd_flags.c src/gen/han_ranges.c src/gen/dsc_tables.c
 GEN="uv run -q --python 3.12 --with tokenizers==0.23.2 --with tiktoken==0.14.0 python tests/k3/o200k_gen.py"
 
 "$OUT/check" --classes "$OUT/classes.bin"

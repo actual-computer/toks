@@ -34,11 +34,12 @@ directory containing one.
   Pillow-compatible decoder (all 15 `(color_type, bit_depth)` combinations, 5 row filters with
   NEON/AVX2 unfilters, Adam7, `PLTE`, simple/array/late `tRNS`, APNG frame 0). Zero external deps.
   Two paths, one result:
-  - **Fast path** (non-interlaced, whole-byte pixels): `pinf.c` inflates the whole IDAT stream into a
+  - **Fast path** (every non-interlaced PNG): `pinf.c` inflates the whole IDAT stream into a
     cache-sized sliding window (about 300 KB, not a full frame) and checks its Adler-32. The row
-    filters are undone 8 rows at a time: a wavefront that has 8 rows in flight in two SIMD
-    registers, row `r` running 2 pixels behind row `r - 1`. Paeth and Avg rows, serial within a
-    row, then decode at SIMD width.
+    filters are undone 8 rows at a time: a wavefront that has 8 rows in flight in SIMD registers
+    (two of them for pixels of 1 to 4 bytes, four for 16-bit RGB and RGBA), row `r` running 2
+    pixels behind row `r - 1`. Paeth and Avg rows, serial within a row, then decode at SIMD width.
+    1, 2 and 4-bit images are filtered byte by byte, so they take the same path as 1-byte pixels.
   - **Exact path** (`inflate.c`): one inflate step per row, which is what reproduces Pillow on
     malformed input (truncated streams, data after the last row, an unreached trailer).
 
@@ -48,12 +49,15 @@ directory containing one.
   byte for byte (`tests/img/test_png_fast.c`).
 - **GIF** (`dec_gif.c`): built-in pure C17 frame-0 LZW decoder matching Pillow's `GifDecode.c`,
   GCE transparency, interlacing, and palette/gray-ramp rules. Zero external deps.
-- **JPEG** (`dec_jpeg.c`): runtime-bound `libjpeg-turbo` (`libjpeg.so.8` / `libjpeg.so.62` /
-  `libjpeg.8.dylib` / `jpeg8.dll`), loaded once into `toks_img_ctx` at `toks_img_load()`, using
-  `JDCT_ISLOW`, fancy upsampling, suspending source, and `CMYK;I` inversion.
+- **JPEG** is built in on every CPU. It decodes 8-bit sequential and progressive DCT images
+  using Huffman or arithmetic coding, including grayscale, RGB, YCbCr, CMYK and YCCK.
+  NEON, AVX2 and AVX-512 accelerate common single-scan grayscale and YCbCr layouts. Progressive
+  scans retain coefficients until reconstruction. All processors share standard Huffman tables generated
+  at build time. Custom Huffman tables belong to each scan. The decoder also supports 2–8-bit Huffman-coded
+  lossless JPEG with all seven predictors and point transforms. The JPEG capability bit is always set.
 - **WebP** (`dec_webp.c`): runtime-bound `libwebp` (`libwebp.so.7` / `libwebp.7.dylib`), loaded once
   into `toks_img_ctx`, with a full RIFF/VP8X/ANIM/ANMF frame-0 demuxer.
-- If `libjpeg` or `libwebp` is absent on a host, `toks_img_load()` still succeeds,
+- If `libwebp` is absent on a host, `toks_img_load()` still succeeds,
   `toks_img_info.codecs` reports active codecs, and decoding an unavailable format returns
   `TOKS_IMG_E_NOCODEC`.
 - All decoders enforce Pillow's decompression-bomb limit (`TOKS_IMG_MAX_PIXELS = 178,956,970`) in
@@ -63,56 +67,52 @@ directory containing one.
 
 - **Load / info**: `toks_img_load`, `toks_img_load_mem`, `toks_img_unload`, `toks_img_get_info`,
   `toks_img_version`, `toks_img_strerror`.
+  When normalization is enabled, supply both `image_mean` and `image_std`. For `TARGET_PATCHES`,
+  `norm_mean` and `norm_std` take precedence as a pair. Missing or null parameters return
+  `TOKS_IMG_E_FORMAT` at load time; the loader never infers identity normalization.
 - **Zero-decode inspect & geometry**: `toks_img_sniff` (container magic + header dimensions),
   `toks_img_geometry` (exact dimensions, padding, grid, token count, buffer sizes),
   `toks_img_inspect`, `toks_img_pos_ids` (2D patch coordinates).
 - **Decode & compact RGB8 output**: `toks_img_decode` / `toks_img_raw_free` (original PIL mode
   preserved), `toks_img_resize_rgb`, `toks_img_encode_rgb`.
 - **Normalized tensors (fp32 / bf16)**: `toks_img_normalize_u8`, `toks_img_patchify_f32` /
-  `toks_img_patchify_bf16`, and streaming zero-frame-allocation `toks_img_encode_f32` /
-  `toks_img_encode_bf16` (streams JPEG/PNG scanlines through an L2-resident resize ring and strip
-  buffer straight into caller output using SIMD normalize and non-temporal stores on large outputs).
+  `toks_img_patchify_bf16`, and streaming `toks_img_encode_f32` /
+  `toks_img_encode_bf16`. Supported single-scan JPEG and PNG paths feed scanlines through the resize
+  ring and strip buffer into caller output. Progressive JPEGs store coefficients across scans.
 - **Sizing & bounds**: passing `out == NULL && cap == 0` validates the input, populates `*geo`, and
   returns the exact required byte or element count. Smaller non-NULL buffers return
   `TOKS_IMG_E_CAP` without writing output.
 
 ## Streaming pipeline and stage breakdown
 
-Rather than materializing full decoded RGB frames (~25-90 MB on 2160p inputs), `toks_img_encode_f32` and
-`toks_img_encode_bf16` stream JPEG/PNG scanlines through an L2-resident resize ring using native `int16` / 22-bit
-SIMD kernels, normalize in registers, and write large tensors with 64-byte-aligned non-temporal stores
+For supported single-scan JPEGs and PNGs, `toks_img_encode_f32` and `toks_img_encode_bf16` can consume
+scanlines as they are decoded. The resize ring uses native `int16` / 22-bit SIMD kernels. The pipeline
+normalizes in registers and writes large tensors with 64-byte-aligned non-temporal stores
 (`_mm256_stream_ps` / `stnp`).
+
+Both charts show milliseconds per image on one pinned core. **Lower is faster.** The stacked bar adds
+three separately timed calls: `toks_img_decode` (including free), `toks_img_resize_rgb`, and
+`toks_img_patchify_f32`. The blue bar times one `toks_img_encode_f32` call from compressed bytes to the
+same FP32 tensor.
+
+### JPEG
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="img/img-breakdown-dark.svg">
-  <img alt="Separate decode + resize + normalize/patch stages vs fused streaming libtoks_img latency in milliseconds on GB10 (NEON) and Threadripper 9970X (AVX2)." src="img/img-breakdown-light.svg">
+  <img alt="JPEG: separate stages vs. fused streaming in milliseconds per image on GB10 (NEON) and Threadripper 9970X (AVX2)." src="img/img-breakdown-light.svg">
 </picture>
 
-*Separate stages (`toks_img_decode` + `toks_img_resize_rgb` + `toks_img_patchify_f32`) vs fused streaming
-(`toks_img_encode_f32`), one pinned core, commit `68c7c24` ([`docs/bench/img.md`](bench/img.md)). On Threadripper
-9970X (AVX2), `libjpeg-turbo` entropy decode alone accounts for 50% of Qwen3-VL 2160p (17.9 ms), 67% of Kimi K3.1
-2160p (13.4 ms), 69% of Gemma 4 2160p (12.8 ms), and 68% of SigLIP-384 1080p (3.3 ms).*
+### PNG
 
-### PNG speed: decode and tokenization
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="img/img-breakdown-png-dark.svg">
+  <img alt="PNG: separate stages vs. fused streaming in milliseconds per image on GB10 (NEON) and Threadripper 9970X (AVX2)." src="img/img-breakdown-png-light.svg">
+</picture>
 
-Whole PNG tokenization, bytes to model tensor (`toks_img_encode_f32`), one pinned core, against the per-row decoder
-it replaces. The inputs are 21 PNGs: web, docs and macOS screenshots at 1080p to 2160p, charts, slides, an icon and
-photos. The figure is the change in total time; negative is faster. The numbers are from
-[`docs/bench/png.md`](bench/png.md), which `tools/bench/png_table.py` generates from the raw logs.
-
-| model | arm64 NEON (`gb10`, Cortex-X925) | x86-64 AVX2 (`tr9970x`, Zen 5) |
-|---|---:|---:|
-| SigLIP | -58% | -56% |
-| Gemma 4 | -56% | -54% |
-| CLIP | -54% | -53% |
-| Kimi K3.1 | -52% | -54% |
-| Qwen3-VL | -50% | -49% |
-| GLM-4.5V | -47% | -47% |
-| Qwen2.5-VL | -44% | -45% |
-
-Decode alone (`toks_img_decode`) is 2.8x as fast over all 21 files on arm64 and 2.5x on x86-64 (2.3x on a GB10
-Cortex-A725 core). On the median file it is 3.4x and 2.8x, from 1.7x on the largest image (a 4860 px chart) to 4.9x
-on a slide-deck chart.
+Both formats use the same synthetic RGB inputs, encoded as JPEG (quality 85) or PNG. Each timing is the
+median of three runs, each taking the median of 11 iterations at 2160p or 21 at 1080p after three warmups.
+[Benchmark](../tools/bench/png_stages.py) and raw timings at `deafad2`:
+[GB10](bench/raw/stages-gb10.json) · [Threadripper 9970X](bench/raw/stages-tr9970x.json).
 
 ## Tiers, building, and testing
 
@@ -123,9 +123,16 @@ on a slide-deck chart.
   ```sh
   make img          # build libtoks_img.a and libtoks_img.{so,dylib}
   make test-img     # run standalone C ABI, multi-family, guard-page, thread, and fuzz suite,
-                    # and the PNG fast path against the exact path, byte for byte
+                    # PNG fast-path parity, and the offline JPEG fixture tests
   ```
 - Differential parity, hostile fuzzing, and benchmarks against HuggingFace `transformers` / Pillow:
   ```sh
   python3 tests/img/parity.py --lib build/<os>-<isa>/libtoks_img.<ext> --configs-dir <dir> [--fuzz 50000] [--bench]
   ```
+
+Tiny JPEG regression fixtures live in `tests/img/fixtures/`. Both `make test` and `make test-img`
+check their decoded pixels and RGB8, BF16, and FP32 outputs on native and scalar paths.
+For the larger benchmarks, see the [image regression suite](bench/decode.md). Fetch the everyday JPEG set
+with `python3 tools/corpora/fixtures.py fetch jpeg-everyday`.
+Its [manifest](../tools/corpora/jpeg-everyday.json) pins the 43 images and 13 model
+configurations by path, size, and SHA-256 so benchmarks on different machines use identical inputs.

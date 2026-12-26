@@ -30,9 +30,9 @@ extern "C" {
 /* the release, semver (docs/release.md): tag v<TOKS_VERSION>, and the python wheel's version. The abi's own
  * compatibility is TOKS_ABI_*: a release that changes the abi bumps both. */
 #define TOKS_VERSION_MAJOR 0
-#define TOKS_VERSION_MINOR 3
-#define TOKS_VERSION_PATCH 4
-#define TOKS_VERSION       "0.3.4"
+#define TOKS_VERSION_MINOR 4
+#define TOKS_VERSION_PATCH 2
+#define TOKS_VERSION       "0.4.2"
 
 #if defined(_WIN32)
 #  if defined(TOKS_BUILD_SHARED)
@@ -40,8 +40,10 @@ extern "C" {
 #  else
 #    define TOKS_API
 #  endif
-#else
+#elif defined(__GNUC__) || defined(__clang__)
 #  define TOKS_API __attribute__((visibility("default")))
+#else
+#  define TOKS_API
 #endif
 
 /* ---- errors (fixed for the life of the major version, SPEC §4.9) ------------------------------------ */
@@ -152,8 +154,8 @@ TOKS_API int64_t toks_scratch_init(const toks_ctx *ctx, void *scr, uint64_t byte
 TOKS_API int64_t toks_encode(const toks_ctx *ctx, const void *text, uint64_t len, uint32_t flags,
                              uint32_t *out, uint64_t cap, void *scr);
 
-/* the pieces the model sees, as end offsets into the caller's bytes; where a materializing normalizer (NFC)
- * changed the text, into its normalized form (SPEC §3.5). An added-token match is one piece; same capacity
+/* the pieces the model sees, as end offsets into the caller's bytes; where a materializing normalizer (NFC, a
+ * byte-level model's Replace) changed the text, into its normalized form (SPEC §3.5). An added-token match is one piece; same capacity
  * rule as toks_encode. A view for inspection: a piece end is not a cut point (to cut text, toks_split_points;
  * docs/usage.md "Cutting text"). */
 TOKS_API int64_t toks_pieces(const toks_ctx *ctx, const void *text, uint64_t len, uint32_t flags,
