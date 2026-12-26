@@ -18,7 +18,16 @@ normalization, and patch packing directly from a checkpoint's `preprocessor_conf
 ## Supported processor families (data-driven)
 
 `toks_img_load(path)` accepts `preprocessor_config.json`, `processor_config.json`, or a model
-directory containing one.
+directory containing one. For fixed-size processors, `image_processor_type` takes precedence over
+legacy `feature_extractor_type`. When neither is present and the size or filter is ambiguous,
+pass a **directory** so the loader can read `model_type` from `config.json` (`vit`, `clip`,
+`siglip` or `gemma3`). Loading a file or bytes never reads neighboring files. An unresolved
+resize returns `TOKS_IMG_E_UNSUPPORTED`; specify the processor or both an explicit size object
+(`height` and `width`, or `shortest_edge`) and `resample` instead.
+
+The `vit.json` fixture matches the parsed [Google ViT preprocessing config](https://huggingface.co/google/vit-base-patch16-224/blob/3f49326eb077187dfe1c2a2bb15fbd74e6ab91e3/preprocessor_config.json).
+It has no type. The [model config](https://huggingface.co/google/vit-base-patch16-224/blob/3f49326eb077187dfe1c2a2bb15fbd74e6ab91e3/config.json)
+identifies `vit`. Tests pair the hash-checked fixture with this metadata field, not a filename guess.
 
 | Family (`TOKS_IMG_FAMILY_*`) | Resizer (`TOKS_IMG_RESAMPLE_*`) | Layout (`TOKS_IMG_LAYOUT_*`) | Example checkpoints |
 |---|---|---|---|
@@ -125,10 +134,21 @@ median of three runs, each taking the median of 11 iterations at 2160p or 21 at 
   make test-img     # run standalone C ABI, multi-family, guard-page, thread, and fuzz suite,
                     # PNG fast-path parity, and the offline JPEG fixture tests
   ```
-- Differential parity, hostile fuzzing, and benchmarks against HuggingFace `transformers` / Pillow:
+- `make test-img` and `make test` check FP32 and BF16 tensor checksums computed by upstream
+  processors, in addition to comparing native and scalar output. Kimi K3 and K3.1 share
+  a reference, as do Qwen2-VL and Qwen2.5-VL. These checks run offline without Python ML packages.
+- For live comparisons use the `images/configs` fixtures, a runtime libwebp, and the pinned
+  snapshot files listed in `tests/img/parity_custom.py`. Reference environment: Python 3.12,
+  torch 2.16.0, torchvision 0.29.2, transformers 5.25.1, Pillow 13.0.0 and NumPy. No model weights needed.
   ```sh
-  python3 tests/img/parity.py --lib build/<os>-<isa>/libtoks_img.<ext> --configs-dir <dir> [--fuzz 50000] [--bench]
+  python3 tests/img/parity.py --lib "$LIB" --configs-dir "$CONFIGS" --fuzz 0
+  python3 tests/img/parity_custom.py --lib "$LIB" --configs-dir "$CONFIGS" --refs-dir "$REFS"
+  python3 tests/img/reference_crc.py --configs-dir "$CONFIGS" --refs-dir "$REFS"
   ```
+  The first command requires nine Transformers configs; use `--fuzz 50000` or `--bench` for extra runs.
+  ViT and Gemma 3 use explicit RGB conversion for non-RGB inputs. The second command checks both Moonshot snapshots and
+  GLM-5.3-Flash, including the original nested config. The last prints the expected offline
+  checksums without loading libtoks_img. Never regenerate reference values from the library under test.
 
 Tiny JPEG regression fixtures live in `tests/img/fixtures/`. Both `make test` and `make test-img`
 check their decoded pixels and RGB8, BF16, and FP32 outputs on native and scalar paths.

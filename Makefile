@@ -212,6 +212,7 @@ $(IMG_PNGF_BIN): tests/img/test_png_fast.c tests/img/png_exact.c src/img/dec_png
 .PHONY: test-jpeg-fixtures
 test-jpeg-fixtures: $(IMG_SHLIB)
 	python3 -E tests/img/jpeg_fixtures.py --lib $(IMG_SHLIB)
+	python3 -E tests/img/test_processor_identity.py --lib $(IMG_SHLIB)
 
 test-img: test-jpeg-fixtures $(IMG_TEST_BIN) $(IMG_PNGF_BIN)
 	@echo "== $(IMG_TEST_BIN)"
