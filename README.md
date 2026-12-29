@@ -38,6 +38,12 @@ the asm kernels ([How fast](#how-fast) has those).
 
 ## How fast
 
+### Native encode vs Hugging Face tokenizers 1.0.1
+
+Run `make tokbench` to compare this checkout against HF's Rust pipeline on five models and 26 corpora.
+For one case: `make tokbench TOKBENCH_ARGS='--model llama-3 --corpus georgian'`.
+This is an optional local benchmark, not part of CI. [Setup, results and rechecks](docs/bench/tokbench-119.md).
+
 ### Python vs Hugging Face tokenizers 1.0.0
 
 **First pass: 40/40 wins, 1.99× median (1.44–7.87×); replay: 40/40 wins, 5.61× median (1.51–30.01×).**

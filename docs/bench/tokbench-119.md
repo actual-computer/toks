@@ -52,12 +52,38 @@ The added-normalized text repeats uppercase words. The three byte-level models h
 
 On Georgian many answers exceed even the wider entry. Vocabulary checks now prove when a run reduces to independent byte pairs. NEON also classifies dense three-byte blocks by Unicode row, checks small wide hits inline and skips unnecessary merge records. Both SIMD tiers handle unmerged continuation bytes together. See [kernel invariants](../kernels.md).
 
-## Method
+## Run locally
 
-Use `actual-computer/tokbench` at `b79a258` with `tk-encode`, `tk-serialize` and `tk-convert` all pinned to HF `45b5067c34858d4e1f1fdf89cd2ee67dd6cea48a` (v1.0.1; component versions 0.1.1). Replace the version string and URL in the pipeline adapter, `set_num_threads` with `set_max_threads`, batch ID extraction with `out.extend_from_slice(encoding.ids())`, and the decode boolean with `&tk_encode::pipeline::DecodeOptions::keep_specials()`. The timed single-text `encode_into` call is unchanged.
+From a Git checkout on macOS or Linux, use the normal toks build tools plus Python 3.9+, Git, curl,
+and a current stable Rust toolchain (Cargo on `PATH`, Rust 2024 edition). No Python packages or HF CLI
+are required. The first run fetches and builds the driver and downloads only the selected inputs. The
+external code, data and results stay under `build/tokbench/`. No CI workflow or normal build runs it.
 
 ```sh
-cargo update -p icu_normalizer@2.2.0 -p icu_properties@2.2.0
+make tokbench                                            # 5 × 26, one run
+make tokbench TOKBENCH_ARGS='--model llama-3 --corpus georgian --runs 3'
+python3 tools/bench/tokbench.py --model gpt2              # all 26 corpora for one model
+TOKS_TIER=avx2 taskset -c 12 make tokbench              # Linux, choose an available core
+```
+
+Use `--data DIR` for an existing tokbench data directory containing `models/` and `fixtures/`.
+Selected files must match `tools/bench/tokbench.sha256`, even when supplied locally. Inputs come from
+`huggingface/tokbench-corpora` and `hf-internal-testing/tokenizers-test-data`; don't redistribute the
+cache. In particular, upstream excludes `agentic-traces` and `code-mixed` from its public corpus bundle.
+
+The runner rebuilds the **local** static library, not tokbench's vendored release. It prints the results
+directory: `run.json` identifies the checkout, archive hash and benchmark settings, `run-N.json` is the raw
+output, and `summary.csv` is sorted slowest relative to HF first. Ratios above 1 favor toks. The terminal
+shows the worst median and any cell at or below parity in any run. Slower results are measurements, not
+errors. Missing cells, wrong engine versions, invalid timings, token count or ID hash mismatches fail the run.
+The two-engine driver leaves `verified` null, so the runner compares counts and hashes itself.
+
+## Method
+
+The runner uses `actual-computer/tokbench` at `b79a258`. Its [adapter and lockfile patch](../../tools/bench/tokbench-hf-1.0.1.patch) pins `tk-encode`, `tk-serialize` and `tk-convert` to HF `45b5067c34858d4e1f1fdf89cd2ee67dd6cea48a` (v1.0.1; component versions 0.1.1). The timed single-text `encode_into` call is unchanged. The release baseline in this report came from the fork's vendor script. To recreate the two builds manually in a clean checkout of that fork, with `TOKS_SRC` pointing to the candidate:
+
+```sh
+git apply --unidiff-zero "$TOKS_SRC/tools/bench/tokbench-hf-1.0.1.patch"
 make fixtures models
 bash engines/toks/scripts/vendor_toks.sh
 cargo build --locked --release -p tokbench --features 'hf-tokenizers pipeline toks'
