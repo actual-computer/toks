@@ -34,6 +34,18 @@ ifeq ($(PORTABLE),0)
   override PORTABLE :=
 endif
 ASM_ISA  := $(if $(PORTABLE),,$(ISA))
+# llvm clang 14 rejects the kernels' u-suffixed immediates (layout.h); 15 and later assemble every .S (#117). apple
+# clang and gcc number their releases otherwise and are not checked
+CLANG_MAJOR := $(shell $(CC) --version 2>/dev/null | head -n 1 | grep -v Apple | sed -n 's/.*clang version \([0-9][0-9]*\).*/\1/p')
+ifneq ($(ASM_ISA),)
+  ifneq ($(CLANG_MAJOR),)
+    ifneq ($(if $(MAKECMDGOALS),$(filter-out clean,$(MAKECMDGOALS)),all),)
+      ifeq ($(shell test $(CLANG_MAJOR) -lt 15 && echo old),old)
+        $(error clang $(CLANG_MAJOR) cannot assemble src/asm: set CC to clang 15 or newer (toks is built with clang 21), or build PORTABLE=1)
+      endif
+    endif
+  endif
+endif
 ifneq ($(findstring apple,$(TARGET))$(findstring darwin,$(TARGET)),)
   OS := macos
 else ifneq ($(findstring windows,$(TARGET))$(findstring mingw,$(TARGET)),)
