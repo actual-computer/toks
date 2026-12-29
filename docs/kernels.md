@@ -943,7 +943,7 @@ less than one core is not measured; the likely reason is the L3, sixteen scratch
 32 MiB where there were eight. gigatoken at 16 threads against 8 loses on the 16 MiB input and the documents (0.875x,
 0.894x).
 Long pieces: `toks_k5_long_<tier>`(t, k6 args, a.lcache) handles misses (k5_long.c, all tiers).
-Before caching, K5 can solve runs of three-byte atoms, optionally after a single space. The last 128 bytes
+With a live cache descriptor, K5 can solve runs of three-byte atoms, optionally after a single space. The last 128 bytes
 of the premerge directory have a bit for each (lead, middle) prefix. Block a prefix if any vocabulary token
 longer than two bytes contains it. If a token ends in continuation + lead, block all prefixes for that lead.
 Every substring of length at least three in the run either contains such a prefix or ends in continuation +
@@ -960,8 +960,10 @@ Otherwise a null lcache or fewer than 5 bytes goes directly to K6. Two layouts h
   the scratch epoch, length, a bounded count and all key bytes. For lengths up to 15, use the short hash's
   bucket pair and store a padded key. NEON checks 5..8-id hits directly on a short miss, counting them as
   shared hits. For longer keys use the first, middle and last eight bytes to select a pair. To limit eviction
-  on low-repetition text, each K5 call stops after 16 misses plus eight
-  per hit; the next call starts sampling again.
+  on low-repetition text, each K5 call stops after 16 misses plus eight per hit. Across calls `long_pos`
+  counts net shared misses (subtract six per hit, floor at zero). At 64 it switches to counting 32 rounds
+  without the shared cache, then resets. The short cache remains live. This trades a bounded reacquisition
+  delay on mixed streams for fewer probes and evictions on streams of distinct pieces.
 - Explicit TOKS_SCRATCH_CACHE_MIB, warm only (§7): a separate long-piece cache with 64-byte buckets of 4 slots { hash,
 len, arena offset, generation } in front of an append-only arena of entries { n, the piece's bytes, its ids },
 an entry of <= 64 bytes never straddling a line. A hit needs the slot's generation (the call's), hash and length

@@ -170,11 +170,11 @@ static inline void shared_put(const toks_k6_args *a, uint8_t *e, uint32_t tag, u
 #define K5_LONG(tier)                                                                                 \
     uint64_t toks_k5_long_##tier(const toks_tables *t, toks_k6_args *a, toks_lcache *lc)              \
     {                                                                                                 \
+        if (lc == NULL || a->len < 5u) { return toks_k6_bpe_##tier(t, a); }                           \
         if (a->len >= 6u && triple_start(t, a->piece)) {                                              \
             uint64_t n = triples(t, a);                                                               \
             if (n != 0u) { return n; }                                                                \
         }                                                                                             \
-        if (lc == NULL || a->len < 5u) { return toks_k6_bpe_##tier(t, a); }                           \
         if (lc->arena_bytes == 0u) {                                                                  \
             if (a->len > 32u || lc->misses >= 16u + 8u * lc->hits) { return toks_k6_bpe_##tier(t, a); }\
             uint8_t *e = a->len <= 15u ? lc->buckets + ((a->rsv >> 6) & lc->mask & ~1ull) * 64u :     \

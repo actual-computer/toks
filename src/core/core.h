@@ -462,9 +462,9 @@ typedef struct toks_scratch {
     uint64_t hits_cache;      /* init; the driver passes them to K5, which adds its counts: kernels.md §6) */
     uint64_t misses;
     uint64_t epoch;           /* the dynamic cache's tag, 1..TOKS_TAG_MAX (kernels.md §7: init moves to the next) */
-    uint64_t cache_mib;       /* the flags' TOKS_SCRATCH_CACHE_MIB n (0: the default 2 MiB, no long cache) */
+    uint64_t cache_mib;       /* the flags' TOKS_SCRATCH_CACHE_MIB n (0: shared 2 MiB, no separate arena) */
     uint64_t off_long;        /* the long-piece cache's buckets (the arena follows), or 0 */
-    uint64_t long_pos;        /* the long cache's arena fill and generation (bpe.h toks_lcache; K5 updates them) */
+    uint64_t long_pos;        /* arena fill, or default K5 probe debt / resample countdown (api.c) */
     uint64_t long_gen;
 } toks_scratch;
 _Static_assert(sizeof(toks_scratch) == TOKS_SCR_HDR, "toks_scratch size");

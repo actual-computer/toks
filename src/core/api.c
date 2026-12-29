@@ -161,13 +161,21 @@ void toks_k5_run(const toks_ctx *ctx, toks_scratch *h, const uint8_t *text, uint
         lc.arena = NULL;
         lc.mask = k.cache_mask | 1u;           /* even the collision build has one pair */
         lc.gen = h->epoch;
-        k.lcache = &lc;
+        /* Without a separate arena, long_pos tracks probe cost across rounds.
+         * Stop replacing short keys for 32 rounds after 64 net misses. */
+        if (lc.pos < 64u) { k.lcache = &lc; }
     }
     uint64_t m = toks_k5(&ctx->t, &k, ctx->tier);
     h->hits_static = k.hits_static;
     h->hits_cache = k.hits_cache;
     h->misses = k.misses;
     if (h->off_long != 0u) { h->long_pos = lc.pos; h->long_gen = lc.gen; }
+    else if (lc.pos >= 64u) { h->long_pos = lc.pos >= 95u ? 0u : lc.pos + 1u; }
+    else {
+        uint64_t debit = lc.pos + lc.misses, credit = 6u * lc.hits;
+        uint64_t debt = credit >= debit ? 0u : debit - credit;
+        h->long_pos = debt < 64u ? debt : 64u;
+    }
     if (!direct && left != 0u) {
         toks_cpy(e->out + e->n, bounce, (left < m ? left : m) * 4u);   /* out: any alignment */
     }

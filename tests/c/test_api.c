@@ -590,6 +590,13 @@ static void test_cache_mib(void)
     CHECK(toks_encode(&CTX, "ab", 2u, 0u, out, 8u, scr) == 4 && k5_mask == TOKS_CACHE_MASK &&
           k5_lc.buckets == toks_scr_at(h, h->off_cache) && k5_lc.mask == k5_mask && k5_lc.gen == h->epoch &&
           k5_lc.arena == NULL && k5_lc.arena_bytes == 0u, "default: share the short buckets from the first call");
+    h->long_pos = 64u;                                /* dry window: short buckets only for 32 rounds */
+    for (unsigned j = 0; j < 33u; j++) {
+        CHECK(toks_encode(&CTX, "ab", 2u, 0u, out, 8u, scr) == 4 && k5_mask == TOKS_CACHE_MASK &&
+              (k5_lc.buckets == NULL) == (j < 32u), "shared cache resample at round %u", j);
+    }
+    h->long_pos = 80u;
+    CHECK(toks_scratch_init(&CTX, scr, b, 0u) == 0 && h->long_pos == 0u, "re-init resets shared probe history");
     free(m);
 }
 
