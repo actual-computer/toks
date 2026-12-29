@@ -942,14 +942,25 @@ one-signed; first 0.83-1.02x (twice the scratches to fault in: kernel work a sib
 less than one core is not measured; the likely reason is the L3, sixteen scratches and llama 3's tables in the CCD's
 32 MiB where there were eight. gigatoken at 16 threads against 8 loses on the 16 MiB input and the documents (0.875x,
 0.894x).
-Long pieces: every K5 miss goes through `toks_k5_long_<tier>`(t, k6 args, a.lcache) (k5_long.c, all tiers).
-A null lcache or fewer than 5 bytes goes directly to K6. Two layouts handle larger pieces:
+Long pieces: `toks_k5_long_<tier>`(t, k6 args, a.lcache) handles misses (k5_long.c, all tiers).
+Before caching, K5 can solve runs of three-byte atoms, optionally after a single space. The last 128 bytes
+of the premerge directory have a bit for each (lead, middle) prefix. Block a prefix if any vocabulary token
+longer than two bytes contains it. If a token ends in continuation + lead, block all prefixes for that lead.
+Every substring of length at least three in the run either contains such a prefix or ends in continuation +
+lead. Thus, when all prefixes pass, no such token exists (including an ignore_merges whole-piece token),
+and no two-byte token can cross between atoms. Resolve the two competing byte pairs by priority, leftmost
+first. At the start, the space+lead pair wins if it beats lead+middle or if middle+tail beats lead+middle;
+the two outer pairs can then both merge. Any failed check restarts on the original piece.
+
+Otherwise a null lcache or fewer than 5 bytes goes directly to K6. Two layouts handle larger pieces:
 
 - Default byte-level BPE: an answer too large for a short way but at most 32 bytes and 16 ids can occupy an
   aligned pair of buckets in the same 2 MiB. Both short key lengths in both buckets are 0xff, outside every
   family's domain. A short fill replaces way zero, invalidating the pair. A hit requires both way-zero markers,
-  the scratch epoch, length, a bounded count and all key bytes. The first, middle and last four bytes only
-  select the pair. To limit eviction on low-repetition text, each K5 call stops after 16 misses plus eight
+  the scratch epoch, length, a bounded count and all key bytes. For lengths up to 15, use the short hash's
+  bucket pair and store a padded key. NEON checks 5..8-id hits directly on a short miss, counting them as
+  shared hits. For longer keys use the first, middle and last eight bytes to select a pair. To limit eviction
+  on low-repetition text, each K5 call stops after 16 misses plus eight
   per hit; the next call starts sampling again.
 - Explicit TOKS_SCRATCH_CACHE_MIB, warm only (§7): a separate long-piece cache with 64-byte buckets of 4 slots { hash,
 len, arena offset, generation } in front of an append-only arena of entries { n, the piece's bytes, its ids },

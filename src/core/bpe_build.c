@@ -231,6 +231,23 @@ static int64_t premerge_build(toks_tables *t, toks_arena *ar, const toks_config 
         uint64_t e = (uint64_t)c->id | (UINT64_C(1) << TOKS_PM_ALWAYS) | before | after;
         *(uint64_t *)(void *)(pm + ((const uint32_t *)(const void *)pm)[c->s1] + 8u * c->s2) = e;
     }
+    /* A bit per three-byte lead and middle byte in the unused tail of the
+     * stage-one directory. Any longer token containing that prefix rules it
+     * out. A token ending in continuation + lead excludes all its prefixes. */
+    if (pm != NULL) {
+        _Static_assert(TOKS_PM_HDR == 4u * TOKS_PM_STAGE1 + 16u * 8u, "triple prefix masks");
+        uint64_t *blocked = (uint64_t *)(void *)(pm + TOKS_PM_STAGE1 * 4u);
+        for (uint32_t id = 0; id < nv; id++) {             /* bound: vocabulary */
+            uint32_t o = t->tok_off[id], l = t->tok_off[id + 1u] - o;
+            const uint8_t *p = t->tok_bytes + o;
+            for (uint32_t j = 0; l > 2u && j + 1u < l; j++) {  /* bound: token length */
+                if (p[j] >> 4 == 14u && p[j + 1u] >> 6 == 2u) {
+                    blocked[p[j] & 15u] |= UINT64_C(1) << (p[j + 1u] & 63u);
+                }
+            }
+            if (l >= 2u && p[l - 1u] >> 4 == 14u && p[l - 2u] >> 6 == 2u) { blocked[p[l - 1u] & 15u] = UINT64_MAX; }
+        }
+    }
     t->premerge = pm;
     t->apm = apm;
     rc = 0;

@@ -202,6 +202,8 @@ typedef struct toks_lcache {
     uint64_t hits, misses;   /* in/out: counters, K5 adds its calls' */
 } toks_lcache;
 _Static_assert(sizeof(toks_lcache) == 64, "toks_lcache size");
+_Static_assert(offsetof(toks_lcache, arena_bytes) == 24 && offsetof(toks_lcache, gen) == 40 &&
+               offsetof(toks_lcache, hits) == 48 && offsetof(toks_lcache, misses) == 56, "K5 NEON wide hit");
 
 /* K5's K6 call (K6's args, out room >= len + 4): K6, or with lc the long-piece cache in front of it */
 uint64_t toks_k5_long_c(const toks_tables *t, toks_k6_args *a, toks_lcache *lc);

@@ -182,7 +182,7 @@ LBL(k5_key):
         add     x7, x28, x7, lsl #6             /* the cache bucket (when x28 != 0) */
         tbz     x9, #63, LBL(k5_static)         /* a fresh scratch: the static table first */
 LBL(k5_cache):
-        cbz     x28, LBL(k5_cmiss)
+        cbz     x28, LBL(k5_not_wide)
         add     x3, sp, #NOWAY
         WAY     7, 16
         WAY     7, 0                            /* the way by key, way 0 first (else NOWAY); then its tag decides */
@@ -200,6 +200,9 @@ LBL(k5_cache):
         b.lo    LBL(k5_piece)
         b       LBL(k5_end)
 LBL(k5_cmiss):
+        /* Way zero's length is 0xff in either half of a shared pair. */
+        tbnz    x8, #61, LBL(k5_wide)
+LBL(k5_not_wide):
         tbz     x9, #63, LBL(k5_miss)           /* fresh: the static table missed before */
 LBL(k5_static):
         mov     x3, #0
@@ -230,6 +233,8 @@ LBL(k5_k6):
         str     x17, [sp, #(K6ARGS + K6_WORK_BYTES)]
         stp     x4, x5, [sp, #KEYSAVE]
         str     x7, [sp, #BKTSAVE]
+        sub     x8, x7, x28
+        str     x8, [sp, #(K6ARGS + K6_RSV)]
         mov     x0, x19
         add     x1, sp, #K6ARGS
         ldr     x2, [x20, #K5_LCACHE]           /* K6, or the long cache in front of it (k5_long.c) */
@@ -262,6 +267,54 @@ LBL(k5_k6):
         str     q0, [x7]
         str     q1, [x7, #32]
 1:      add     x24, x24, x0, lsl #2
+        b       LBL(k5_next)
+
+/* Fast hit for a 5..8-id answer in the default shared pair. As in
+ * k5_long.c, both way-zero markers, epoch, length and every byte must
+ * match. Account as a long hit (one K5 miss) even though we skip the call. */
+LBL(k5_wide):
+        ldr     x16, [x20, #K5_LCACHE]
+        cbz     x16, LBL(k5_not_wide)
+        ldr     x8, [x16, #24]
+        cbnz    x8, LBL(k5_not_wide)
+        sub     x0, x7, x28
+        bic     x0, x0, #64
+        add     x0, x28, x0
+        ldr     w8, [x0, #8]
+        and     w17, w8, #31
+        sub     w3, w17, #5
+        cmp     w3, #3
+        b.hi    LBL(k5_not_wide)
+        cmp     w17, w1
+        b.hi    LBL(k5_not_wide)
+        ldr     w3, [x16, #40]
+        cmp     w3, w8, lsr #10
+        b.ne    LBL(k5_not_wide)
+        ubfx    w8, w8, #5, #5
+        add     w8, w8, #1
+        cmp     w1, w8
+        b.ne    LBL(k5_not_wide)
+        ldrb    w8, [x0, #15]
+        ldrb    w3, [x0, #79]
+        and     w8, w8, w3
+        cmp     w8, #255
+        b.ne    LBL(k5_not_wide)
+        ldp     x8, x3, [x0, #32]
+        cmp     x8, x4
+        ccmp    x3, x5, #0, eq
+        b.ne    LBL(k5_not_wide)
+        ldp     x8, x3, [x16, #48]
+        sub     x3, x3, x8, lsl #3
+        cmp     x3, #16
+        b.ge    LBL(k5_not_wide)
+        add     x8, x8, #1
+        str     x8, [x16, #48]
+        ldr     x8, [sp, #MISSAVE]
+        add     x8, x8, #1
+        str     x8, [sp, #MISSAVE]
+        ldp     q1, q2, [x0, #96]
+        stp     q1, q2, [x24]
+        add     x24, x24, w17, uxtw #2
         b       LBL(k5_next)
 
 LBL(k5_shit):
