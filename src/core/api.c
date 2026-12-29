@@ -156,12 +156,18 @@ void toks_k5_run(const toks_ctx *ctx, toks_scratch *h, const uint8_t *text, uint
     toks_lcache lc = { toks_scr_p(h, s + h->off_long), toks_scr_p(h, s + h->off_long + nb), TOKS_TEST_DEGEN(nb / TOKS_BUCKET - 1u),
                        toks_scr_long_arena(h->cache_mib), h->long_pos, h->long_gen, 0u, 0u };
     k.lcache = h->off_long != 0u && warm ? &lc : NULL;
+    if (h->cache_mib == 0u) {                   /* no arena: borrow pairs of short buckets (k5_long.c) */
+        lc.buckets = k.cache;
+        lc.arena = NULL;
+        lc.mask = k.cache_mask | 1u;           /* even the collision build has one pair */
+        lc.gen = h->epoch;
+        k.lcache = &lc;
+    }
     uint64_t m = toks_k5(&ctx->t, &k, ctx->tier);
     h->hits_static = k.hits_static;
     h->hits_cache = k.hits_cache;
     h->misses = k.misses;
-    h->long_pos = lc.pos;
-    h->long_gen = lc.gen;
+    if (h->off_long != 0u) { h->long_pos = lc.pos; h->long_gen = lc.gen; }
     if (!direct && left != 0u) {
         toks_cpy(e->out + e->n, bounce, (left < m ? left : m) * 4u);   /* out: any alignment */
     }

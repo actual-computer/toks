@@ -918,6 +918,25 @@ static void test_k5_long(void)
     n = run_k5(&M, text, len, ends, 6, 0, out, len + 4, cache, 3, WORK, TOKS_BPE_WORK_BYTES(21), ctr);
     CHECK(same_ids(out, n, want, nw), "k5 long cache, small arena: ids");
     CHECK(lc.gen > 7u, "long cache, small arena: gen %" PRIu64 " never moved", lc.gen);
+    /* A single shared pair forces collisions. Exercise each id copy boundary,
+     * a different key, a short fill in either line, and a new scratch epoch. */
+    memset(cache, 0, sizeof cache);
+    toks_lcache pair = { cache, NULL, 1, 0, 0, K5TAG, 0, 0 };
+    K5LC = &pair;
+    for (uint32_t l = 5; l <= 17; l++) {
+        memset(text, 'x', l);
+        for (int pass = 0; pass < 6; pass++) {
+            if (pass == 2) { text[1] = 'y'; }         /* same slot, different key */
+            if (pass == 3 || pass == 4) { cache[15 + 64 * (pass - 3)] = 2u; }
+            if (pass == 5) { pair.gen++; }
+            uint64_t before = pair.hits;
+            pair.misses = 0u;
+            nw = ref_bpe(&M, text, l, want);
+            n = run_k5(&M, text, l, &l, 1, 0, out, l + 4u, cache, 1, WORK, TOKS_BPE_WORK_BYTES(21), ctr);
+            CHECK(same_ids(out, n, want, nw) && pair.hits - before == (uint64_t)(pass == 1 && l <= 16u),
+                  "shared K5: %u bytes, pass %d", l, pass);
+        }
+    }
     K5LC = NULL;
 }
 

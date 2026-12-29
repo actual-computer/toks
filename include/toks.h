@@ -117,7 +117,7 @@ TOKS_API void toks_unload(toks_ctx *ctx);          /* NULL-safe */
  * there and bit 20 (TOKS_SCRATCH_MEMO_SET) is new; a 0.2.0 binary's TOKS_SCRATCH_MEMO_MIB(m > 0) means what it did. */
 #define TOKS_SCRATCH_MEMO_MIB(m)   (TOKS_SCRATCH_MEMO_SET | ((uint32_t)(m) & 0xFFFu))
 #define TOKS_SCRATCH_MEMO_SET      (1u << 20)   /* the flags set the memo's size (alone: a budget of zero) */
-/* scratch flags: the BPE piece caches in MiB: 0 = the default (2 MiB, short pieces only), else a power of two
+/* scratch flags: the BPE piece caches in MiB: 0 = the default (2 MiB, shared buckets), else a power of two
  * 4..128 (anything else: TOKS_E_ARG): n / 2 MiB for short pieces and n / 2 MiB for long ones (SPEC §7.2). A
  * memory budget only: outputs are identical at every size; a scratch reused across calls (warm) gets faster. */
 #define TOKS_SCRATCH_CACHE_MIB(n)  (((uint32_t)(n) & 0xFFu) << 12)

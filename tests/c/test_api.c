@@ -60,7 +60,9 @@ uint64_t toks_k5_encode_c(const toks_tables *t, toks_k5_args *a)
     if (a->lcache != NULL) {
         k5_lc = *(const toks_lcache *)a->lcache;
         k5_lc.buckets[0] = k5_lc.buckets[0];            /* both ends of the long cache */
-        k5_lc.arena[k5_lc.arena_bytes - 1u] = k5_lc.arena[k5_lc.arena_bytes - 1u];
+        if (k5_lc.arena != NULL) {
+            k5_lc.arena[k5_lc.arena_bytes - 1u] = k5_lc.arena[k5_lc.arena_bytes - 1u];
+        }
     }
     /* touch what K5 may write: the work K6 needs, the work area's last byte, both cache ends,
      * out[n_out, n_out + 68) and out[room - 1] (the farthest id the driver allows) */
@@ -543,7 +545,7 @@ static void test_rebind(void)
 
 /* TOKS_SCRATCH_CACHE_MIB(n): n a power of two 4..128 (else TOKS_E_ARG) gives n / 2 MiB of short cache and n / 2 of
  * long cache (core.h); re-init with the same flags is O(1) for both (the long cache's generation moves), other
- * flags lay it out again; K5 gets the long cache only once the scratch is warm (TOKS_K5_WARM pieces) */
+ * flags lay it out again; K5 gets a separate arena only once the scratch is warm (TOKS_K5_WARM pieces) */
 static void test_cache_mib(void)
 {
     uint64_t b0 = toks_scratch_bytes(&CTX, 300u, 0u), b = toks_scratch_bytes(&CTX, 300u, TOKS_SCRATCH_CACHE_MIB(8));
@@ -585,6 +587,9 @@ static void test_cache_mib(void)
           h->off_long == h->off_cache + (2u << 20) && toks_scr_at(h, h->off_long)[0] == 0u, "cache MiB 8 -> 4: not laid out again");
     CHECK(toks_scratch_init(&CTX, scr, b, 0u) == 0 && h->epoch == 1u && h->cache_mib == 0u && h->off_long == 0u &&
           h->long_gen == 0u, "cache MiB 4 -> default");
+    CHECK(toks_encode(&CTX, "ab", 2u, 0u, out, 8u, scr) == 4 && k5_mask == TOKS_CACHE_MASK &&
+          k5_lc.buckets == toks_scr_at(h, h->off_cache) && k5_lc.mask == k5_mask && k5_lc.gen == h->epoch &&
+          k5_lc.arena == NULL && k5_lc.arena_bytes == 0u, "default: share the short buckets from the first call");
     free(m);
 }
 

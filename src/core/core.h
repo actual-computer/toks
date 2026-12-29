@@ -517,7 +517,7 @@ static inline uint64_t toks_scr_norm(uint64_t max_len, uint32_t x)
 {
     return x != 0u ? toks_align64(toks_scr_tmax(max_len, x)) : 0u;
 }
-/* TOKS_SCRATCH_CACHE_MIB(n): 0 = TOKS_CACHE_BYTES of short cache only, else n = 4..128 (a power of two): n / 2 MiB of
+/* TOKS_SCRATCH_CACHE_MIB(n): 0 = TOKS_CACHE_BYTES of shared buckets, else n = 4..128 (a power of two): n / 2 MiB of
  * short cache, n / 8 MiB of long-cache buckets, 3n / 8 MiB of long-cache arena; any other n: TOKS_E_ARG */
 static inline uint64_t toks_scr_cache_mib(uint32_t flags) { return ((uint64_t)flags >> 12) & 0xFFu; }
 static inline int toks_scr_cache_ok(uint64_t n) { return n == 0u || (n >= 4u && n <= 128u && (n & (n - 1u)) == 0u); }

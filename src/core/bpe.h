@@ -196,7 +196,7 @@ typedef struct toks_lcache {
     uint8_t *buckets;
     uint8_t *arena;
     uint64_t mask;           /* bucket mask (nb a power of two) */
-    uint64_t arena_bytes;
+    uint64_t arena_bytes;    /* zero: shared K5 bucket pairs, gen is the short cache epoch */
     uint64_t pos;            /* in/out: the arena's fill in this generation */
     uint64_t gen;            /* in/out: 1 .. 2^32 - 1 */
     uint64_t hits, misses;   /* in/out: counters, K5 adds its calls' */

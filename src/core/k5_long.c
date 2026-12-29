@@ -75,11 +75,65 @@ static void lc_put(toks_lcache *lc, const toks_k6_args *a, uint32_t *s, uint32_t
     lc->pos = pos + need;
 }
 
+/* The default cache borrows an aligned pair of short buckets. Short keys end
+ * at bytes 15 and 31 of each line. 0xff is not a key length in any family.
+ * A short fill always replaces way zero: either line loses its marker. Only
+ * aligned pairs are written, so two wide entries cannot overlap partially.
+ * Tag at +8: epoch:22 | length-1:5 | count:5. Key at +32. The first eight ids
+ * fit at +96; the rest use the gaps between markers (+16, +80, +0). Copies
+ * round up by at most three ids (K5 room). Always compare the full key. */
+static inline uint8_t *shared_slot(toks_lcache *lc, const uint8_t *p, uint64_t len)
+{
+    uint64_t h = toks_mix64(((uint64_t)toks_ld32(p) << 32) | toks_ld32(p + len - 4u), len);
+    h = toks_mix64(h, toks_ld32(p + (len - 4u) / 2u));
+    return lc->buckets + ((h ^ (h >> 29)) & lc->mask & ~1ull) * TOKS_BUCKET;
+}
+
+static inline uint64_t shared_get(toks_k6_args *a, const uint8_t *e, uint32_t tag)
+{
+    uint32_t got = toks_ld32(e + 8), n = got & 31u;
+    if ((got & ~31u) != tag || e[15] != 255u || e[79] != 255u || n == 0u || n > 16u || n > a->len) { return 0u; }
+    if (memcmp(e + 32, a->piece, (size_t)a->len)) { return 0u; }
+    memcpy(a->out, e + 96, 16u);
+    if (n > 4u) { memcpy(a->out + 4, e + 112, 16u); }
+    if (n > 8u) { memcpy(a->out + 8, e + 16, 12u); }
+    if (n > 11u) { memcpy(a->out + 11, e + 80, 12u); }
+    if (n > 14u) { memcpy(a->out + 14, e, 8u); }
+    a->n_out = n;
+    a->merges = 0u;
+    return n;
+}
+
+static inline void shared_put(const toks_k6_args *a, uint8_t *e, uint32_t tag, uint64_t n)
+{
+    memcpy(e + 32, a->piece, (size_t)a->len);
+    e[15] = e[31] = e[79] = e[95] = 255u;
+    toks_st32(e + 8, tag | (uint32_t)n);
+    memcpy(e + 96, a->out, 16u);
+    if (n > 4u) { memcpy(e + 112, a->out + 4, 16u); }
+    if (n > 8u) { memcpy(e + 16, a->out + 8, 12u); }
+    if (n > 11u) { memcpy(e + 80, a->out + 11, 12u); }
+    if (n > 14u) { memcpy(e, a->out + 14, 8u); }
+}
+
+/* A stream of unique pieces just evicts short keys. In each K5 round allow
+ * 16 unsuccessful shared probes, then eight more per hit. The next round
+ * samples again. Explicit cache budgets keep their separate arena policy. */
 /* lc NULL, or a piece of < 5 bytes (<= 4 ids: the short cache's): K6 itself */
 #define K5_LONG(tier)                                                                                 \
-    uint64_t toks_k5_long_##tier(const toks_tables *t, toks_k6_args *a, toks_lcache *lc)               \
+    uint64_t toks_k5_long_##tier(const toks_tables *t, toks_k6_args *a, toks_lcache *lc)              \
     {                                                                                                 \
         if (lc == NULL || a->len < 5u) { return toks_k6_bpe_##tier(t, a); }                           \
+        if (lc->arena_bytes == 0u) {                                                                  \
+            if (a->len > 32u || lc->misses >= 16u + 8u * lc->hits) { return toks_k6_bpe_##tier(t, a); }\
+            uint8_t *e = shared_slot(lc, a->piece, a->len);                                           \
+            uint32_t tag = (uint32_t)(lc->gen << 10) | ((uint32_t)(a->len - 1u) << 5);                \
+            uint64_t n = shared_get(a, e, tag);                                                       \
+            if (n != 0u) { lc->hits++; return n; }                                                    \
+            lc->misses++; n = toks_k6_bpe_##tier(t, a);                                               \
+            if ((a->len > 15u || n > 4u) && n != 0u && n <= 16u) { shared_put(a, e, tag, n); }        \
+            return n;                                                                                 \
+        }                                                                                             \
         uint32_t h = lc_hash(a->piece, a->len);                                                       \
         uint32_t *s = (uint32_t *)(void *)(lc->buckets + ((uint64_t)h & lc->mask) * TOKS_BUCKET);     \
         uint64_t n = lc_get(lc, a, s, h);                                                             \
