@@ -1580,6 +1580,17 @@ L(blk_na):
         fmov    w1, s29
         cmp     w1, #8
         b.lo    L(na_sparse)
+#if !K3_O200K && !K3_DSC
+        cmp     w1, #30                         /* ten triples; the first high byte has a byte after it */
+        b.lo    L(mixed)
+        TZ      x10, x0
+        add     x11, x20, x22
+        ldrh    w15, [x11, x10]
+        and     w11, w15, #0xfe
+        cmp     w11, #0xe0
+        b.eq    L(page3)
+L(mixed):
+#endif
         /* a dense block under the CJK flag: for every byte, the cp >> 8 it would give as the lead of a 3-byte
          * atom, tested against the CJK ideograph / Yi (4E-A3) and hangul (AC-D6) blocks (dsv3 / CJK_CUT: 4E-9E);
          * S_NWN holds the mask until the leads are known */
@@ -2065,5 +2076,109 @@ L(atom_bad):
 #if !K3_DSC
 L(pages):                                       /* the page pass, out of line */
         PAGES
+#if !K3_O200K
+/* Dense 3-byte blocks starting with E0/E1: look up one full stage2 row. At each last byte,
+ * form cp >> 8 for the row match and cp & 255 for the four 64-byte table lookups. */
+.macro ROW_INDEX d, i, a, b
+        shl     \d\().16b, \a\().16b, #4
+        ushr    v25.16b, \b\().16b, #2
+        and     v25.16b, v25.16b, v29.16b
+        orr     \d\().16b, \d\().16b, v25.16b
+        cmeq    \d\().16b, \d\().16b, v28.16b
+        sli     \i\().16b, \b\().16b, #6
+.endm
+.macro ROW_PART op
+        ld1     {v16.16b, v17.16b, v18.16b, v19.16b}, [x11], #64
+        \op     v20.16b, {v16.16b, v17.16b, v18.16b, v19.16b}, v0.16b
+        \op     v21.16b, {v16.16b, v17.16b, v18.16b, v19.16b}, v1.16b
+        \op     v22.16b, {v16.16b, v17.16b, v18.16b, v19.16b}, v2.16b
+        \op     v23.16b, {v16.16b, v17.16b, v18.16b, v19.16b}, v3.16b
+.endm
+.macro ROW_NEXT
+        sub     v0.16b, v0.16b, v24.16b
+        sub     v1.16b, v1.16b, v24.16b
+        sub     v2.16b, v2.16b, v24.16b
+        sub     v3.16b, v3.16b, v24.16b
+        ROW_PART tbx
+.endm
+L(page3):                                       /* w15: first high byte and its successor */
+        /* Every 11xxxxxx must be E0/E1 and the 10xxxxxx bytes must be exactly the
+         * continuations those leads call for. No CJK shortcuts apply in these rows. */
+        RANGE   x12, 0xE0, 2
+        shl     v25.16b, v0.16b, #1
+        shl     v26.16b, v1.16b, #1
+        shl     v27.16b, v2.16b, #1
+        shl     v28.16b, v3.16b, #1
+        MM      x13, 25, 26, 27, 28
+        lsr     x12, x12, x3
+        lsr     x13, x13, x3
+        and     x13, x13, x0                    /* all non-continuation high bytes */
+        cmp     x12, x13
+        b.ne    L(mixed)
+        bic     x13, x0, x12
+        lsl     x14, x12, #1
+        orr     x14, x14, x12, lsl #2
+        cmp     x13, x14
+        b.ne    L(mixed)
+        SPILL
+        /* Only a lead in the last two positions can lack its second continuation.
+         * Trim it and rebuild the masks for the complete triples. */
+        and     x8, x12, x13, lsr #2
+        bic     x14, x12, x8
+        TZ      x14, x14
+        cmp     x14, x2
+        csel    x2, x14, x2, lo
+        str     x2, SLOT(S_E)
+        lsl     x13, x8, #1
+        orr     x13, x13, x8, lsl #2
+        orr     x0, x13, x8
+        str     x0, SLOT(S_P1)
+        str     x13, SLOT(S_CONT)
+        str     xzr, SLOT(S_NNA)
+        str     xzr, SLOT(S_WNA)
+        mov     x0, #0                          /* no 2-byte letters */
+        ubfiz   w10, w15, #4, #4
+        ubfx    w11, w15, #10, #4
+        orr     w10, w10, w11
+        cmp     w10, #8
+        b.lo    L(na_give_up)                   /* E0 80-9F */
+        ldrh    w11, [x26, x10, lsl #1]
+        add     x11, x27, x11, lsl #8
+        dup     v28.16b, w10
+        movi    v29.16b, #15
+        ext     v30.16b, v2.16b, v2.16b, #15
+        ext     v31.16b, v3.16b, v3.16b, #15
+        /* Reverse order: replace each last byte by its index after its other uses. */
+        ROW_INDEX v19, v3, v1, v2
+        ROW_INDEX v18, v2, v0, v1
+        ROW_INDEX v17, v1, v31, v0
+        ROW_INDEX v16, v0, v30, v31
+        MM      x9, 16, 17, 18, 19
+        ROW_PART tbl
+        ROW_NEXT
+        ROW_NEXT
+        ROW_NEXT
+        /* As in CLASS_CP, ignore bits 3..5. Leave other rows (including any overlong
+         * E0), FOLD_S, HAN and bases other than P/L to the regular 3-byte loop. */
+        movi    v25.16b, #0xc6
+        cmtst   v26.16b, v20.16b, v25.16b
+        cmtst   v27.16b, v21.16b, v25.16b
+        cmtst   v28.16b, v22.16b, v25.16b
+        cmtst   v29.16b, v23.16b, v25.16b
+        MM      x11, 26, 27, 28, 29
+        bic     x9, x9, x11
+        lsr     x9, x9, x3
+        and     x9, x8, x9, lsr #2
+        bic     x8, x8, x9
+        shl     v20.16b, v20.16b, #7
+        shl     v21.16b, v21.16b, #7
+        shl     v22.16b, v22.16b, #7
+        shl     v23.16b, v23.16b, #7
+        MM      x11, 20, 21, 22, 23
+        lsr     x11, x11, x3
+        and     x2, x9, x11, lsr #2
+        LOAD_CODE
+        b       L(f3_start)
+#endif
 #endif
 ENDFUNC K3_FN
