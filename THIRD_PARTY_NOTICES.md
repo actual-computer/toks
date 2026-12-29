@@ -1,9 +1,16 @@
 # Third-party notices
 
-toks's C and assembly core (`src/`, `include/`) carries no third-party code. The only third-party material in
-this repository is data: the Unicode tables below, derived from the Unicode Character Database, partly through the
-generated tables of three Rust crates (below), and the piece dictionary (below), a list of short pieces counted in
-public text.
+toks's C and assembly core (`src/`, `include/`) carries no third-party code. The Unicode tables below derive from
+the Unicode Character Database, partly through the generated tables of three Rust crates. The piece dictionary
+is a list of short pieces counted in public text.
+
+## Optional tokbench driver
+
+`tools/bench/tokbench-hf-1.0.1.patch` updates the pipeline adapter and dependency lock in the
+[actual-computer fork](https://github.com/actual-computer/tokbench/tree/b79a258b24a29d844e2fc9ed3850f834eb6dedbb)
+of [Hugging Face tokbench](https://github.com/huggingface/tokbench) (Apache-2.0, see [LICENSE](LICENSE)).
+The patch targets HF Tokenizers 1.0.1. The driver, model files and corpora are fetched separately for local
+benchmarking, not bundled with toks.
 
 ## Unicode Character Database
 

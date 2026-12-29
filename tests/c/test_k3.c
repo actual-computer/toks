@@ -558,6 +558,27 @@ int main(void)
         }
     }
 
+    /* Dense triples: all four quarters of one 256-code-point row, then a different row,
+     * with marks, digits, a split across byte 64, and a truncated or malformed atom. */
+    {
+        static const uint8_t row[] =
+            "\xE0\xA4\x95\xE0\xA5\x80\xE0\xA6\x95\xE0\xA7\xA7 "
+            "\xE0\xA4\x95\xE0\xA5\x80\xE0\xA6\x95\xE0\xA7\xA7 "
+            "\xE0\xA4\x95\xE0\xA5\x80\xE0\xA6\x95\xE0\xA7\xA7 "
+            "\xE1\x88\x80\xE1\x89\x80\xE1\x8A\x80\xE1\x8B\x80"
+            "\xE1\x88\x80\xE1\x89\x80\xE1\x8A\x80\xE1\x8B\x80"
+            "\xE1\x88\x80\xE1\x89\x80\xE1\x8A\x80\xE1\x8B\x80";
+        uint8_t buf[sizeof row];
+        memcpy(buf, row, sizeof row);
+        for (uint64_t n = 30; n < sizeof row; n++) {
+            case_all("dense triples", buf, n);
+        }
+        buf[27] = 0x80; /* overlong E0, not the first lead */
+        case_all("dense overlong", buf, sizeof row - 1);
+        buf[1] = 0x80;
+        case_all("dense overlong first", buf, sizeof row - 1);
+    }
+
     /* CR/LF runs of every shape */
     for (int r = 1; r <= 6; r++) {                             /* bound: 6 run lengths */
         uint8_t buf[32];

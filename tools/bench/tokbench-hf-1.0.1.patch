@@ -1,0 +1,292 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 2ee6f2d..901540e 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -172,0 +173,5 @@ source = "git+https://github.com/huggingface/tokenizers?rev=76f57f25a39f139d92ae
++[[package]]
++name = "bitcannon"
++version = "0.1.1"
++source = "git+https://github.com/huggingface/tokenizers?rev=45b5067c34858d4e1f1fdf89cd2ee67dd6cea48a#45b5067c34858d4e1f1fdf89cd2ee67dd6cea48a"
++
+@@ -743 +748 @@ dependencies = [
+- "icu_normalizer 2.2.0",
++ "icu_normalizer 2.3.0",
+@@ -931 +936 @@ name = "icu_collections"
+-version = "2.2.0"
++version = "2.3.0"
+@@ -933 +938 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "2984d1cd16c883d7935b9e07e44071dca8d917fd52ecc02c04d5fa0b5a3f191c"
++checksum = "fa68d21081c4a05d5a901a1c62add574c77048b6a1c67be3b50ce0b60d4ca513"
+@@ -938 +943 @@ dependencies = [
+- "yoke 0.8.3",
++ "yoke 0.8.4",
+@@ -940 +945 @@ dependencies = [
+- "zerovec 0.11.6",
++ "zerovec 0.11.9",
+@@ -945 +950 @@ name = "icu_locale_core"
+-version = "2.2.0"
++version = "2.4.0"
+@@ -947 +952 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "92219b62b3e2b4d88ac5119f8904c10f8f61bf7e95b640d25ba3075e6cac2c29"
++checksum = "25d29b57c17c6528d0dc4c2141cfa2d08200465acb537a3909c8b9b8a4a984c0"
+@@ -951,3 +956,3 @@ dependencies = [
+- "tinystr 0.8.3",
+- "writeable 0.6.3",
+- "zerovec 0.11.6",
++ "tinystr 0.8.5",
++ "writeable 0.6.4",
++ "zerovec 0.11.9",
+@@ -1009 +1014 @@ name = "icu_normalizer"
+-version = "2.2.0"
++version = "2.3.0"
+@@ -1011 +1016 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "c56e5ee99d6e3d33bd91c5d85458b6005a22140021cc324cea84dd0e72cff3b4"
++checksum = "12f9cf5f235641ed274641dd81c3f28d870e276763d0797aeeab72317b1c646f"
+@@ -1013,4 +1018,4 @@ dependencies = [
+- "icu_collections 2.2.0",
+- "icu_normalizer_data 2.2.0",
+- "icu_properties 2.2.0",
+- "icu_provider 2.2.0",
++ "icu_collections 2.3.0",
++ "icu_normalizer_data 2.3.0",
++ "icu_properties 2.3.0",
++ "icu_provider 2.4.0",
+@@ -1021 +1026 @@ dependencies = [
+- "zerovec 0.11.6",
++ "zerovec 0.11.9",
+@@ -1032 +1037 @@ name = "icu_normalizer_data"
+-version = "2.2.0"
++version = "2.3.0"
+@@ -1034 +1039 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "da3be0ae77ea334f4da67c12f149704f19f81d1adf7c51cf482943e84a2bad38"
++checksum = "1563da1ed3e0b3bf3d74c9b85917ac9c56464d2f57242270c09c9e752f8021a0"
+@@ -1053 +1058 @@ name = "icu_properties"
+-version = "2.2.0"
++version = "2.3.0"
+@@ -1055 +1060 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "bee3b67d0ea5c2cca5003417989af8996f8604e34fb9ddf96208a033901e70de"
++checksum = "7e7ca276ad3145661a65914e6daf131ca5120cd3dcee8f8f3214b8875184a148"
+@@ -1057 +1062,2 @@ dependencies = [
+- "icu_collections 2.2.0",
++ "displaydoc",
++ "icu_collections 2.3.0",
+@@ -1059,2 +1065,2 @@ dependencies = [
+- "icu_properties_data 2.2.0",
+- "icu_provider 2.2.0",
++ "icu_properties_data 2.3.0",
++ "icu_provider 2.4.0",
+@@ -1062 +1068 @@ dependencies = [
+- "zerovec 0.11.6",
++ "zerovec 0.11.9",
+@@ -1073 +1079 @@ name = "icu_properties_data"
+-version = "2.2.0"
++version = "2.3.0"
+@@ -1075 +1081 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "8e2bbb201e0c04f7b4b3e14382af113e17ba4f63e2c9d2ee626b720cbce54a14"
++checksum = "e590f038c1464a96894fd6d10127e90a8be4509f56ff7ecef851b15cee0b7caa"
+@@ -1096 +1102 @@ name = "icu_provider"
+-version = "2.2.0"
++version = "2.4.0"
+@@ -1098 +1104 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "139c4cf31c8b5f33d7e199446eff9c1e02decfc2f0eec2c8d71f65befa45b421"
++checksum = "413099315636c588ee8f011190b329b971a09a8fae9d157e01dcae8379468514"
+@@ -1102,2 +1108,2 @@ dependencies = [
+- "writeable 0.6.3",
+- "yoke 0.8.3",
++ "writeable 0.6.4",
++ "yoke 0.8.4",
+@@ -1106 +1112 @@ dependencies = [
+- "zerovec 0.11.6",
++ "zerovec 0.11.9",
+@@ -1728 +1734 @@ dependencies = [
+- "zerovec 0.11.6",
++ "zerovec 0.11.9",
+@@ -2366,0 +2373,11 @@ dependencies = [
++[[package]]
++name = "synstructure"
++version = "0.14.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "901704edd0dfe137f1987838ee4f259e4e063c31371bdb423f7ae38ec6f77f02"
++dependencies = [
++ "proc-macro2",
++ "quote",
++ "syn 3.0.3",
++]
++
+@@ -2479 +2496 @@ name = "tinystr"
+-version = "0.8.3"
++version = "0.8.5"
+@@ -2481 +2498 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "c8323304221c2a851516f22236c5722a72eaa19749016521d6dff0824447d96d"
++checksum = "abc840c238154d58f9e86b2792261edfde565a17696e1cda1a449de27979801a"
+@@ -2484 +2501 @@ dependencies = [
+- "zerovec 0.11.6",
++ "zerovec 0.11.9",
+@@ -2517 +2534,11 @@ dependencies = [
+- "bitcannon",
++ "bitcannon 0.1.0-dev.2",
++ "serde_json",
++ "thiserror 2.0.19",
++]
++
++[[package]]
++name = "tk-convert"
++version = "0.1.1"
++source = "git+https://github.com/huggingface/tokenizers?rev=45b5067c34858d4e1f1fdf89cd2ee67dd6cea48a#45b5067c34858d4e1f1fdf89cd2ee67dd6cea48a"
++dependencies = [
++ "bitcannon 0.1.1",
+@@ -2528 +2555 @@ dependencies = [
+- "bitcannon",
++ "bitcannon 0.1.0-dev.2",
+@@ -2545,0 +2573,23 @@ dependencies = [
++[[package]]
++name = "tk-encode"
++version = "0.1.1"
++source = "git+https://github.com/huggingface/tokenizers?rev=45b5067c34858d4e1f1fdf89cd2ee67dd6cea48a#45b5067c34858d4e1f1fdf89cd2ee67dd6cea48a"
++dependencies = [
++ "ahash",
++ "bitcannon 0.1.1",
++ "dary_heap",
++ "icu_normalizer 2.3.0",
++ "icu_properties 2.3.0",
++ "log",
++ "memchr",
++ "ptr_hash",
++ "rand 0.10.2",
++ "rayon",
++ "spm_precompiled",
++ "thiserror 2.0.19",
++ "unicode-segmentation",
++ "unicode_categories",
++ "wide",
++ "yada",
++]
++
+@@ -2549,0 +2600,10 @@ source = "git+https://github.com/huggingface/tokenizers?rev=76f57f25a39f139d92ae
++dependencies = [
++ "bitcannon 0.1.0-dev.2",
++ "hifijson",
++ "tk-encode 0.1.0-dev.2",
++]
++
++[[package]]
++name = "tk-serialize"
++version = "0.1.1"
++source = "git+https://github.com/huggingface/tokenizers?rev=45b5067c34858d4e1f1fdf89cd2ee67dd6cea48a#45b5067c34858d4e1f1fdf89cd2ee67dd6cea48a"
+@@ -2552 +2612 @@ dependencies = [
+- "bitcannon",
++ "bitcannon 0.1.1",
+@@ -2554 +2614 @@ dependencies = [
+- "tk-encode",
++ "tk-encode 0.1.1",
+@@ -2566 +2626 @@ dependencies = [
+- "tk-encode",
++ "tk-encode 0.1.0-dev.2",
+@@ -2601,3 +2661,3 @@ dependencies = [
+- "tk-convert",
+- "tk-encode",
+- "tk-serialize",
++ "tk-convert 0.1.0-dev.2",
++ "tk-encode 0.1.0-dev.2",
++ "tk-serialize 0.1.0-dev.2",
+@@ -2688,3 +2748,3 @@ dependencies = [
+- "tk-convert",
+- "tk-encode",
+- "tk-serialize",
++ "tk-convert 0.1.1",
++ "tk-encode 0.1.1",
++ "tk-serialize 0.1.1",
+@@ -3036 +3096 @@ name = "writeable"
+-version = "0.6.3"
++version = "0.6.4"
+@@ -3038 +3098 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "1ffae5123b2d3fc086436f8834ae3ab053a283cfac8fe0a0b8eaae044768a4c4"
++checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
+@@ -3075 +3135 @@ name = "yoke"
+-version = "0.8.3"
++version = "0.8.4"
+@@ -3077 +3137 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "709fe23a0424b6a435d82152b1bd3fdfb0833487d5fa90d05d42762a9891fef5"
++checksum = "417ef3fcf6c300b7dbd25c85531a746931c02ad536f3cf4786ed1e88223340b3"
+@@ -3080 +3140 @@ dependencies = [
+- "yoke-derive 0.8.2",
++ "yoke-derive 0.8.4",
+@@ -3093 +3153 @@ dependencies = [
+- "synstructure",
++ "synstructure 0.13.2",
+@@ -3098 +3158 @@ name = "yoke-derive"
+-version = "0.8.2"
++version = "0.8.4"
+@@ -3100 +3160 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "de844c262c8848816172cef550288e7dc6c7b7814b4ee56b3e1553f275f1858e"
++checksum = "ec8ebde2db3681e8c9980cc27822030e68752690ddfa9473e739aeb4dbde6d71"
+@@ -3104,2 +3164,2 @@ dependencies = [
+- "syn 2.0.119",
+- "synstructure",
++ "syn 3.0.3",
++ "synstructure 0.14.0",
+@@ -3146 +3206 @@ dependencies = [
+- "synstructure",
++ "synstructure 0.13.2",
+@@ -3151 +3211 @@ name = "zerotrie"
+-version = "0.2.4"
++version = "0.2.5"
+@@ -3153 +3213 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "0f9152d31db0792fa83f70fb2f83148effb5c1f5b8c7686c3459e361d9bc20bf"
++checksum = "4ea269c3bd32f0a32c321907a2ae912ba6f4649bb0fc764a15627e99a7095a3f"
+@@ -3156 +3216 @@ dependencies = [
+- "yoke 0.8.3",
++ "yoke 0.8.4",
+@@ -3173 +3233 @@ name = "zerovec"
+-version = "0.11.6"
++version = "0.11.9"
+@@ -3175 +3235 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "90f911cbc359ab6af17377d242225f4d75119aec87ea711a880987b18cd7b239"
++checksum = "f58a2799cfe9a1670c7ea8edbd52ef8edb93cb37a7f83bf31ba9e35d9dae6a40"
+@@ -3177 +3237 @@ dependencies = [
+- "yoke 0.8.3",
++ "yoke 0.8.4",
+@@ -3179 +3239 @@ dependencies = [
+- "zerovec-derive 0.11.3",
++ "zerovec-derive 0.11.7",
+@@ -3195 +3255 @@ name = "zerovec-derive"
+-version = "0.11.3"
++version = "0.11.7"
+@@ -3197 +3257 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "625dc425cab0dca6dc3c3319506e6593dcb08a9f387ea3b284dbd52a92c40555"
++checksum = "c3743ddbf47738d929cd1ae2e199d40d0162979dfe31aef8ae646d2bf00bf97a"
+@@ -3201 +3261 @@ dependencies = [
+- "syn 2.0.119",
++ "syn 3.0.3",
+diff --git a/engines/pipeline/Cargo.toml b/engines/pipeline/Cargo.toml
+index 058e17e..d4f5262 100644
+--- a/engines/pipeline/Cargo.toml
++++ b/engines/pipeline/Cargo.toml
+@@ -25 +25 @@ serde_json.workspace = true
+-tk-encode = { git = "https://github.com/huggingface/tokenizers", rev = "76f57f25a39f139d92ae861db950b7830951e6d2", package = "tk-encode", default-features = false, features = [
++tk-encode = { git = "https://github.com/huggingface/tokenizers", rev = "45b5067c34858d4e1f1fdf89cd2ee67dd6cea48a", package = "tk-encode", default-features = false, features = [
+@@ -48 +48 @@ tk-encode = { git = "https://github.com/huggingface/tokenizers", rev = "76f57f25
+-tk-serialize = { git = "https://github.com/huggingface/tokenizers", rev = "76f57f25a39f139d92ae861db950b7830951e6d2", package = "tk-serialize", default-features = false, features = [
++tk-serialize = { git = "https://github.com/huggingface/tokenizers", rev = "45b5067c34858d4e1f1fdf89cd2ee67dd6cea48a", package = "tk-serialize", default-features = false, features = [
+@@ -63 +63 @@ tk-serialize = { git = "https://github.com/huggingface/tokenizers", rev = "76f57
+-tk-convert = { git = "https://github.com/huggingface/tokenizers", rev = "76f57f25a39f139d92ae861db950b7830951e6d2", package = "tk-convert" }
++tk-convert = { git = "https://github.com/huggingface/tokenizers", rev = "45b5067c34858d4e1f1fdf89cd2ee67dd6cea48a", package = "tk-convert" }
+diff --git a/engines/pipeline/src/lib.rs b/engines/pipeline/src/lib.rs
+index c0720f5..eff75dc 100644
+--- a/engines/pipeline/src/lib.rs
++++ b/engines/pipeline/src/lib.rs
+@@ -81 +81 @@ impl Engine for Adapter {
+-            version: "tk-encode 0.1.0-dev.2 (tokenizers main @ 76f57f25)",
++            version: "HF tokenizers v1.0.1 @ 45b5067c",
+@@ -84 +84 @@ impl Engine for Adapter {
+-            url: "https://github.com/huggingface/tokenizers/tree/76f57f25a39f139d92ae861db950b7830951e6d2",
++            url: "https://github.com/huggingface/tokenizers/tree/45b5067c34858d4e1f1fdf89cd2ee67dd6cea48a",
+@@ -109 +109 @@ impl Engine for Adapter {
+-        tk_encode::parallelism::set_num_threads(threads);
++        tk_encode::parallelism::set_max_threads(threads);
+@@ -118 +118 @@ impl Engine for Adapter {
+-                out.extend(encoding.ids().iter().map(|t| t.id()));
++                out.extend_from_slice(encoding.ids());
+@@ -136 +136 @@ impl Engine for Adapter {
+-        match self.tok.decode(ids, false) {
++        match self.tok.decode(ids, &tk_encode::pipeline::DecodeOptions::keep_specials()) {

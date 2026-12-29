@@ -259,6 +259,11 @@ classes with one 4-register tbl over the block's last bytes, and their slot mask
 pages of 4+ atoms a block; the rest take the loops. It pays where a script's letters share few pages (Cyrillic,
 Arabic, Devanagari, Greek, Hebrew); kana, symbols and hangul spread over many and stay in the loops.
 
+The cl100k and dsv3 NEON parts also handle dense E0/E1 blocks by looking up all four quarters of one
+256-entry stage2 row. They check the continuation mask and trim an incomplete last triple. The matching
+row supplies punctuation and letters for cl100k, and only plain letters for dsv3 (including folded marks).
+Other rows and classes go to the existing per-atom loop; malformed input takes the ordered fallback.
+
 Measured lessons (tests/k3/fuzz_k3.c and tests/k3/bench_k3.c take any tier by symbol, -DK3_O200K for o200k):
 ```
   - the parts once carried their own scalar pieces and a run mode (a long piece's run followed through windows
@@ -512,6 +517,14 @@ the two pairs a merge changes: (left neighbour, merged) and (merged, right neigh
 ```
 The asm tiers also export the merge loop alone, `toks_k6_merge_<tier>` (spm's model, spm_bpe.md 5.3): given u32
 symbols (2..128) enter the short path's records and round one as if every symbol were a premerged char's token.
+Both asm tiers emit the bytes of a complete two- or three-byte atom together if it has no premerge entry:
+no continuation can begin a premerge. NEON defers the linked records until a merge is needed. For raw bytes
+it can finish after one layer if selected pairs are disjoint, every losing edge is beaten by a selected
+neighbour in (priority, position) order, and the pair filter rules out every newly exposed adjacency. For
+two consecutive merges that includes both intermediate pairs as well as the final pair. The next global
+minimum must then be selected, and induction gives the same result as the ordered loop. If a test is
+inconclusive the unmodified keys and symbols feed the usual linked loop.
+
 The asm tiers: k6_avx2.S variants measured and rejected on tr9970x (Zen 5; tests/bpe/bench_x86.c, K6 over real-text
 pieces, time against the kept code): prefetching the buckets each pair's merge would probe next +1..14% (the lines
 hit already); branch-free MPROBE (tzcnt CF + cmov) and MID (cmov clamp) +3..9% in a same-run A/B (the hit branch
@@ -942,10 +955,29 @@ one-signed; first 0.83-1.02x (twice the scratches to fault in: kernel work a sib
 less than one core is not measured; the likely reason is the L3, sixteen scratches and llama 3's tables in the CCD's
 32 MiB where there were eight. gigatoken at 16 threads against 8 loses on the 16 MiB input and the documents (0.875x,
 0.894x).
-Long pieces (opt-in: TOKS_SCRATCH_CACHE_MIB, §7): every K6 call goes through `toks_k5_long_<tier>`(t, k6 args,
-a.lcache) (k5_long.c, one c file for every tier). lcache NULL (the default, or a fresh scratch: the driver
-passes it only to a warm one) is K6 itself. Else a piece of 5 bytes or more (shorter ones have at most 4 ids,
-the short cache's) is looked up in the long-piece cache (bpe.h toks_lcache): 64-byte buckets of 4 slots { hash,
+Long pieces: `toks_k5_long_<tier>`(t, k6 args, a.lcache) handles misses (k5_long.c, all tiers).
+With a live cache descriptor, K5 can solve runs of three-byte atoms, optionally after a single space. The last 128 bytes
+of the premerge directory have a bit for each (lead, middle) prefix. Block a prefix if any vocabulary token
+longer than two bytes contains it. If a token ends in continuation + lead, block all prefixes for that lead.
+Every substring of length at least three in the run either contains such a prefix or ends in continuation +
+lead. Thus, when all prefixes pass, no such token exists (including an ignore_merges whole-piece token),
+and no two-byte token can cross between atoms. Resolve the two competing byte pairs by priority, leftmost
+first. At the start, the space+lead pair wins if it beats lead+middle or if middle+tail beats lead+middle;
+the two outer pairs can then both merge. Any failed check restarts on the original piece.
+
+Otherwise a null lcache or fewer than 5 bytes goes directly to K6. Two layouts handle larger pieces:
+
+- Default byte-level BPE: an answer too large for a short way but at most 32 bytes and 16 ids can occupy an
+  aligned pair of buckets in the same 2 MiB. Both short key lengths in both buckets are 0xff, outside every
+  family's domain. A short fill replaces way zero, invalidating the pair. A hit requires both way-zero markers,
+  the scratch epoch, length, a bounded count and all key bytes. For lengths up to 15, use the short hash's
+  bucket pair and store a padded key. NEON checks 5..8-id hits directly on a short miss, counting them as
+  shared hits. For longer keys use the first, middle and last eight bytes to select a pair. To limit eviction
+  on low-repetition text, each K5 call stops after 16 misses plus eight per hit. Across calls `long_pos`
+  counts net shared misses (subtract six per hit, floor at zero). At 64 it switches to counting 32 rounds
+  without the shared cache, then resets. The short cache remains live. This trades a bounded reacquisition
+  delay on mixed streams for fewer probes and evictions on streams of distinct pieces.
+- Explicit TOKS_SCRATCH_CACHE_MIB, warm only (§7): a separate long-piece cache with 64-byte buckets of 4 slots { hash,
 len, arena offset, generation } in front of an append-only arena of entries { n, the piece's bytes, its ids },
 an entry of <= 64 bytes never straddling a line. A hit needs the slot's generation (the call's), hash and length
 equal and every byte of the piece equal to the stored copy (the piece is read in place, never copied for the
@@ -1093,8 +1125,8 @@ toks_scratch_bytes(ctx, max_len, flags) = 63 + 128 + 4 TOKS_CHUNK_PIECES + cache
   The 63 bytes are the alignment slack: a buffer of exactly that size holds every region at any alignment.
 ```
 the piece caches' size (TOKS_SCRATCH_CACHE_MIB): a memory budget, not a mode (identical outputs at every size).
-A fresh scratch (< TOKS_K5_WARM pieces since init) probes and fills only the short cache's first 2 MiB and no
-long cache, so a scratch bound per call runs as with the default; a warm one gets all of both. The sentencepiece
+Default byte-level BPE shares buckets from the first call (§6). With an explicit nonzero budget a fresh
+scratch (< TOKS_K5_WARM pieces since init) uses the first 2 MiB for short pieces only; a warm one gets both caches. The sentencepiece
 path runs no K5 and takes the whole caches region (short and long) as its word cache from the first call (its
 misses are model calls: spm_bpe.md §6.6); init marks whose the long region is (off_long 0: spm buckets) and a move
 between an spm context and a byte-level one is a first init. Measured end to end (tools/bench/e2e.c, 4 KiB chunks,

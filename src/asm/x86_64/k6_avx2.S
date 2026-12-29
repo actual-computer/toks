@@ -457,7 +457,7 @@ L(s_pm):
         add     rdx, r14
         mov     rdx, qword ptr [rdx + rdi*8]            /* the entry (0: none) */
         test    rdx, rdx
-        jz      47f
+        jz      L(raw_atom)
         lea     rdi, [rip + L(pmbits)]
         mov     eax, TOKS_PM_NEVER
         test    rcx, rcx
@@ -523,6 +523,28 @@ L(apm):                                                 /* ascii: a certified bi
         mov     word ptr [rdx + r8*2], 0x100            /* BYT[n] = a token */
         inc     r8
         add     rcx, 2
+        jmp     48f
+/* A complete atom without a premerge entry consists of a lead and 1..2
+ * continuation bytes. No continuation can start a premerge. */
+L(raw_atom):
+        mov     r14, qword ptr [r15 + TT_BYTE2ID]
+        lea     rdx, [rsi + r12*4]
+        movzx   eax, byte ptr [rbx + rcx]
+        movzx   edi, byte ptr [rbx + rcx + 1]
+        mov     word ptr [rdx + r8*2], ax
+        mov     word ptr [rdx + r8*2 + 2], di
+        mov     eax, dword ptr [r14 + rax*4]
+        mov     edi, dword ptr [r14 + rdi*4]
+        mov     dword ptr [rsi + r8*4], eax
+        mov     dword ptr [rsi + r8*4 + 4], edi
+        cmp     r11d, 3
+        jne     46f
+        movzx   eax, byte ptr [rbx + rcx + 2]
+        mov     word ptr [rdx + r8*2 + 4], ax
+        mov     eax, dword ptr [r14 + rax*4]
+        mov     dword ptr [rsi + r8*4 + 8], eax
+46:     add     r8, r11
+        add     rcx, r11
         jmp     48f
 47:
         movzx   eax, byte ptr [rbx + rcx]               /* a byte */

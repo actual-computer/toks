@@ -151,7 +151,7 @@ Definition (not counted): 75 toks_ctx "opaque; created by toks_load*, freed by t
 | SC5 | TESTED | 114 | "Wordpiece and unigram have no memo at any m" | test_api.c:319-321 (the formula), :624-626 (init) |
 | SC6 | TESTED | 114-115 | "a 0.2.0 binary's TOKS_SCRATCH_MEMO_MIB(m > 0) means what it did" | test_api.c:611-612 (raw 4: the same budget), :310 (raw 3: + 3 MiB) |
 | SC7 | TESTED | 117 | TOKS_SCRATCH_MEMO_SET "(alone: a budget of zero)" | test_api.c:617-618, :309 |
-| SC8 | TESTED | 118 | CACHE_MIB "0 = the default (2 MiB, short pieces only)" | test_api.c:585-586 (cache_mib 0, no long cache), :568-569 (a fresh scratch: the 2 MiB mask, no long cache) |
+| SC8 | TESTED | 118 | CACHE_MIB "0 = the default (2 MiB, shared buckets)" | test_api.c test_cache_mib (full mask, shared buckets from first call); test_bpe.c test_k5_long (collisions and eviction) |
 | SC9 | TESTED | 118-119 | "else a power of two 4..128 (anything else: TOKS_E_ARG)" | test_api.c:557 (1, 2, 3, 5, 6, 12, 129, 192, 255: -10), :561, :583 (8, 4 accepted), :549 (128's bytes); nightly python/tests/test_api.py:106-108 |
 | SC10 | TESTED | 119 | "n / 2 MiB for short pieces and n / 2 MiB for long ones" | test_api.c:564 (8: the long cache at + 4 MiB, work at + 12 MiB with the memo), :583-584 (4: at + 2 MiB) |
 | SC11 | TESTED | 119-120 | "A memory budget only: outputs are identical at every size" | test_state.inc:213 (every call of the warm, warm32, memo, mode and par cells against the cold ids); test_e2e.c:241 (:103-:175's hf checks again, through CACHE_MIB(4)) |

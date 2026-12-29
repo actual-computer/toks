@@ -62,7 +62,7 @@ uint64_t toks_k5_encode_c(const toks_tables *t, toks_k5_args *a)
                 continue;
             }
         }
-        toks_k6_args k6 = { text + ps, len, o, work, wbytes, 0u, 0u, 0u };
+        toks_k6_args k6 = { text + ps, len, o, work, wbytes, 0u, 0u, (uintptr_t)bucket - (uintptr_t)cache };
         uint64_t n = toks_k5_long_c(t, &k6, (toks_lcache *)a->lcache);   /* K6, or the long cache (k5_long.c) */
         misses += 1u;
         if (bucket != NULL && n <= 4u) {                   /* bucket != NULL: len <= 15, cache on */

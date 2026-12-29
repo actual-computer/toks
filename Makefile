@@ -153,6 +153,11 @@ all: lib $(TEST_BINS)
 lib: $(LIB) $(SHLIB) $(if $(IMG_SRC_C),$(IMG_LIB) $(IMG_SHLIB))
 img: $(IMG_LIB) $(IMG_SHLIB)
 
+# Manual only: downloads the pinned driver and inputs on first use. Not a test prerequisite.
+.PHONY: tokbench
+tokbench:
+	python3 tools/bench/tokbench.py $(TOKBENCH_ARGS)
+
 # size: SPEC T10's budgets (tools/size.sh): source lines per budget, code and generated-table bytes of this build
 size: $(OBJS) $(IMG_OBJS)
 	@tools/size.sh $(BUILD_DIR)

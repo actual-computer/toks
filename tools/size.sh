@@ -21,7 +21,9 @@ echo "size (SPEC T10; code lines, docs/design.md d18):"
 # c core cap: 14000 -> 14610 on 2026-12-19, for 0.4.1 (the tree is at 14605). The 605 lines bought: compiled
 # NEON + AVX2 paths for 24 families that ran on the generic engine (523), cl / clang-cl and the portable
 # configuration (89), five loader fixes (84). A cap rises only by what a measured change needs.
-row "c core (src/core, src/platform)" "$(lines src/core/* src/platform/*)" 14610 lines
+# 14610 -> 14721 for the shared wide cache and certified three-byte runs (#119).
+# Measured against HF 1.0.1 in docs/bench/tokbench-119.md. No change to the binary budgets.
+row "c core (src/core, src/platform)" "$(lines src/core/* src/platform/*)" 14721 lines
 row "toks_par (src/par)" "$(lines src/par/*)" 1500 lines
 for isa in arm64 x86_64; do
     row "asm $isa (src/asm/$isa)" "$(lines src/asm/$isa/*)" 5000 lines

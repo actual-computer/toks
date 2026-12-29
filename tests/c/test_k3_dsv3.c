@@ -348,6 +348,21 @@ int main(void)
     build_tables();
     check_classes();
 
+    /* Dense three-byte rows, interleaved digits and a second row. Every cut
+     * includes partial atoms and resumes across the SIMD block boundary. */
+    {
+        static const uint8_t text[] =
+            " \xe0\xa6\xac\xe0\xa6\xbe\xe0\xa6\x82\xe0\xa6\xb2\xe0\xa6\xbe \xe0\xa7\xa7"
+            " \xe0\xa4\x95\xe0\xa5\x80\xe0\xa6\x95\xe0\xa7\x87\xe0\xa6\xb0\xe0\xa6\x82"
+            " \xe1\x83\x90\xe1\x83\x91\xe1\x83\x92\xe1\x83\x93\xe1\x83\x94\xe1\x83\x95"
+            " \xe0\xa6\xac\xe0\xa6\xbe\xe0\xa6\x82\xe0\xa6\xb2\xe0\xa6\xbe \xe0\xa7\xa7!";
+        uint8_t buf[sizeof text];
+        memcpy(buf, text, sizeof text);
+        for (size_t n = 30; n < sizeof text; n++) { run_case("dense triples", buf, n, NULL, 0, 6); }
+        buf[25] = 0x80;
+        run_case("dense malformed", buf, sizeof text - 1u, NULL, 0, 6);
+    }
+
     /* the golden cases: hf 0.23.2's pieces for every rule and note of docs/templates/dsv3.md (hf = 1), the
      * python model's for ill-formed utf-8 (hf = 0); each also through the abi checker */
     for (size_t g = 0; g < sizeof GOLDEN / sizeof GOLDEN[0]; g++) {   /* bound: the table */

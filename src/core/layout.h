@@ -116,7 +116,7 @@
 
 /* rationale: docs/notes/c-core.md §layout.h.4 */
 #define TOKS_PM_STAGE1         1056         /* 32 two-byte leads + 16 x 64 (three-byte lead, b1) */
-#define TOKS_PM_HDR            4352         /* stage1's bytes rounded up to 64: the first block's offset */
+#define TOKS_PM_HDR            4352         /* stage1, then 16 u64 forbidden-prefix masks for K5 triples */
 #define TOKS_PM_BLOCK          512          /* 64 entries of 8 bytes */
 #define TOKS_PM_NEVER          21
 #define TOKS_PM_ALWAYS         63
@@ -258,7 +258,7 @@
 #define K6_WORK_BYTES          0x20   /* u64 >= TOKS_BPE_WORK_BYTES(len) */
 #define K6_N_OUT               0x28   /* u64 out */
 #define K6_MERGES              0x30   /* u64 out: merges applied (counter) */
-#define K6_RSV                 0x38
+#define K6_RSV                 0x38   /* K5 passes the short bucket byte offset for keys <= 15; unused by K6 */
 #define K6_SIZE                0x40
 
 #define K7_TEXT                0x00   /* K7, the spm scan (kernels.md §8): const uint8_t * the unit */
@@ -456,7 +456,7 @@ _Static_assert(sizeof(toks_k5_args) == K5_SIZE, "k5 args size");
 TOKS_LAYOUT_CHECK(toks_k6_args, piece, K6_PIECE); TOKS_LAYOUT_CHECK(toks_k6_args, len, K6_LEN);
 TOKS_LAYOUT_CHECK(toks_k6_args, out, K6_OUT);    TOKS_LAYOUT_CHECK(toks_k6_args, work, K6_WORK);
 TOKS_LAYOUT_CHECK(toks_k6_args, work_bytes, K6_WORK_BYTES); TOKS_LAYOUT_CHECK(toks_k6_args, n_out, K6_N_OUT);
-TOKS_LAYOUT_CHECK(toks_k6_args, merges, K6_MERGES);
+TOKS_LAYOUT_CHECK(toks_k6_args, merges, K6_MERGES);       TOKS_LAYOUT_CHECK(toks_k6_args, rsv, K6_RSV);
 _Static_assert(sizeof(toks_k6_args) == K6_SIZE, "k6 args size");
 TOKS_LAYOUT_CHECK(toks_k7_args, pos, K7_POS);    TOKS_LAYOUT_CHECK(toks_k7_args, prev, K7_PREV);
 TOKS_LAYOUT_CHECK(toks_k7_args, one, K7_ONE);    TOKS_LAYOUT_CHECK(toks_k7_args, flags, K7_FLAGS);

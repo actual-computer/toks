@@ -642,8 +642,8 @@ LBL(k6_done):
          * premerge table exists. KEY is NONE-filled for len; the byte init wrote KEY[0, i) only for bytes
          * before that lead, all below n - 1, so every one is rewritten. 1: the symbols into SYM (after the
          * records, 16 len): a char whose entry is set and whose neighbour bytes are not risky as its token,
-         * every other byte as byte2id. 2: the records from SYM. 3: KEY from a probe of every pair (round one
-         * has no byte pair table for tokens). Then the merge loop runs on n = x2 symbols. */
+         * every other byte as byte2id. 2: KEY for each pair. 3: build records only if a merge is needed
+         * and the single-layer byte path did not finish. Then the merge loop runs on n = x2 symbols. */
 LBL(s_pm):
         ldr     x9, [x0, #TT_PREMERGE]
         ADRP_ADD x12, SYM(toks_k6_neon_pmbits)  /* risk bit of the byte before [256], after [256] */
@@ -690,7 +690,7 @@ LBL(s_pm):
 3:      ldr     w11, [x9, x11, lsl #2]          /* the block's offset */
         add     x11, x9, x11
         ldr     x11, [x11, x14, lsl #3]         /* the entry (0: none) */
-        cbz     x11, 7f
+        cbz     x11, LBL(s_raw)
         mov     w6, #TOKS_PM_NEVER
         cbz     x15, 4f
         ldurb   w6, [x7, #-1]
@@ -713,6 +713,27 @@ LBL(s_pm):
         strh    w14, [x6, x16, lsl #1]          /* BYT[n] = a char's token */
         add     x16, x16, #1
         add     x15, x15, x1
+        b       8f
+        /* Structurally valid sequence with no premerge entry: continuation bytes
+         * cannot themselves start either kind of premerge. Emit the whole sequence. */
+LBL(s_raw):
+        add     x6, x17, x2, lsl #2
+        add     x6, x6, x16, lsl #1
+        add     x11, x17, x16, lsl #2
+        ldrb    w8, [x7, #1]
+        strh    w5, [x6]
+        strh    w8, [x6, #2]
+        ldr     w5, [x13, x5, lsl #2]
+        ldr     w8, [x13, x8, lsl #2]
+        stp     w5, w8, [x11]
+        cmp     x1, #3
+        b.ne    6f
+        ldrb    w5, [x7, #2]
+        strh    w5, [x6, #4]
+        ldr     w5, [x13, x5, lsl #2]
+        str     w5, [x11, #8]
+6:      add     x15, x15, x1
+        add     x16, x16, x1
         b       8f
 40:     cmp     w5, #0x80                       /* ascii: a certified bigram, else the byte */
         b.hs    7f
@@ -757,26 +778,9 @@ LBL(s_pm):
         add     x15, x15, #1
 8:      cmp     x15, x2
         b.lo    1b
+        cmp     x16, x2                         /* no premerge: get priorities from the original bytes */
+        b.eq    LBL(s_bytes)
 LBL(s_recs):                                    /* toks_k6_merge_neon enters here */
-        mov     x15, #0                         /* the records */
-        mov     w6, #0
-        mov     x7, x3
-        sub     x8, x16, #1
-9:      ldr     w5, [x17, x15, lsl #2]          /* ID */
-        add     w14, w15, #1
-        mov     w11, #0
-        cmp     x15, x8
-        b.hs    10f
-        ldr     w11, [x17, x14, lsl #2]         /* NID */
-10:     sub     w1, w15, #1
-        orr     w14, w14, w1, lsl #16           /* NXT = k + 1, PRV = k - 1 (0xFFFF at 0) */
-        stp     w5, w11, [x7]
-        stp     w6, w14, [x7, #8]
-        mov     w6, w5
-        add     x7, x7, #16
-        add     x15, x15, #1
-        cmp     x15, x16
-        b.lo    9b
         fmov    x0, d30
         ldr     x10, [x0, #TT_BYTEPAIR]
         ldr     x12, [x0, #TT_PAIRF]
@@ -811,8 +815,130 @@ LBL(s_recs):                                    /* toks_k6_merge_neon enters her
 12:     mov     x2, x16                         /* the merge loop counts symbols */
         add     x10, x2, #15
         lsr     x10, x10, #4
+        mov     x6, x17
         SCAN    11
+        mov     x17, x6
+        cmn     w11, #1
+        b.eq    LBL(s_copy)
+LBL(s_link):
+        mov     x15, #0                         /* the records */
+        mov     w6, #0
+        mov     x12, x3
+        sub     x13, x2, #1
+9:      ldr     w0, [x17, x15, lsl #2]          /* ID */
+        add     w14, w15, #1
+        mov     w16, #0
+        cmp     x15, x13
+        b.hs    10f
+        ldr     w16, [x17, x14, lsl #2]         /* NID */
+10:     sub     w1, w15, #1
+        orr     w14, w14, w1, lsl #16           /* NXT = k + 1, PRV = k - 1 (0xFFFF at 0) */
+        stp     w0, w16, [x12]
+        stp     w6, w14, [x12, #8]
+        mov     w6, w0
+        add     x12, x12, #16
+        add     x15, x15, #1
+        cmp     x15, x2
+        b.lo    9b
         b       LBL(s_loop)
+
+LBL(s_copy):
+        fmov    x1, d31
+        ldr     x12, [x1, #K6_OUT]
+        mov     x13, #0
+1:      ldr     w0, [x17, x13, lsl #2]
+        str     w0, [x12, x13, lsl #2]
+        add     x13, x13, #1
+        cmp     x13, x2
+        b.lo    1b
+        b       LBL(k6_done)
+
+LBL(s_bytes):
+        fmov    x0, d30
+        ldr     x13, [x0, #TT_BYTEPAIR]
+        ldr     x12, [x0, #TT_PAIRF]
+        fmov    d27, x12
+        MERGE_PARAMS
+        mov     x15, #0
+        sub     x16, x2, #1
+        mov     w11, #-1
+        cbz     x16, LBL(s_copy)
+1:      ldrh    w1, [x10, x15]
+        rev16   w1, w1
+        ldr     w1, [x13, x1, lsl #2]
+        orr     w12, w15, w1, lsl #10
+        cmn     w1, #1
+        csinv   w12, w12, wzr, ne
+        str     w12, [x4, x15, lsl #2]
+        cmp     w12, w11
+        csel    w11, w12, w11, lo
+        add     x15, x15, #1
+        cmp     x15, x16
+        b.lo    1b
+        cmn     w11, #1
+        b.eq    LBL(s_copy)
+        ldrb    w0, [x10, #1]
+        add     x10, x2, #15
+        lsr     x10, x10, #4
+        tbz     w0, #7, LBL(s_link)
+        cmp     x2, #8
+        b.lo    LBL(s_link)
+
+        /* Try a single layer of disjoint merges. A losing edge must be beaten by a selected
+         * neighbour. Check every new adjacency against the filter, including BOTH possible
+         * intermediate edges between consecutive merges. Thus no new merge can intervene,
+         * irrespective of rank order. Any uncertainty: keep KEY and SYM and link normally. */
+        fmov    x1, d31
+        ldr     x6, [x1, #K6_OUT]
+        mov     x13, #0                         /* output count */
+        mov     x12, #0                         /* symbol index */
+LBL(flat_next):
+        add     x0, x4, x12, lsl #2
+        ldr     w14, [x0]
+        cmn     w14, #1
+        b.eq    LBL(flat_one)
+        ldr     w1, [x0, #4]
+        cmp     w14, w1
+        b.lo    LBL(flat_pair)
+        ldr     w15, [x0, #8]                   /* i+1 merges, so i+2 exists */
+        cmp     w1, w15
+        b.hs    LBL(s_link)
+LBL(flat_one):
+        ldr     w16, [x17, x12, lsl #2]
+        str     w16, [x6, x13, lsl #2]
+        add     x12, x12, #1
+        add     x13, x13, #1
+        cmp     x12, x2
+        b.lo    LBL(flat_next)
+        b       LBL(flat_done)
+LBL(flat_pair):
+        lsr     w14, w14, #10
+        cbz     x9, 1f
+        ldr     w14, [x9, x14, lsl #2]
+1:      cbz     x12, 3f
+        orr     x0, x14, x16, lsl #21           /* previous output + merged */
+        PFILT   0, 1, 15, 16, 2f
+        b       LBL(s_link)
+2:      sub     x0, x12, #1
+        ldr     w0, [x17, x0, lsl #2]
+        orr     x0, x14, x0, lsl #21            /* previous input + merged */
+        PFILT   0, 1, 15, 16, 3f
+        b       LBL(s_link)
+3:      add     x12, x12, #2
+        str     w14, [x6, x13, lsl #2]
+        add     x13, x13, #1
+        cmp     x12, x2
+        b.hs    LBL(flat_done)
+        ldr     w0, [x17, x12, lsl #2]
+        orr     x0, x0, x14, lsl #21            /* merged + next input */
+        PFILT   0, 1, 15, 16, 4f
+        b       LBL(s_link)
+4:      mov     w16, w14
+        b       LBL(flat_next)
+
+LBL(flat_done):
+        fmov    x1, d31
+        b       LBL(k6_done)
 
         /* ---- long: x4 heap, x3 records {ID, NXT, PRV, KEY}, x10 heap entries */
 LBL(k6_long):

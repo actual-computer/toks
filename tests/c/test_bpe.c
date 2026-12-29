@@ -918,7 +918,66 @@ static void test_k5_long(void)
     n = run_k5(&M, text, len, ends, 6, 0, out, len + 4, cache, 3, WORK, TOKS_BPE_WORK_BYTES(21), ctr);
     CHECK(same_ids(out, n, want, nw), "k5 long cache, small arena: ids");
     CHECK(lc.gen > 7u, "long cache, small arena: gen %" PRIu64 " never moved", lc.gen);
+    /* A single shared pair forces collisions. Exercise each id copy boundary,
+     * a different key, a short fill in either line, and a new scratch epoch. */
+    memset(cache, 0, sizeof cache);
+    toks_lcache pair = { cache, NULL, 1, 0, 0, K5TAG, 0, 0 };
+    K5LC = &pair;
+    for (uint32_t l = 5; l <= 17; l++) {
+        memset(text, 'x', l);
+        for (int pass = 0; pass < 6; pass++) {
+            if (pass == 2) { text[1] = 'y'; }         /* same slot, different key */
+            if (pass == 3 || pass == 4) { cache[15 + 64 * (pass - 3)] = 2u; }
+            if (pass == 5) { pair.gen++; }
+            uint64_t before = pair.hits;
+            pair.misses = 0u;
+            nw = ref_bpe(&M, text, l, want);
+            n = run_k5(&M, text, l, &l, 1, 0, out, l + 4u, cache, 1, WORK, TOKS_BPE_WORK_BYTES(21), ctr);
+            CHECK(same_ids(out, n, want, nw) && pair.hits - before == (uint64_t)(pass == 1 && l <= 16u),
+                  "shared K5: %u bytes, pass %d", l, pass);
+        }
+    }
     K5LC = NULL;
+}
+
+/* All six orderings of space/lead, lead/middle, middle/tail and every
+ * subset of those pairs. Change the last triple to exercise late fallback. */
+static void test_triples(void)
+{
+    static const char *left[] = { " ", "\xe1", "\x83" }, *right[] = { "\xe1", "\x83", "\x90" };
+    static const uint8_t order[][3] = {{0,1,2},{0,2,1},{1,0,2},{1,2,0},{2,0,1},{2,1,0}};
+    for (unsigned mode = 0; mode < 4; mode++) {
+        for (unsigned k = 0; k < 6; k++) {
+            for (unsigned mask = 0; mask < 8; mask++) {
+                m_reset(&M);
+                m_add_bytes(&M);
+                m_add(&M, "\xc3\xa9", 2); m_merge(&M, "\xc3", "\xa9");    /* build the premerge table */
+                m_add(&M, " \xe1", 2); m_add(&M, "\xe1\x83", 2); m_add(&M, "\x83\x90", 2);
+                if (mode == 1) { m_add(&M, "\x90\xe1", 2); m_merge(&M, "\x90", "\xe1"); }
+                for (unsigned j = 0; j < 3; j++) {
+                    unsigned ix = order[k][j];
+                    if (mask & (1u << ix)) { m_merge(&M, left[ix], right[ix]); }
+                }
+                uint8_t text[] = " \xe1\x83\x90\xe1\x83\x90\xe1\x83\x90\xe1\x83\x90\xe1\x83\x90\xe1\x83\x90";
+                if (mode == 2) { M.ignore_merges = 1; m_add(&M, text + 1, 18); }
+                if (mode == 3) { text[17] = 0x84; m_add(&M, "\xe1\x84", 2); m_merge(&M, "\xe1", "\x84");
+                                 m_add(&M, "\xe1\x84\x90", 3); m_merge(&M, "\xe1\x84", "\x90"); }
+                if (m_build(&M) != 0) { return; }
+                for (unsigned skip = 0; skip < 2; skip++) {
+                    uint32_t len = 19u - skip, out[24], want[24];
+                    uint64_t ctr[3], nw = ref_bpe(&M, text + skip, len, want);
+                    _Alignas(64) uint8_t cache[128] = {0};
+                    toks_lcache pair = { cache, NULL, 1, 0, 0, K5TAG, 0, 0 };
+                    K5LC = &pair;
+                    uint64_t n = run_k5(&M, text + skip, len, &len, 1, 0, out, len + 4u, cache, 1, WORK,
+                                        TOKS_BPE_WORK_BYTES(19), ctr);
+                    K5LC = NULL;
+                    CHECK(same_ids(out, n, want, nw) && pair.misses == (uint64_t)(mode != 0),
+                          "triples mode %u order %u mask %u skip %u", mode, k, mask, skip);
+                }
+            }
+        }
+    }
 }
 
 /* the cache tag (layout.h, kernels.md §7): an entry answers only under the tag it was filled with. One bucket:
@@ -1459,6 +1518,7 @@ int main(void)
     test_k5_cache();
     test_k5_tags();
     test_k5_long();
+    test_triples();
     test_key_in_place();
     test_long_piece();
     test_runs();

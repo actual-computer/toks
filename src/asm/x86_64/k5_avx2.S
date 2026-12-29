@@ -296,6 +296,8 @@ L(shit):                                                /* rdx: the static entry
 
 L(k6):                                                  /* rax the cache line, xmm0 the key (len <= 15) */
         mov     qword ptr [rsp + S_BKT], rax
+        sub     rax, rbp
+        mov     qword ptr [rsp + S_K6 + K6_RSV], rax
         vmovdqu xmmword ptr [rsp + S_KEY], xmm0
         mov     ecx, dword ptr [r13]
         sub     rcx, rbx                                /* len */
