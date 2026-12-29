@@ -1580,7 +1580,7 @@ L(blk_na):
         fmov    w1, s29
         cmp     w1, #8
         b.lo    L(na_sparse)
-#if !K3_O200K && !K3_DSC
+#if (!K3_O200K && !K3_DSC) || K3_DSV3
         cmp     w1, #30                         /* ten triples; the first high byte has a byte after it */
         b.lo    L(mixed)
         TZ      x10, x0
@@ -2076,7 +2076,7 @@ L(atom_bad):
 #if !K3_DSC
 L(pages):                                       /* the page pass, out of line */
         PAGES
-#if !K3_O200K
+#if !K3_O200K || K3_DSV3
 /* Dense 3-byte blocks starting with E0/E1: look up one full stage2 row. At each last byte,
  * form cp >> 8 for the row match and cp & 255 for the four 64-byte table lookups. */
 .macro ROW_INDEX d, i, a, b
@@ -2158,6 +2158,25 @@ L(page3):                                       /* w15: first high byte and its 
         ROW_NEXT
         ROW_NEXT
         ROW_NEXT
+#if K3_DSV3
+        /* Only base L maps straight to S_AB. The slot loop handles all other atoms. */
+        movi    v25.16b, #TOKS_C_L
+        cmeq    v26.16b, v20.16b, v25.16b
+        cmeq    v27.16b, v21.16b, v25.16b
+        cmeq    v28.16b, v22.16b, v25.16b
+        cmeq    v29.16b, v23.16b, v25.16b
+        MM      x11, 26, 27, 28, 29
+        and     x9, x9, x11
+        lsr     x9, x9, x3
+        and     x9, x8, x9, lsr #2
+        bic     x8, x8, x9
+        lsl     x2, x9, #3
+        sub     x2, x2, x9
+        str     x2, SLOT(S_AB)
+        ADRP_ADD x0, SYM(k3o2_slot)
+        LOAD_CODE
+        b       L(o2f3s)
+#else
         /* As in CLASS_CP, ignore bits 3..5. Leave other rows (including any overlong
          * E0), FOLD_S, HAN and bases other than P/L to the regular 3-byte loop. */
         movi    v25.16b, #0xc6
@@ -2179,6 +2198,7 @@ L(page3):                                       /* w15: first high byte and its 
         and     x2, x9, x11, lsr #2
         LOAD_CODE
         b       L(f3_start)
+#endif
 #endif
 #endif
 ENDFUNC K3_FN

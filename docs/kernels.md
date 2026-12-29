@@ -259,6 +259,11 @@ classes with one 4-register tbl over the block's last bytes, and their slot mask
 pages of 4+ atoms a block; the rest take the loops. It pays where a script's letters share few pages (Cyrillic,
 Arabic, Devanagari, Greek, Hebrew); kana, symbols and hangul spread over many and stay in the loops.
 
+The cl100k and dsv3 NEON parts also handle dense E0/E1 blocks by looking up all four quarters of one
+256-entry stage2 row. They check the continuation mask and trim an incomplete last triple. The matching
+row supplies punctuation and letters for cl100k, and only plain letters for dsv3 (including folded marks).
+Other rows and classes go to the existing per-atom loop; malformed input takes the ordered fallback.
+
 Measured lessons (tests/k3/fuzz_k3.c and tests/k3/bench_k3.c take any tier by symbol, -DK3_O200K for o200k):
 ```
   - the parts once carried their own scalar pieces and a run mode (a long piece's run followed through windows
@@ -512,6 +517,14 @@ the two pairs a merge changes: (left neighbour, merged) and (merged, right neigh
 ```
 The asm tiers also export the merge loop alone, `toks_k6_merge_<tier>` (spm's model, spm_bpe.md 5.3): given u32
 symbols (2..128) enter the short path's records and round one as if every symbol were a premerged char's token.
+Both asm tiers emit the bytes of a complete two- or three-byte atom together if it has no premerge entry:
+no continuation can begin a premerge. NEON defers the linked records until a merge is needed. For raw bytes
+it can finish after one layer if selected pairs are disjoint, every losing edge is beaten by a selected
+neighbour in (priority, position) order, and the pair filter rules out every newly exposed adjacency. For
+two consecutive merges that includes both intermediate pairs as well as the final pair. The next global
+minimum must then be selected, and induction gives the same result as the ordered loop. If a test is
+inconclusive the unmodified keys and symbols feed the usual linked loop.
+
 The asm tiers: k6_avx2.S variants measured and rejected on tr9970x (Zen 5; tests/bpe/bench_x86.c, K6 over real-text
 pieces, time against the kept code): prefetching the buckets each pair's merge would probe next +1..14% (the lines
 hit already); branch-free MPROBE (tzcnt CF + cmov) and MID (cmov clamp) +3..9% in a same-run A/B (the hit branch
