@@ -274,7 +274,7 @@ static int64_t fill_geo(const toks_img_ctx *ctx, uint32_t sw, uint32_t sh,
         !mul_u64_ok(px_count, 3ull, &rgb_bytes)) {
         return TOKS_IMG_E_LIMIT;
     }
-    if (ctx->family == TOKS_IMG_FAMILY_NAVIT && ctx->fixed_tokens != 0u) {
+    if (ctx->fixed_tokens != 0u) {
         n_tokens = (uint64_t)ctx->fixed_tokens;
     }
 

@@ -1,0 +1,26 @@
+{
+  "chat_template": [
+    {
+      "name": "other",
+      "template": "wrong"
+    },
+    {
+      "name": "default",
+      "template": "{{ bos_token }}{% if tools %}{{ tools[0].function.name }}{% endif %}{% for part in messages[0].content %}{% if part.type == 'image' %}{{ vision_bos_token }}{{ image_token }}{{ vision_eos_token }}{% else %}{{ part.text }}{% endif %}{% endfor %}{{ eos_token }}"
+    }
+  ],
+  "bos_token": {
+    "content": "<s>"
+  },
+  "extra_special_tokens": {
+    "vision_bos_token": "<|vision_start|>",
+    "image_token": "<|image_pad|>",
+    "vision_eos_token": "<|vision_end|>"
+  },
+  "additional_special_tokens": [
+    "foo",
+    {
+      "content": "bar"
+    }
+  ]
+}

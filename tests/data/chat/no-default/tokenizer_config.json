@@ -1,0 +1,9 @@
+{
+  "chat_template": [
+    {
+      "name": "tools",
+      "template": "wrong"
+    }
+  ],
+  "bos_token": "B"
+}

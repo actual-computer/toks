@@ -135,6 +135,18 @@ IMG_OBJS     := $(patsubst %.c,$(BUILD_DIR)/img_obj/%.o,$(IMG_SRC_C))
 IMG_TEST_BIN := $(BUILD_DIR)/tests/test_img
 IMG_PNGF_BIN := $(BUILD_DIR)/tests/test_png_fast
 
+# libtoks_chat (experimental): chat templates. Its own objects in $(BUILD_DIR)/chat_obj/, not in `lib` (nor the
+# release artifacts) until its abi settles; `make chat` builds the archive and tools/chat/chat_run (parity / timing
+# driver: tools/bench/chat_parity.py). Its test, tests/chat/test_chat.c, is one of make test's binaries; `make
+# test-chat` runs it alone and `make chat-asan` builds and runs it under address + undefined-behavior sanitizers.
+CHAT_LIB      := $(BUILD_DIR)/libtoks_chat.a
+CHAT_CPPFLAGS := -Iinclude -Isrc/chat
+CHAT_SRC_C    := $(wildcard src/chat/*.c)
+CHAT_OBJS     := $(patsubst %.c,$(BUILD_DIR)/chat_obj/%.o,$(CHAT_SRC_C))
+CHAT_RUN      := $(BUILD_DIR)/chat_run
+CHAT_TEST     := $(BUILD_DIR)/tests/test_chat
+CHAT_SAN      := -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer
+
 # the abi checker is asm that calls asm: a portable build has neither (guard.c's toks_abicheck_call is then a plain call)
 TEST_COMMON := tests/common/guard.c $(if $(ASM_ISA),tests/common/abicheck_$(ASM_ISA).S)
 TEST_SRCS   := $(wildcard tests/c/*.c)
@@ -145,13 +157,16 @@ BPE_TIERS   := $(sort $(patsubst k5_%,%,$(patsubst k6_%,%,$(basename $(filter k5
 BPE_BINS    := $(BPE_TIERS:%=$(BUILD_DIR)/tests/test_bpe_%)
 TEST_BINS   += $(BPE_BINS)
 ifneq ($(IMG_SRC_C),)
-  TEST_BINS += $(IMG_TEST_BIN) $(IMG_PNGF_BIN)
+  CHAT_IMG_TEST := $(BUILD_DIR)/tests/test_chat_images
+  TEST_BINS += $(IMG_TEST_BIN) $(IMG_PNGF_BIN) $(CHAT_IMG_TEST)
 endif
+TEST_BINS   += $(CHAT_TEST)
 
-.PHONY: all lib img test test-img test-guard guard-run asm asmcheck cmake-sync size fuzz proof clean
+.PHONY: all lib img chat test test-img test-chat chat-asan test-guard guard-run asm asmcheck cmake-sync size fuzz proof clean
 all: lib $(TEST_BINS)
 lib: $(LIB) $(SHLIB) $(if $(IMG_SRC_C),$(IMG_LIB) $(IMG_SHLIB))
 img: $(IMG_LIB) $(IMG_SHLIB)
+chat: $(CHAT_LIB) $(CHAT_RUN)
 
 # Manual only: downloads the pinned driver and inputs on first use. Not a test prerequisite.
 .PHONY: tokbench
@@ -201,6 +216,51 @@ $(IMG_LIB): $(IMG_OBJS)
 	@mkdir -p $(dir $@)
 	rm -f $@
 	$(AR) rcs $@ $(IMG_OBJS)
+
+$(BUILD_DIR)/chat_obj/%.o: %.c Makefile
+	@mkdir -p $(dir $@)
+	$(CC) $(TFLAGS) $(IMG_CSTRICT) $(PIC) $(HARDEN) -fvisibility=hidden $(CHAT_CPPFLAGS) -MMD -MP -c $< -o $@
+
+$(CHAT_LIB): $(CHAT_OBJS)
+	@mkdir -p $(dir $@)
+	rm -f $@
+	$(AR) rcs $@ $(CHAT_OBJS)
+
+$(CHAT_RUN): tools/chat/chat_run.c $(CHAT_LIB) $(LIB)
+	$(CC) $(TFLAGS) $(IMG_CSTRICT) $(HARDEN) $(CHAT_CPPFLAGS) -o $@ $< $(CHAT_LIB) $(LIB) -lm $(PAR_LIBS)
+
+# a guard build's libtoks calls tests/common/guard.c (test-guard), so the guard build of test_chat links it as the others do
+CHAT_TEST_SRC := tests/chat/test_chat.c tests/chat/test_markers.c
+$(CHAT_TEST): $(CHAT_TEST_SRC) $(CHAT_LIB) $(LIB) $(if $(GUARD),tests/common/guard.c)
+	@mkdir -p $(dir $@)
+	$(CC) $(TFLAGS) $(CTEST) $(HARDEN) $(CHAT_CPPFLAGS) $(if $(GUARD),$(CPPFLAGS) -Itests/common) -o $@ $(CHAT_TEST_SRC) \
+	    $(if $(GUARD),tests/common/guard.c) $(CHAT_LIB) $(LIB) -lm $(PAR_LIBS)
+
+ifneq ($(CHAT_IMG_TEST),)
+$(CHAT_IMG_TEST): tests/chat/test_images.c include/toks_chat_img.h $(CHAT_LIB) $(LIB) $(IMG_LIB) $(if $(GUARD),tests/common/guard.c)
+	@mkdir -p $(@D)
+	$(CC) $(TFLAGS) $(CTEST) $(HARDEN) $(CHAT_CPPFLAGS) $(if $(GUARD),$(CPPFLAGS) -Itests/common) -o $@ $< \
+	    $(if $(GUARD),tests/common/guard.c) $(CHAT_LIB) $(LIB) $(IMG_LIB) $(IMG_LIBS) $(PAR_LIBS)
+endif
+
+test-chat: $(CHAT_TEST) $(CHAT_IMG_TEST)
+	$(CHAT_TEST)
+	$(CHAT_IMG_TEST)
+
+# chat-asan: the library's sources and test_chat in one sanitized binary (its own directory: nothing shared with the
+# release objects), run over the whole suite; then chat_run sanitized too, for tools/bench's parity scripts
+chat-asan: $(LIB) $(if $(IMG_SRC_C),$(IMG_LIB))
+	@mkdir -p $(BUILD_DIR)/chat_asan
+	$(CC) $(TFLAGS) -std=c17 -fno-strict-aliasing -fwrapv -Wall -Wextra -Werror $(CHAT_SAN) $(CHAT_CPPFLAGS) \
+	    -o $(BUILD_DIR)/chat_asan/test_chat $(CHAT_TEST_SRC) $(CHAT_SRC_C) $(LIB) -lm $(PAR_LIBS)
+	$(CC) $(TFLAGS) -std=c17 -fno-strict-aliasing -fwrapv -Wall -Wextra -Werror $(CHAT_SAN) $(CHAT_CPPFLAGS) \
+	    -o $(BUILD_DIR)/chat_asan/chat_run tools/chat/chat_run.c $(CHAT_SRC_C) $(LIB) -lm $(PAR_LIBS)
+	$(BUILD_DIR)/chat_asan/test_chat
+ifneq ($(CHAT_IMG_TEST),)
+	$(CC) $(TFLAGS) $(CTEST) $(CHAT_SAN) $(CHAT_CPPFLAGS) -o $(BUILD_DIR)/chat_asan/test_chat_images \
+	    tests/chat/test_images.c $(CHAT_SRC_C) $(LIB) $(IMG_LIB) $(IMG_LIBS) $(PAR_LIBS)
+	$(BUILD_DIR)/chat_asan/test_chat_images
+endif
 
 $(IMG_SHLIB): $(IMG_OBJS)
 	$(CC) $(TFLAGS) $(SHFLAGS) $(HARDEN) -o $@ $(IMG_OBJS) $(IMG_LIBS)
@@ -312,4 +372,4 @@ asmcheck: $(ASMCHECK) $(OBJS)
 clean:
 	rm -rf build
 
--include $(OBJS:.o=.d) $(IMG_OBJS:.o=.d) $(ASMCHECK:.o=.d)
+-include $(OBJS:.o=.d) $(IMG_OBJS:.o=.d) $(CHAT_OBJS:.o=.d) $(ASMCHECK:.o=.d)

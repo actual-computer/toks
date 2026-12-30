@@ -13,6 +13,7 @@ if not "%TOKS_TESTS_DIR%"=="" set B=%TOKS_TESTS_DIR%
 set FAIL=0
 echo TOKS_TOKENIZER_CACHE=%TOKS_TOKENIZER_CACHE%
 for %%t in (tests\c\*.c) do call :run %%~nt
+if "%TOKS_TESTS_DIR%"=="" call :run test_chat
 call :run test_e2e_dll
 for %%t in (test_img test_png_fast) do (
   if exist %B%\%%t.exe call :run %%t

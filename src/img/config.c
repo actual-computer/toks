@@ -917,6 +917,13 @@ static int64_t dispatch_image_cfg(const jdoc *doc, uint32_t cfg, toks_img_ctx *c
         rc = parse_gemma4_cfg(doc, cfg, ctx, why);
     } else if (is_fixed || (sz_idx != JSON_NO_IDX && doc->nodes[sz_idx].type != JT_NULL)) {
         rc = parse_fixed_cfg(doc, cfg, type_idx, ctx, why);
+        /* Gemma3Processor pools the vision grid into a fixed-length prompt per image. The sequence
+         * length can be a processor setting beside the nested image_processor, not a resize setting. */
+        if (!rc && has_ipt && (jstr_eq(doc, io, il, "Gemma3ImageProcessor") ||
+                               jstr_eq(doc, io, il, "Gemma3ImageProcessorFast"))) {
+            uint32_t owner = jobj_get(doc, doc->root, "image_seq_length") != JSON_NO_IDX ? doc->root : cfg;
+            rc = jnode_opt_u32(doc, owner, "image_seq_length", 1u, UINT32_MAX, 256u, &ctx->fixed_tokens, why);
+        }
     } else {
         return err_why(why, TOKS_IMG_E_UNSUPPORTED, "unsupported image processor config");
     }
