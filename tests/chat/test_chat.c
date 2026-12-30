@@ -84,6 +84,34 @@ static void expect_code(const char *tmpl, const char *req, int64_t want)
 }
 
 /* ---- regressions ---- */
+static void checkpoint(void)
+{
+    toks_chat *c = NULL;
+    toks_chat_err err;
+    const char *dir = "tests/data/chat/no-default";
+    CHECK(toks_chat_load(&c, dir, NULL, &err) == TOKS_E_UNSUPPORTED && !c && strstr(err.msg, "default"),
+          "missing default: %s", err.msg);
+    CHECK(toks_chat_load(&c, "tests/data/chat/ambiguous", NULL, NULL) == TOKS_E_UNSUPPORTED && !c,
+          "duplicate default");
+    CHECK(!toks_chat_load(&c, dir, "{{ bos_token }}", &err), "override: %s", err.msg);
+    uint8_t out[16];
+    CHECK(toks_chat_render(c, "{}", 2, NULL, out, sizeof out, NULL) == 1 && out[0] == 'B', "inherited bos");
+    toks_chat_images im = {0};
+    toks_chat_opts opts = {0, 0, &im};
+    CHECK(toks_chat_render(c, "{}", 2, &opts, NULL, 0, &err) == TOKS_E_UNSUPPORTED && err.msg[0],
+          "no image metadata");
+    toks_chat_free(c);
+    const char *tmpl = "{{ bos_token }}{{ additional_special_tokens[1] }}{{ eos_token }}";
+    CHECK(!toks_chat_load(&c, "tests/data/chat/checkpoint", tmpl, &err), "specials: %s", err.msg);
+    for (int i = 0; i < 2; i++) {
+        const char *req = i ? "{}" : "{\"bos_token\":\"!\"}";
+        const char *want = i ? "<s>bar</s>" : "!bar</s>";
+        int64_t n = toks_chat_render(c, req, strlen(req), NULL, out, sizeof out, &err);
+        CHECK(n == (int64_t)strlen(want) && !memcmp(out, want, strlen(want)), "isolated defaults: %s", err.msg);
+    }
+    toks_chat_free(c);
+}
+
 static void regressions(void)
 {
     /* DeepSeek V4.1 builds its tool schema a key at a time. A mapping can override the positional dict,
@@ -343,8 +371,12 @@ static void encode_error(void)
     toks_chat_free(c);
 }
 
+void test_markers(void);
+
 int main(int argc, char **argv)
 {
+    test_markers();
+    checkpoint();
     regressions();
     locale_check();
     suite(argc > 1 ? argv[1] : "tests/data/chat/suite.txt");

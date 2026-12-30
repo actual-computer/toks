@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /* Pass additional processor config paths to exercise the same bridge on a fixture collection. */
 #include "toks_chat.h"
-#include "toks_img.h"
+#include "toks_chat_img.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -59,6 +59,60 @@ static void geometry(const char *path, int pinned)
     CHECK(toks_chat_render(c, req, strlen(req), &opts, NULL, 0, &err) == TOKS_E_ARG && err.code == TOKS_E_ARG);
     toks_chat_free(c);
     printf("chat images: %s: %llu + %llu tokens OK\n", path, (unsigned long long)a.n_tokens, (unsigned long long)b.n_tokens);
+}
+
+/* Transformers 5.18 and tokenizers 0.23.2 on the small checkpoint, including a 64x48 black PNG. */
+static void checkpoint_ids(void)
+{
+    const char *dir = "tests/data/chat/checkpoint";
+    toks_ctx *ctx = NULL;
+    toks_chat *chat = NULL;
+    toks_img_ctx *img = NULL;
+    static const uint8_t png[] = {
+        137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82,
+        0, 0, 0, 64, 0, 0, 0, 48, 8, 0, 0, 0, 0, 132, 32, 35,
+        195, 0, 0, 0, 26, 73, 68, 65, 84, 120, 156, 237, 193, 129, 0, 0,
+        0, 0, 195, 160, 249, 83, 95, 224, 8, 85, 1, 0, 0, 124, 3, 12,
+        48, 0, 1, 20, 155, 48, 217, 0, 0, 0, 0, 73, 69, 78, 68, 174,
+        66, 96, 130,
+    };
+    CHECK(!toks_load(&ctx, dir, NULL));
+    CHECK(!toks_img_load(&img, dir, NULL));
+    CHECK(!toks_chat_load(&chat, dir, NULL, NULL));
+    toks_chat_image input = {png, sizeof png};
+    uint64_t count;
+    toks_chat_images im;
+    CHECK(!toks_chat_inspect_images(&im, img, &input, 1, &count));
+    CHECK(count == 4);
+    toks_chat_opts opts = {0, 0, &im};
+    uint64_t bytes = toks_scratch_bytes(ctx, 256, 0);
+    void *scr = malloc((size_t)bytes);
+    CHECK(scr && !toks_scratch_init(ctx, scr, bytes, 0));
+    static const struct {
+        const char *req, *text;
+        uint32_t ids[8];
+        size_t n;
+    } cases[] = {
+        {"{\"messages\":[{\"content\":[{\"type\":\"text\",\"text\":\"A\"}]}]}", "<s>A</s>", {1,6,2}, 3},
+        {"{\"messages\":[{\"content\":[]}],\"tools\":[{\"function\":{\"name\":\"B\"}}]}", "<s>B</s>", {1,7,2}, 3},
+        {"{\"messages\":[{\"content\":[{\"type\":\"image\"}]}]}",
+         "<s><|vision_start|><|image_pad|><|image_pad|><|image_pad|><|image_pad|><|vision_end|></s>",
+         {1,3,4,4,4,4,5,2}, 8},
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        uint8_t out[256];
+        uint32_t ids[8];
+        const char *req = cases[i].req;
+        const toks_chat_opts *o = i == 2 ? &opts : NULL;
+        int64_t n = toks_chat_render(chat, req, strlen(req), o, out, sizeof out, NULL);
+        CHECK(n == (int64_t)strlen(cases[i].text) && !memcmp(out, cases[i].text, (size_t)n));
+        n = toks_chat_encode(chat, ctx, req, strlen(req), o, 0, ids, 8, scr, NULL);
+        CHECK(n == (int64_t)cases[i].n && !memcmp(ids, cases[i].ids, cases[i].n * sizeof *ids));
+    }
+    free(scr);
+    toks_chat_free(chat);
+    toks_img_unload(img);
+    toks_unload(ctx);
 }
 
 /* tokenizers 0.23.2, encode(prefix + token * count + suffix, add_special_tokens=False)
@@ -131,6 +185,7 @@ int main(int argc, char **argv)
 {
     geometry("tests/img/fixtures/qwen25vl.json", 1);
     for (int i = 1; i < argc; i++) geometry(argv[i], 0);
+    checkpoint_ids();
     image_ids();
     kimi();
     return 0;

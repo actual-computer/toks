@@ -201,7 +201,11 @@ typedef struct node {
     val      cv;                /* NK_CONST */
 } node;
 
+int64_t chat_markers(toks_chat_images *out, val config, val tokenizer, val processor, toks_chat_err *err);
 struct toks_chat {
+    val *defaults;              /* immutable checkpoint values indexed by name id */
+    toks_chat_images images;
+    toks_chat_err image_error;  /* only reported if automatic expansion is requested */
     arena    ar;                /* the ast and the name table live here */
     node    *body;
     uint32_t n_names;

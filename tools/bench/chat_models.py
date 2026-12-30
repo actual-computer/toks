@@ -99,15 +99,15 @@ def requests():
         yield name, dict(messages=messages, tools=tools, documents=None) | extra
 
 
-def compare(binary, folder, template, variables):
+def compare(binary, folder, checkpoint, template, variables, special):
     inp = folder / "input.json"
     inp.write_bytes(json.dumps({"vars": variables, "now": NOW}, ensure_ascii=False).encode())
     try:
-        want = template.render(**variables).encode()
+        want = template.render(**variables, **special).encode()
     except (TypeError, ValueError, LookupError, AttributeError, TemplateError) as e:
         want = None
         error = type(e).__name__
-    proc = subprocess.run([binary, folder / TEMPLATE, inp], capture_output=True, timeout=10)
+    proc = subprocess.run([binary, checkpoint, inp, "--checkpoint"], capture_output=True, timeout=10)
     if proc.returncode:
         if want is None and proc.returncode == 2 and proc.stderr.startswith((b"ERR -100 ", b"ERR -101 ")):
             return "refused", ""
@@ -152,11 +152,10 @@ def main():
         counts = Counter()
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
-            (folder / TEMPLATE).write_bytes(text.encode())
             for name in args.case or suite:
                 for gen in (False, True):
-                    variables = dict(suite[name], **special, add_generation_prompt=gen)
-                    status, detail = compare(args.bin, folder, template, variables)
+                    variables = dict(suite[name], add_generation_prompt=gen)
+                    status, detail = compare(args.bin, folder, args.cache / key, template, variables, special)
                     counts[status] += 1
                     if detail:
                         print(f"FAIL {key} {name} gen={int(gen)}: {detail}")

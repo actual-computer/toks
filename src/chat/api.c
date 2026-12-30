@@ -69,6 +69,20 @@ static int64_t render_any(const toks_chat *c, const void *req, uint64_t len, con
                           outbuf *segs, toks_chat_err *err)
 {
     const toks_chat_images *im = opts ? opts->images : NULL;
+    toks_chat_images resolved;
+    toks_chat_opts local;
+    if (im && !im->marker && !im->prefix && !im->token && !im->suffix && c->defaults) {
+        if (c->image_error.code) {
+            if (err) *err = c->image_error;
+            return c->image_error.code;
+        }
+        resolved = c->images;
+        resolved.counts = im->counts;
+        resolved.n = im->n;
+        local = *opts;
+        local.images = im = &resolved;
+        opts = &local;
+    }
     if (im && ((!im->counts && im->n) || !im->token || !*im->token ||
                (c->native == TOKS_CHAT_KIMI_K3 ? im->marker != NULL : !im->marker || !*im->marker))) {
         if (err) { err->code = TOKS_E_ARG; snprintf(err->msg, sizeof err->msg, "invalid image expansion"); }

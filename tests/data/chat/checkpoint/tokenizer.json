@@ -1,0 +1,73 @@
+{
+  "version": "1.0",
+  "added_tokens": [
+    {
+      "id": 0,
+      "content": "<unk>",
+      "special": true,
+      "single_word": false,
+      "lstrip": false,
+      "rstrip": false,
+      "normalized": false
+    },
+    {
+      "id": 1,
+      "content": "<s>",
+      "special": true,
+      "single_word": false,
+      "lstrip": false,
+      "rstrip": false,
+      "normalized": false
+    },
+    {
+      "id": 2,
+      "content": "</s>",
+      "special": true,
+      "single_word": false,
+      "lstrip": false,
+      "rstrip": false,
+      "normalized": false
+    },
+    {
+      "id": 3,
+      "content": "<|vision_start|>",
+      "special": true,
+      "single_word": false,
+      "lstrip": false,
+      "rstrip": false,
+      "normalized": false
+    },
+    {
+      "id": 4,
+      "content": "<|image_pad|>",
+      "special": true,
+      "single_word": false,
+      "lstrip": false,
+      "rstrip": false,
+      "normalized": false
+    },
+    {
+      "id": 5,
+      "content": "<|vision_end|>",
+      "special": true,
+      "single_word": false,
+      "lstrip": false,
+      "rstrip": false,
+      "normalized": false
+    }
+  ],
+  "model": {
+    "type": "BPE",
+    "vocab": {
+      "<unk>": 0,
+      "<s>": 1,
+      "</s>": 2,
+      "<|vision_start|>": 3,
+      "<|image_pad|>": 4,
+      "<|vision_end|>": 5,
+      "A": 6,
+      "B": 7
+    },
+    "merges": []
+  }
+}

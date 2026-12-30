@@ -225,13 +225,14 @@ $(CHAT_RUN): tools/chat/chat_run.c $(CHAT_LIB) $(LIB)
 	$(CC) $(TFLAGS) $(IMG_CSTRICT) $(HARDEN) $(CHAT_CPPFLAGS) -o $@ $< $(CHAT_LIB) $(LIB) -lm $(PAR_LIBS)
 
 # a guard build's libtoks calls tests/common/guard.c (test-guard), so the guard build of test_chat links it as the others do
-$(CHAT_TEST): tests/chat/test_chat.c $(CHAT_LIB) $(LIB) $(if $(GUARD),tests/common/guard.c)
+CHAT_TEST_SRC := tests/chat/test_chat.c tests/chat/test_markers.c
+$(CHAT_TEST): $(CHAT_TEST_SRC) $(CHAT_LIB) $(LIB) $(if $(GUARD),tests/common/guard.c)
 	@mkdir -p $(dir $@)
-	$(CC) $(TFLAGS) $(CTEST) $(HARDEN) $(CHAT_CPPFLAGS) $(if $(GUARD),$(CPPFLAGS) -Itests/common) -o $@ $< \
+	$(CC) $(TFLAGS) $(CTEST) $(HARDEN) $(CHAT_CPPFLAGS) $(if $(GUARD),$(CPPFLAGS) -Itests/common) -o $@ $(CHAT_TEST_SRC) \
 	    $(if $(GUARD),tests/common/guard.c) $(CHAT_LIB) $(LIB) -lm $(PAR_LIBS)
 
 ifneq ($(CHAT_IMG_TEST),)
-$(CHAT_IMG_TEST): tests/chat/test_images.c $(CHAT_LIB) $(LIB) $(IMG_LIB) $(if $(GUARD),tests/common/guard.c)
+$(CHAT_IMG_TEST): tests/chat/test_images.c include/toks_chat_img.h $(CHAT_LIB) $(LIB) $(IMG_LIB) $(if $(GUARD),tests/common/guard.c)
 	@mkdir -p $(@D)
 	$(CC) $(TFLAGS) $(CTEST) $(HARDEN) $(CHAT_CPPFLAGS) $(if $(GUARD),$(CPPFLAGS) -Itests/common) -o $@ $< \
 	    $(if $(GUARD),tests/common/guard.c) $(CHAT_LIB) $(LIB) $(IMG_LIB) $(IMG_LIBS) $(PAR_LIBS)
@@ -246,7 +247,7 @@ test-chat: $(CHAT_TEST) $(CHAT_IMG_TEST)
 chat-asan: $(LIB) $(if $(IMG_SRC_C),$(IMG_LIB))
 	@mkdir -p $(BUILD_DIR)/chat_asan
 	$(CC) $(TFLAGS) -std=c17 -fno-strict-aliasing -fwrapv -Wall -Wextra -Werror $(CHAT_SAN) $(CHAT_CPPFLAGS) \
-	    -o $(BUILD_DIR)/chat_asan/test_chat tests/chat/test_chat.c $(CHAT_SRC_C) $(LIB) -lm $(PAR_LIBS)
+	    -o $(BUILD_DIR)/chat_asan/test_chat $(CHAT_TEST_SRC) $(CHAT_SRC_C) $(LIB) -lm $(PAR_LIBS)
 	$(CC) $(TFLAGS) -std=c17 -fno-strict-aliasing -fwrapv -Wall -Wextra -Werror $(CHAT_SAN) $(CHAT_CPPFLAGS) \
 	    -o $(BUILD_DIR)/chat_asan/chat_run tools/chat/chat_run.c $(CHAT_SRC_C) $(LIB) -lm $(PAR_LIBS)
 	$(BUILD_DIR)/chat_asan/test_chat

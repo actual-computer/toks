@@ -64,6 +64,11 @@ typedef struct toks_chat_opts {
     const toks_chat_images *images;   /* NULL: template output unchanged */
 } toks_chat_opts;
 
+/* Load a checkpoint directory, without weights. NULL selects chat_template.jinja then the embedded
+ * default; override_template is NUL-terminated Jinja source. Request fields override token defaults.
+ * For automatic image expansion set only images.counts and images.n. Free with toks_chat_free. */
+TOKS_CHAT_API int64_t toks_chat_load(toks_chat **out, const char *dir, const char *override_template, toks_chat_err *err);
+
 /* compile a template (utf-8, len bytes). err may be NULL. */
 TOKS_CHAT_API int64_t toks_chat_compile(toks_chat **out, const void *tmpl, uint64_t len, toks_chat_err *err);
 TOKS_CHAT_API void    toks_chat_free(toks_chat *chat);     /* NULL-safe */

@@ -64,14 +64,15 @@ static int dcmp(const void *a, const void *b) { double x = *(const double *)a, y
 
 int main(int argc, char **argv)
 {
-    if (argc < 3) { fprintf(stderr, "usage: chat_run <template> <in.json> [--bench secs] [--now unix]\n"); return 1; }
+    if (argc < 3) { fprintf(stderr, "usage: chat_run <template|directory> <in.json> [--checkpoint] [--bench secs] [--now unix]\n"); return 1; }
     double bench = 0;
-    int cold = 0;
+    int cold = 0, checkpoint = 0;
     long long now = 0, now_cli = -1;
     const char *tok = NULL;
     for (int i = 3; i < argc; i++) {
         if (!strcmp(argv[i], "--bench") && i + 1 < argc) bench = atof(argv[++i]);
         else if (!strcmp(argv[i], "--now") && i + 1 < argc) now_cli = atoll(argv[++i]);
+        else if (!strcmp(argv[i], "--checkpoint")) checkpoint = 1;
         else if (!strcmp(argv[i], "--tok") && i + 1 < argc) tok = argv[++i];
         else if (!strcmp(argv[i], "--cold") && i + 1 < argc) cold = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--locale") && i + 1 < argc) {
@@ -82,7 +83,8 @@ int main(int argc, char **argv)
     static const char *const natives[] = {"", "@dsv32", "@dsv4", "@dsv4_0731", "@k3", "@dsv41"};
     uint32_t native = !strcmp(argv[1], "@k31") ? TOKS_CHAT_KIMI_K3 : 0;
     for (uint32_t i = 1; i < 6; i++) if (!strcmp(argv[1], natives[i])) native = i;
-    unsigned char *tmpl = native ? (unsigned char *)"" : slurp(argv[1], &tn), *in = slurp(argv[2], &in_n);
+    if (checkpoint && (cold || native)) return 1;
+    unsigned char *tmpl = (native || checkpoint) ? (unsigned char *)"" : slurp(argv[1], &tn), *in = slurp(argv[2], &in_n);
     const unsigned char *vars = vars_of(in, in_n, &vn, &now);
     if (now_cli >= 0) now = now_cli;                            /* the command line wins over the file */
     toks_chat *c;
@@ -105,7 +107,8 @@ int main(int argc, char **argv)
         qsort(rs, (size_t)cold, sizeof *rs, dcmp);
         fprintf(stderr, "COLD compile_us=%.2f first_render_us=%.2f\n", cs[cold / 2], rs[cold / 2]);
     }
-    int64_t rc = native ? toks_chat_native(&c, native, &err) : toks_chat_compile(&c, tmpl, tn, &err);
+    int64_t rc = checkpoint ? toks_chat_load(&c, argv[1], NULL, &err) :
+                 native ? toks_chat_native(&c, native, &err) : toks_chat_compile(&c, tmpl, tn, &err);
     if (rc) { fprintf(stderr, "ERR %lld %s\n", (long long)rc, err.msg); return 2; }
     toks_chat_opts o = {now, 0, NULL};
     if (tok) {

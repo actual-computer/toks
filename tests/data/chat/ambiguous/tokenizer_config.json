@@ -1,0 +1,12 @@
+{
+  "chat_template": [
+    {
+      "name": "default",
+      "template": "a"
+    },
+    {
+      "name": "default",
+      "template": "b"
+    }
+  ]
+}

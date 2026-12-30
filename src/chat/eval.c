@@ -2453,6 +2453,10 @@ int64_t chat_render(const struct toks_chat *c, const uint8_t *req, uint64_t len,
     for (uint32_t i = 0; i < c->n_names; i++) {
         val *v = d_gets(reqv.u.d, (const char *)c->names[i], c->name_len[i]);
         if (v) { r->globals[i] = *v; continue; }
+        if (c->defaults && c->defaults[i].t != VT_UNDEF) {
+            r->globals[i] = c->defaults[i]; /* sandbox refuses mutating list methods */
+            continue;
+        }
         r->globals[i] = v_undef();
         for (uint32_t f = 1; f < sizeof fn_names / sizeof *fn_names; f++)
             if (strlen(fn_names[f]) == c->name_len[i] && memcmp(fn_names[f], c->names[i], c->name_len[i]) == 0) {

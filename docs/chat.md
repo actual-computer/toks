@@ -4,17 +4,35 @@
 platform math and thread libraries. This is a source build, not part of the release bundles or wheels.
 See [`toks_chat.h`](../include/toks_chat.h) for signatures, native format revisions and request fields.
 
-## Choose the model contract
+## Load a checkpoint directory
 
-- Load the checkpoint's tokenizer with `toks_load`, as for ordinary text. The chat API does not select
-  a format from the vocabulary: two checkpoints sharing a tokenizer can have different prompts.
-- Compile the checkpoint's Jinja source with `toks_chat_compile` (select the appropriate named template
-  before compiling), or use `toks_chat_native` for the Python-defined DeepSeek and Kimi formats.
-  A tokenizer or image processor without a published chat format needs a caller-provided template.
-- Pass a JSON object with `messages` and the template environment, including the actual special-token
-  strings, generation flag, tools, documents and model-specific options. Omission is different from
-  JSON null. Supply tool schemas, not Python functions. The library does not fetch media, load Python,
-  choose a system prompt or normalize requests for a serving engine.
+```c
+toks_chat *chat = NULL;
+toks_chat_err err;
+int64_t rc = toks_chat_load(&chat, dir, NULL, &err);
+if (rc < 0) return rc;
+/* request contains messages, tools and generation options, not model formatting rules. */
+int64_t n = toks_chat_render(chat, request, len, NULL, out, cap, &err);
+toks_chat_free(chat);
+```
+
+Load once and reuse across requests. No weights or model code are read. The third argument is an
+optional explicit Jinja source string. Otherwise `chat_template.jinja` wins over `chat_template`
+in `tokenizer_config.json` (a string or the `default` entry of a named list or map). Missing or
+ambiguous defaults return `TOKS_E_UNSUPPORTED`; the loader never guesses from vocabulary or runs
+checkpoint Python. For a Python-defined format use `toks_chat_native` with the exact revision.
+
+The loader resolves special-token strings and AddedToken `content` from `tokenizer_config.json`
+(including `extra_special_tokens`), falling back to `special_tokens_map.json`. Explicit request
+fields win, including JSON null. `toks_chat_compile` remains available for raw Jinja source without
+checkpoint defaults. Each metadata file is limited to 16 MiB.
+
+## Render or encode
+
+- For IDs, load the same directory with `toks_load`. For bytes only, no tokenizer is needed.
+- Pass a JSON object containing `messages` and any request-specific fields such as `tools`,
+  `documents`, `add_generation_prompt` or `enable_thinking`. Supply tool schemas, not Python
+  functions. The library does not fetch media or normalize requests for a serving engine.
 - `toks_chat_render` returns bytes, not a NUL-terminated string. `toks_chat_encode` returns ids with
   postprocessing disabled; pass the usual added-token flags. Kimi chooses added-token policy per
   segment, so do not re-encode the flattened string. Size tokenizer scratch for the **expanded** prompt.
@@ -23,6 +41,24 @@ See [`toks_chat.h`](../include/toks_chat.h) for signatures, native format revisi
   prompts. Check for unsupported template features at compile **and** render time.
 
 ## Still images
+
+Load the same directory with `toks_img_load`. With `toks_chat_img.h` and `libtoks_img`, pass encoded
+images in prompt order (here, one image). The helper reads geometry without decoding pixels:
+
+```c
+toks_chat_image input = {data, size};
+toks_chat_images images;
+uint64_t storage[1];
+int64_t rc = toks_chat_inspect_images(&images, img, &input, 1, storage);
+if (rc < 0) return rc;
+toks_chat_opts opts = {0, 0, &images};
+int64_t n = toks_chat_encode(chat, ctx, request, len, &opts, 0, ids, cap, scratch, &err);
+```
+
+Keep `storage` alive through the call. If you already have geometry, initialize only `images.counts`
+and `images.n` (zero all other fields). A loaded checkpoint resolves the image format; unknown
+formats fail when automatic expansion is requested, not on text-only requests. To override the
+format, provide the complete string contract as below.
 
 Use `toks_img_geometry` or the geometry returned by `toks_img_encode_f32` / `toks_img_encode_bf16`.
 Collect `geo.n_tokens` in the order the images appear in the rendered prompt. Do not substitute the
@@ -39,12 +75,14 @@ int64_t n = toks_chat_encode(chat, ctx, request, len, &opts, 0, ids, cap, scratc
 ```
 
 For GLM templates with the delimiters already present, use `<|image|>` as both marker and token.
-If the template emits only a begin marker, supply the delimiters as part of the replacement:
+For automatic expansion the loader recognizes Gemma 3/4, Qwen VL and GLM vision contracts by
+model type or processor class, not resize family. For manual expansion, if the template emits a
+single placeholder, supply the delimiters as part of the replacement:
 
 | Processor | Marker | Prefix | Repeated token | Suffix |
 |---|---|---|---|---|
 | Gemma 3 | `<start_of_image>` | `\n\n<start_of_image>` | `<image_soft_token>` | `<end_of_image>\n\n` |
-| Gemma 4 | `<\|image>` | `<\|image>` | `<\|image\|>` | `<image\|>` |
+| Gemma 4 | `<\|image\|>` | `<\|image>` | `<\|image\|>` | `<image\|>` |
 
 The strings are checkpoint data, **not** properties of the resize family. For example, a standalone
 CLIP, SigLIP or ViT processor does not define a language model's image sentinel or projection. Use the
